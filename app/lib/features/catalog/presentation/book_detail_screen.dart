@@ -609,10 +609,11 @@ class _DetailSkeleton extends StatelessWidget {
   ).firstMatch(raw?.trim() ?? '');
   if (m == null) return null;
   // A time, when given, must be real: hours 0-23, minutes and seconds 0-59,
-  // and a zone offset of at most 14 hours.
+  // and a zone offset of at most 14:00 (so not +14:30).
   int? n(int g) => int.tryParse(m.group(g) ?? '');
   if ((n(4) ?? 0) > 23 || (n(5) ?? 0) > 59 || (n(6) ?? 0) > 59) return null;
-  if ((n(8) ?? 0) > 14 || (n(9) ?? 0) > 59) return null;
+  final offsetMinutes = (n(8) ?? 0) * 60 + (n(9) ?? 0);
+  if ((n(9) ?? 0) > 59 || offsetMinutes > 14 * 60) return null;
   final year = int.parse(m.group(1)!);
   final month = int.tryParse(m.group(2) ?? '');
   final day = int.tryParse(m.group(3) ?? '');
