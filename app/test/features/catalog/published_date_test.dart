@@ -19,6 +19,9 @@ void main() {
     expect(formatPublishedDate(null), isNull);
     expect(formatPublishedDate('  '), isNull);
     expect(formatPublishedDate('Spring 2016'), 'Spring 2016');
+    expect(formatPublishedDate('2016 or 2017'), '2016 or 2017');
+    expect(formatPublishedDate('2027-02-29'), '2027-02-29');
+    expect(formatPublishedDate('2028-02-29', 'en'), '29 Feb 2028');
   });
 
   test('when a book could first be out', () {
@@ -26,6 +29,8 @@ void main() {
     expect(publishedStart('2027-03'), DateTime(2027, 3));
     expect(publishedStart('2027'), DateTime(2027));
     expect(publishedStart('soon'), isNull);
+    expect(publishedStart('2016 or 2017'), isNull);
+    expect(publishedStart('2027-02-29'), isNull);
     expect(publishedStart(null), isNull);
   });
 }

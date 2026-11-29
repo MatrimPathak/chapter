@@ -142,7 +142,8 @@ class _WorkView extends ConsumerWidget {
     final series = work.series.firstOrNull;
     final author = work.authors.where((a) => a.id != null).firstOrNull;
     final year = RegExp(r'\d{4}').firstMatch(work.firstPublishedDate ?? '')?.group(0);
-    final published = chosen?.publishedDate ?? work.firstPublishedDate;
+    // The edition the page describes, so the badge and Published always agree.
+    final published = edition?.publishedDate ?? work.firstPublishedDate;
     final releaseStart = publishedStart(published);
     final unreleased = releaseStart != null && releaseStart.isAfter(ref.watch(clockProvider).now());
 
@@ -598,29 +599,42 @@ class _DetailSkeleton extends StatelessWidget {
   );
 }
 
+/// `(year, month, day)` from a catalog date, `2016`, `2016-03` or
+/// `2016-03-12` (an ISO time may follow), with month and day `null` when not
+/// given. `null` for anything else, including impossible days like 29 Feb 2027.
+(int, int?, int?)? _parsePublished(String? raw) {
+  final m = RegExp(
+    r'^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?)?)?$',
+  ).firstMatch(raw?.trim() ?? '');
+  if (m == null) return null;
+  final year = int.parse(m.group(1)!);
+  final month = int.tryParse(m.group(2) ?? '');
+  final day = int.tryParse(m.group(3) ?? '');
+  if (month != null && (month < 1 || month > 12)) return null;
+  if (month != null && day != null) {
+    final d = DateTime(year, month, day);
+    if (d.year != year || d.month != month || d.day != day) return null;
+  }
+  return (year, month, day);
+}
+
 /// "12 Mar 2016" from the catalog's `2016-03-12`; "Mar 2016" or "2016" when
 /// that's all it knows. Anything else is shown as given.
 String? formatPublishedDate(String? raw, [String? locale]) {
   if (raw == null || raw.trim().isEmpty) return null;
-  final m = RegExp(r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?').firstMatch(raw.trim());
-  if (m == null) return raw;
-  final year = int.parse(m.group(1)!);
-  final month = int.tryParse(m.group(2) ?? '');
-  final day = int.tryParse(m.group(3) ?? '');
-  if (month == null || month < 1 || month > 12) return '$year';
-  if (day == null || day < 1 || day > 31) {
-    return DateFormat('MMM yyyy', locale).format(DateTime(year, month));
-  }
+  final parsed = _parsePublished(raw);
+  if (parsed == null) return raw.trim();
+  final (year, month, day) = parsed;
+  if (month == null) return '$year';
+  if (day == null) return DateFormat('MMM yyyy', locale).format(DateTime(year, month));
   return DateFormat('d MMM yyyy', locale).format(DateTime(year, month, day));
 }
 
 /// The first day a book could be out: `2027-03-12`, the 1st of `2027-03`, or
 /// 1 January for `2027`. `null` when there's no date to read.
 DateTime? publishedStart(String? raw) {
-  final m = RegExp(r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?').firstMatch(raw?.trim() ?? '');
-  if (m == null) return null;
-  final month = int.tryParse(m.group(2) ?? '') ?? 1;
-  final day = int.tryParse(m.group(3) ?? '') ?? 1;
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return DateTime(int.parse(m.group(1)!), month, day);
+  final parsed = _parsePublished(raw);
+  if (parsed == null) return null;
+  final (year, month, day) = parsed;
+  return DateTime(year, month ?? 1, day ?? 1);
 }

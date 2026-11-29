@@ -21,7 +21,9 @@ class UrlLauncherLinkOpener implements LinkOpener {
     final app = ExternalLinks.spotifyAppUri(uri);
     if (app != null) {
       try {
-        if (await launchUrl(app, mode: LaunchMode.externalNonBrowserApplication)) return true;
+        // externalApplication: on iOS the non-browser mode accepts only
+        // universal links, which a spotify: link isn't.
+        if (await launchUrl(app, mode: LaunchMode.externalApplication)) return true;
       } on Object {
         // No Spotify app: fall through to the browser.
       }

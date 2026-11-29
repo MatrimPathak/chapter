@@ -58,7 +58,12 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
         ? ref.read(libraryRepositoryProvider).setFavorite(workId, favorite: on)
         : ref.read(shelfRepositoryProvider).setOnShelf(widget.shelfId, workId, onShelf: on);
     setState(() => _hidden.add(workId));
-    unawaited(set(on: false));
+    unawaited(
+      set(on: false).catchError((Object _) {
+        // The local write failed: show the book again.
+        if (mounted) setState(() => _hidden.remove(workId));
+      }),
+    );
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(

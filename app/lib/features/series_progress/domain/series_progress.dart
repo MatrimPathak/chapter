@@ -59,7 +59,8 @@ class SeriesProgress {
   /// The first book not yet read, if any.
   SeriesBook? get frontier => books.where((b) => b.state != SeriesBookState.read).firstOrNull;
 
-  SeriesBook? get current => frontier?.state == SeriesBookState.reading ? frontier : null;
+  /// The book being read, wherever it is in the series.
+  SeriesBook? get current => books.where((b) => b.state == SeriesBookState.reading).firstOrNull;
 
   /// The book to read next, when nothing in the series is being read.
   SeriesBook? get next => current == null ? frontier : null;
@@ -102,7 +103,12 @@ class SeriesProgress {
     for (final e in main) {
       final position = e.position!.round();
       if (!seen.add(position)) continue;
-      final mineHere = byWork[e.work.id] ?? byPosition[position];
+      // Both a copy with this exact id and one at this position may exist:
+      // the further along wins.
+      final candidates = [?byWork[e.work.id], ?byPosition[position]];
+      final mineHere = candidates.isEmpty
+          ? null
+          : candidates.reduce((a, b) => b.state.index < a.state.index ? b : a);
       books.add(
         SeriesBook(
           position: position,

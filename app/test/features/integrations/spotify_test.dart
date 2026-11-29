@@ -205,6 +205,21 @@ void main() {
       ]);
     });
 
+    testWidgets('linked, with the status still loading: waits for it', (tester) async {
+      final remote = _FakeRemote()..current = const SpotifyStatus(SpotifyLinkState.linked);
+      await _pump(
+        tester,
+        Consumer(
+          builder: (context, ref, _) =>
+              TextButton(onPressed: () => showMusicSheet(context, ref), child: const Text('open')),
+        ),
+        remote: remote,
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('music-open-spotify')), findsOneWidget);
+    });
+
     testWidgets('not linked: the search links, as before', (tester) async {
       await _pump(tester, opener(), remote: _FakeRemote());
       await tester.tap(find.text('open'));

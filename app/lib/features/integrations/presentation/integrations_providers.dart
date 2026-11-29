@@ -55,9 +55,18 @@ Future<void> openExternal(BuildContext context, WidgetRef ref, Uri uri) async {
 /// Music for reading. With Spotify linked: Open Spotify, then your own
 /// playlists, each opened in Spotify. Otherwise the search links, which
 /// Spotify opens without an account link.
-Future<void> showMusicSheet(BuildContext context, WidgetRef ref) {
+Future<void> showMusicSheet(BuildContext context, WidgetRef ref) async {
+  // Wait for the link status, briefly, so a linked reader isn't shown the
+  // search links just because it hadn't loaded yet.
+  SpotifyStatus? status;
+  try {
+    status = await ref.read(spotifyStatusProvider.future).timeout(const Duration(seconds: 3));
+  } on Object {
+    status = ref.read(spotifyStatusProvider).value;
+  }
+  if (!context.mounted) return;
   final l10n = AppLocalizations.of(context);
-  final linked = ref.read(spotifyStatusProvider).value?.state == SpotifyLinkState.linked;
+  final linked = status?.state == SpotifyLinkState.linked;
   if (linked) {
     return showChapterSheet<void>(
       context: context,

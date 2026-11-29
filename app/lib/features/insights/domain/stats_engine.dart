@@ -421,12 +421,14 @@ class StatsEngine {
     return GoalProgress(value: value, target: goal.target);
   }
 
+  /// One day's value, straight from its bucket (a streak reads many days).
   int _dayValue(GoalMetric metric, String day) {
-    final t = totals(from: day, to: day);
+    final d = _days[day];
+    if (d == null) return 0;
     return switch (metric) {
-      GoalMetric.books => t.books,
-      GoalMetric.pages => t.pages,
-      GoalMetric.minutes => t.minutes,
+      GoalMetric.books => d.books,
+      GoalMetric.pages => d.pages.round(),
+      GoalMetric.minutes => d.seconds ~/ 60,
     };
   }
 

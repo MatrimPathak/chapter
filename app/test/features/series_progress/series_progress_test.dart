@@ -101,6 +101,22 @@ void main() {
     expect(p.books.first.state, read);
   });
 
+  test('a book being read out of order is still the one being read', () {
+    final p = SeriesProgress.from(series(3), [mine('w1', owned), mine('w2', reading)])!;
+    expect(p.kind, SeriesKind.outOfOrder);
+    expect(p.current?.position, 2);
+    expect(p.next, isNull);
+  });
+
+  test('an exact copy and a copy at the same position: the further one wins', () {
+    final p = SeriesProgress.from(series(1), [
+      mine('w1', owned),
+      mine('other-copy', read, position: 1),
+    ])!;
+    expect(p.books.first.state, read);
+    expect(p.kind, SeriesKind.completed);
+  });
+
   test('library statuses map to series states', () {
     LibraryEntry entry(ReadingStatus status) => LibraryEntry(
       workId: 'w',
