@@ -2,6 +2,7 @@ import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/presentation/book_detail_screen.dart';
 import 'package:chapter/features/catalog/presentation/catalog_detail_providers.dart';
+import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/library/presentation/library_providers.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -46,6 +47,7 @@ Future<void> _pump(
   Object? seriesError,
   CatalogWork work = _work,
   String? editionId,
+  LibraryEntry? entry,
   bool tall = true,
 }) async {
   tester.view.physicalSize = tall ? const Size(1080, 6000) : const Size(1080, 1800);
@@ -61,7 +63,7 @@ Future<void> _pump(
         authorDetailProvider('id:a1').overrideWith(
           (ref) async => const CatalogAuthor(id: 'a1', name: 'An Author', bio: 'Writes books.'),
         ),
-        libraryEntryProvider('w1').overrideWith((ref) => Stream.value(null)),
+        libraryEntryProvider('w1').overrideWith((ref) => Stream.value(entry)),
         libraryEntryProvider('w2').overrideWith((ref) => Stream.value(null)),
         userEditionsProvider('w1').overrideWith((ref) => Stream.value(const [])),
       ],
@@ -100,6 +102,22 @@ void main() {
     await _pump(tester, work: _workWithCovers);
     final cover = tester.widget<BookCover>(find.byType(BookCover).first);
     expect(cover.imageUrl, 'https://covers.test/main');
+  });
+
+  testWidgets('a book in the library shows the cover the reader has', (tester) async {
+    await _pump(
+      tester,
+      work: _workWithCovers,
+      editionId: 'e2',
+      entry: LibraryEntry(
+        workId: 'w1',
+        status: ReadingStatus.reading,
+        book: const BookSummary(title: 'First Book', coverUrl: 'https://covers.test/mine'),
+        addedAt: DateTime.utc(2026, 11, 30),
+      ),
+    );
+    final cover = tester.widget<BookCover>(find.byType(BookCover).first);
+    expect(cover.imageUrl, 'https://covers.test/mine');
   });
 
   testWidgets('shows the chosen edition cover', (tester) async {

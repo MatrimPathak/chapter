@@ -52,6 +52,7 @@ class _SeriesView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
     return ListView(
       padding: const EdgeInsets.only(bottom: ChapterSpacing.xxxl),
       children: [
@@ -94,7 +95,7 @@ class _SeriesView extends ConsumerWidget {
                 data: BookCardData(
                   title: entry.work.title,
                   author: entry.work.authors.firstOrNull,
-                  coverUrl: entry.work.coverUrl,
+                  coverUrl: covers[entry.work.id] ?? entry.work.coverUrl,
                   caption: entry.isPrimary ? null : l10n.seriesNovella,
                   mark: marks[entry.work.id]?.$1,
                   markLabel: marks[entry.work.id]?.$2,

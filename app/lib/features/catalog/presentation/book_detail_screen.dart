@@ -179,7 +179,8 @@ class _WorkView extends ConsumerWidget {
           child: BookCover(
             title: work.title,
             author: work.authors.firstOrNull?.name,
-            imageUrl: chosen?.coverUrl ?? work.coverUrl,
+            // The cover the reader has everywhere else, once it's theirs.
+            imageUrl: entry?.book.coverUrl ?? chosen?.coverUrl ?? work.coverUrl,
             width: 176,
           ),
         ),

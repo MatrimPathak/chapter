@@ -46,6 +46,7 @@ class _AuthorView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
     final colors = context.chapterColors;
     final dates = switch ((author.birthDate, author.deathDate)) {
       (final String b, final String d) => l10n.authorBornDied(b, d),
@@ -127,7 +128,7 @@ class _AuthorView extends ConsumerWidget {
                   padding: const EdgeInsets.all(ChapterSpacing.lg),
                   data: BookCardData(
                     title: w.title,
-                    coverUrl: w.coverUrl,
+                    coverUrl: covers[w.id] ?? w.coverUrl,
                     caption: w.firstPublishedYear?.toString(),
                     mark: marks[w.id]?.$1,
                     markLabel: marks[w.id]?.$2,

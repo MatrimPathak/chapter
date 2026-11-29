@@ -192,6 +192,7 @@ class _IdleView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
     final recents = ref.watch(recentSearchesProvider).value ?? const [];
     final trending = ref.watch(trendingProvider);
     final trendingBooks = trending.value?.results ?? const <WorkSummary>[];
@@ -241,7 +242,7 @@ class _IdleView extends ConsumerWidget {
                   data: BookCardData(
                     title: book.title,
                     author: book.authors.firstOrNull,
-                    coverUrl: book.coverUrl,
+                    coverUrl: covers[book.id] ?? book.coverUrl,
                     mark: marks[book.id]?.$1,
                     markLabel: marks[book.id]?.$2,
                   ),
@@ -293,6 +294,7 @@ class _Results extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
     final banner = state.fromCache
         ? l10n.searchOfflineBanner
         : state.degraded
@@ -330,7 +332,7 @@ class _Results extends ConsumerWidget {
               data: BookCardData(
                 title: book.title,
                 author: book.authors.isEmpty ? null : book.authors.take(2).join(', '),
-                coverUrl: book.coverUrl,
+                coverUrl: covers[book.id] ?? book.coverUrl,
                 caption: _caption(context, book),
                 mark: marks[book.id]?.$1,
                 markLabel: marks[book.id]?.$2,
