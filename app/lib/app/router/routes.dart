@@ -33,10 +33,15 @@ abstract final class AppRoutes {
   static const importCsv = '/integrations/import';
   static const importClippings = '/integrations/clippings';
 
-  /// [editionId] opens the book at one specific edition, such as a scanned one.
-  static String book(String key, {String? editionId}) =>
-      '/book/${Uri.encodeComponent(key)}'
-      '${editionId == null ? '' : '?edition=${Uri.encodeQueryComponent(editionId)}'}';
+  /// [editionId] opens the book at one specific edition. [isbn] is the one
+  /// the reader scanned or searched for: that edition is shown, and adding
+  /// the book adds exactly that edition.
+  static String book(String key, {String? editionId, String? isbn}) {
+    final query = {'edition': ?editionId, 'isbn': ?isbn};
+    return '/book/${Uri.encodeComponent(key)}'
+        '${query.isEmpty ? '' : '?${Uri(queryParameters: query).query}'}';
+  }
+
   static String seriesProgress(String kind) => '/series-progress/$kind';
   static String shelf(String id) => '/shelf/${Uri.encodeComponent(id)}';
   static String author(String key) => '/author/${Uri.encodeComponent(key)}';

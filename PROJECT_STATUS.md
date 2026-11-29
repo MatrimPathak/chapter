@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Series page content: COMPLETED WITH WARNINGS, in review.** Release is BLOCKED on owner items: docs/07 |
+| Active phase | **ISBN-first editions: COMPLETED WITH WARNINGS**, uncommitted on `claude/isbn-first`; production library data wiped 2026-11-29. Earlier: **Series page content: COMPLETED WITH WARNINGS, in review.** Release is BLOCKED on owner items: docs/07 |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted for the series PR only ("Approved, open a PR"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -121,6 +121,21 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-53 | 2026-11-09 | Spotify | Authorization Code flow with the client secret, server-side, instead of PKCE. A leaked stored refresh token is useless without the secret | functions/src/spotify |
 | TD-54 | 2026-11-09 | Metadata | Open Library and Google Books are off by your decision until you ask for them; Hardcover only | functions/src/catalog/callables.ts |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
+
+## ISBN-first editions plan (pre-phase record)
+
+_Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Objective:** the ISBN decides which book and edition the reader has. Adding a book always ends in a specific ISBN (or a Kindle/Audible edition with none), and the book page always shows that edition.
+- **Scope (your four answers):**
+  1. **Verify the ISBN when adding from search.** The add sheet lists editions with cover, format and ISBN, plus Scan ISBN and Type ISBN. Add stays disabled until an edition is chosen. Physical editions without an ISBN aren't offered.
+  2. **One book, several ISBNs.** One library entry and one reading progress per work. The active edition sets the cover and pages.
+  3. **No ISBN.** Kindle and Audible editions can be added without one. An ISBN Hardcover doesn't know is still saved: on a known work it becomes the reader's own edition (format and pages typed in); scanned or typed with no match, the reader types title, author and pages and the book is saved as `manual-<isbn13>`.
+  4. **Scanning or typing an ISBN** adds exactly that edition, owned, as the active one, with no other editions offered.
+  5. **Old data:** wipe every user's library data in production (library, read-throughs, editions, progress, sessions, notes, goals, shelves). Accounts and settings stay. Approved by you; cannot be undone.
+- **Acceptance criteria:** search → add can't finish without an ISBN choice (or a no-ISBN digital edition); scan/typed ISBN adds that edition and the book page shows its ISBN, cover and pages; an unknown ISBN can be saved by hand and opens on its own book page; analyze, format and all tests pass; production data wiped and reported.
+- **Dependencies:** none new. Firestore rules don't restrict work or edition id formats, so no rules change is expected.
+- **Risks:** books added by hand have no catalog page (no description, series or author link); the phone keeps its local Drift copy after the server wipe, so it needs Clear data or a reinstall; the wipe is irreversible.
 
 ## Series progress plan (pre-phase record)
 
@@ -591,6 +606,17 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-11-29 — ISBN-first editions (COMPLETED WITH WARNINGS)
+
+- **Built:** the add sheet asks which edition you have and shows each one's ISBN; Add stays disabled until you choose. Scan ISBN and Type ISBN check the copy in hand: a listed ISBN is selected, an unlisted one becomes your own edition (`isbn-<isbn13>`, format and pages typed in), and one that belongs to another book is refused. Print editions without an ISBN aren't offered; Kindle/Audible ones show "No ISBN". Scanning, or opening a book from an ISBN search, adds exactly that edition, owned; if the book is already in the library, that edition becomes the active one. An ISBN no catalog knows can be added by hand (title, author, pages, optional https cover link, format, shelf) from the scanner or an empty ISBN search, as `manual-<isbn13>`; its book page is built from the library. The book page shows the reader's active edition first (then the ISBN asked for, then the tapped edition), and the library summary takes its page count from the chosen edition.
+- **Also fixed (your report):** catalog dates with impossible years (e.g. `0027` for 2027) are ignored on the book page and in the library; the loading skeleton now matches the page (cover, title, author, pages line, button, About).
+- **Files:** new `library/domain/isbn_editions.dart`, `test/features/library/isbn_editions_test.dart`, `isbn_add_flow_test.dart`; changed `library_sheets.dart`, `library_providers.dart`, `book_detail_screen.dart`, `catalog_detail_providers.dart`, `scan_screen.dart`, `search_screen.dart`, `routes.dart`, `app_router.dart`, `book_card.dart`, `app_en.arb` (+ generated), `library_flow_test.dart`, `scan_flow_test.dart`, `published_date_test.dart`. No new dependencies; no rules or functions changes.
+- **Tests:** full check script: functions format/lint/typecheck/tests, emulator rules and integration tests, `flutter analyze` (no issues), `dart format` (no changes), `flutter test` 630 passed, 24 skipped.
+- **Production:** with your approval, deleted `library`, `readThroughs`, `userEditions`, `progressEvents`, `sessions`, `sessionTombstones`, `notes`, `goals`, `shelves`, `shelfBooks` for every account (1 account). Re-queried: all empty. Accounts and settings kept.
+- **Warnings:** not yet tried on the phone; the phone keeps its local copy until app data is cleared; books added by hand have no description, series or author page, and the cover is a link rather than a photo; CSV/Goodreads imports still pick editions as before.
+- **Phone:** clearing the app data on the Samsung created a new App Check debug token; registered in production with your approval ("Samsung S911B (after data clear)"). The old "Samsung S23" token is unused.
+- **Git:** committed on `claude/isbn-first` and opened as a PR on your request ("Create PR"). Merge NOT GRANTED.
 
 ### 2026-11-09 — Editions on the book page (COMPLETED WITH WARNINGS)
 

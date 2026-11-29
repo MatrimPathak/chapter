@@ -125,12 +125,14 @@ BookSummary bookSummaryOf(CatalogWork w, {CatalogEdition? edition}) {
     subtitle: w.subtitle,
     authorNames: [for (final a in w.authors) a.name],
     coverUrl: edition?.coverUrl ?? w.coverUrl,
-    pageCount: w.pageCount,
+    // The copy being read sets the page count shown everywhere.
+    pageCount: edition?.pageCount ?? w.pageCount,
     seriesId: series?.seriesId,
     seriesName: series?.name,
     seriesPosition: series?.position,
     genres: w.genres,
-    firstPublishedYear: year,
+    // Ignores catalog typos such as 0027 for 2027.
+    firstPublishedYear: year != null && year >= 1450 ? year : null,
   );
 }
 

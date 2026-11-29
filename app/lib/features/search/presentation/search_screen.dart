@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,8 @@ import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../catalog/presentation/search_controller.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/library_sheets.dart' show showManualBookSheet;
+import '../../scanner/domain/isbn.dart';
 
 /// Search tab: debounced search with field filters, pagination, recent
 /// searches, trending books and a barcode shortcut (docs/02 §6, brief §16).
@@ -110,13 +114,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 retryLabel: l10n.retry,
                 onRetry: controller.retry,
               ),
-              SearchState(results: []) => EmptyState(
-                icon: Icons.search_off_rounded,
-                title: l10n.searchNoResultsTitle,
-                body: l10n.searchNoResultsBody,
-                actionLabel: l10n.searchScan,
-                onAction: () => context.push(AppRoutes.scan),
-              ),
+              SearchState(results: []) => switch (Isbn.normalize(state.query)) {
+                // An ISBN nobody knows: the reader can still add the book.
+                final isbn? => EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: l10n.searchNoResultsTitle,
+                  body: l10n.scanNotFoundBody,
+                  actionLabel: l10n.searchAddIsbnManually(isbn),
+                  onAction: () => unawaited(_addByHand(context, ref, isbn)),
+                ),
+                null => EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: l10n.searchNoResultsTitle,
+                  body: l10n.searchNoResultsBody,
+                  actionLabel: l10n.searchScan,
+                  onAction: () => context.push(AppRoutes.scan),
+                ),
+              },
               _ => _Results(state: state, scroll: _scroll),
             },
           ),
@@ -124,6 +138,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ),
     );
   }
+}
+
+Future<void> _addByHand(BuildContext context, WidgetRef ref, String isbn) async {
+  final workId = await showManualBookSheet(context, ref, isbn);
+  if (workId != null && context.mounted) unawaited(context.push(AppRoutes.book('id:$workId')));
 }
 
 class _FieldChips extends StatelessWidget {
@@ -280,6 +299,8 @@ class _Results extends ConsumerWidget {
         ? l10n.searchDegradedBanner
         : null;
     final footer = state.status == SearchStatus.loadingMore;
+    // Searched by ISBN: the book opens at that edition, and adds exactly it.
+    final isbn = Isbn.normalize(state.query);
     return ListView.builder(
       controller: scroll,
       itemCount: state.results.length + (banner != null ? 1 : 0) + (footer ? 1 : 0),
@@ -315,8 +336,9 @@ class _Results extends ConsumerWidget {
                 markLabel: marks[book.id]?.$2,
               ),
               padding: const EdgeInsets.all(ChapterSpacing.lg),
-              onTap: () =>
-                  context.push(AppRoutes.book(workKeyOf(book), editionId: book.matchedEditionId)),
+              onTap: () => context.push(
+                AppRoutes.book(workKeyOf(book), editionId: book.matchedEditionId, isbn: isbn),
+              ),
             ),
           ),
         );

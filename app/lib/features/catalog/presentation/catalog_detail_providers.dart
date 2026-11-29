@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/error/failure.dart';
+import '../../library/domain/isbn_editions.dart';
+import '../../library/presentation/library_providers.dart';
 import '../domain/catalog_models.dart';
 
 /// Route-friendly key for a work: `id:<uuid>` or `ref:<provider>:<externalId>`.
@@ -23,7 +26,15 @@ String workKeyOf(WorkSummary summary) => summary.id != null
     : 'ref:${summary.ref.provider.name}:${summary.ref.externalId}';
 
 final workDetailProvider = FutureProvider.autoDispose.family<CatalogWork, String>((ref, key) async {
-  final result = await ref.watch(catalogRepositoryProvider).getWork(workTargetFromKey(key));
+  final target = workTargetFromKey(key);
+  // Added by hand: no catalog has it, so the library is the record.
+  if (target case WorkById(:final workId) when isManualWork(workId)) {
+    final entry = await ref.watch(libraryEntryProvider(workId).future);
+    if (entry == null) throw const NotFoundFailure('Not in the library');
+    final editions = await ref.watch(userEditionsProvider(workId).future);
+    return manualWork(entry, editions);
+  }
+  final result = await ref.watch(catalogRepositoryProvider).getWork(target);
   return result.fold((work) => work, (failure) => throw failure);
 });
 

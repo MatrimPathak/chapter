@@ -16,7 +16,11 @@ import 'scan_controller.dart';
 /// ISBN barcode scanner (brief §7). Camera permission is requested by
 /// `mobile_scanner` when the preview starts; denial falls back to typing.
 class ScanScreen extends ConsumerStatefulWidget {
-  const ScanScreen({super.key, this.cameraBuilder});
+  const ScanScreen({super.key, this.cameraBuilder, this.pickOnly = false});
+
+  /// Returns the scanned or typed ISBN-13 instead of looking it up: the add
+  /// sheet uses it to check which edition the reader holds.
+  final bool pickOnly;
 
   /// Test seam: replaces the live camera preview.
   final Widget Function(BuildContext context, void Function(String raw) onDetect)? cameraBuilder;
@@ -45,7 +49,26 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     super.dispose();
   }
 
-  void _onDetect(String raw) => ref.read(scanControllerProvider.notifier).onBarcode(raw);
+  bool _picked = false;
+
+  void _onDetect(String raw) {
+    if (!widget.pickOnly) {
+      unawaited(ref.read(scanControllerProvider.notifier).onBarcode(raw));
+      return;
+    }
+    final isbn = Isbn.fromBarcode(raw);
+    if (isbn == null) {
+      _snack(AppLocalizations.of(context).scanNotBook);
+    } else {
+      _pick(isbn);
+    }
+  }
+
+  void _pick(String isbn) {
+    if (_picked) return;
+    _picked = true;
+    Navigator.of(context).pop(isbn);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,14 +77,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
     ref.listen(scanControllerProvider, (_, next) {
       switch (next) {
-        case ScanFound(:final lookup):
+        case ScanFound(:final isbn, :final lookup):
           unawaited(_camera?.stop());
-          unawaited(_showFound(lookup));
+          unawaited(_showFound(isbn, lookup));
         case ScanNotABook():
           _snack(l10n.scanNotBook);
           ref.read(scanControllerProvider.notifier).reset();
         case ScanNotFound(:final isbn):
-          _snack(l10n.scanNotFound(isbn));
+          unawaited(_camera?.stop());
+          unawaited(_showNotFound(isbn));
         case ScanFailed():
           _snack(l10n.genericError);
         case ScanIdle() || ScanLookingUp():
@@ -71,7 +95,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.scanTitle),
+        title: Text(widget.pickOnly ? l10n.scanPickTitle : l10n.scanTitle),
         actions: [
           if (_camera != null)
             IconButton(
@@ -164,26 +188,59 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   Future<void> _enterManually() async {
-    final l10n = AppLocalizations.of(context);
     // Validate inside the sheet, close it, *then* look up — otherwise the
     // "found" sheet would open on top of this one and be dismissed with it.
-    final isbn = await showChapterSheet<String>(
-      context: context,
-      title: l10n.scanManualTitle,
-      builder: (sheetContext) => _ManualIsbnForm(
-        onSubmit: (value) {
-          final normalized = Isbn.normalize(value);
-          if (normalized != null) Navigator.of(sheetContext).pop(normalized);
-          return normalized != null;
-        },
-      ),
-    );
-    if (isbn != null && mounted) {
+    final isbn = await askTypedIsbn(context);
+    if (isbn == null || !mounted) return;
+    if (widget.pickOnly) {
+      _pick(isbn);
+    } else {
       await ref.read(scanControllerProvider.notifier).onTyped(isbn);
     }
   }
 
-  Future<void> _showFound(WorkLookup lookup) async {
+  /// No catalog knows this ISBN: offer to add the book by hand under it.
+  Future<void> _showNotFound(String isbn) async {
+    final l10n = AppLocalizations.of(context);
+    final add = await showChapterSheet<bool>(
+      context: context,
+      title: l10n.scanNotFound(isbn),
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l10n.scanNotFoundBody, style: sheetContext.textTheme.bodyMedium),
+          const SizedBox(height: ChapterSpacing.xl),
+          ChapterButton(
+            key: const Key('scan-add-manually'),
+            label: l10n.manualBookAdd,
+            expand: true,
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => Navigator.of(sheetContext).pop(true),
+          ),
+          const SizedBox(height: ChapterSpacing.sm),
+          ChapterButton(
+            label: l10n.scanAgain,
+            expand: true,
+            variant: ChapterButtonVariant.text,
+            onPressed: () => Navigator.of(sheetContext).pop(false),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (add ?? false) {
+      final workId = await showManualBookSheet(context, ref, isbn);
+      if (!mounted) return;
+      if (workId != null) {
+        context.pushReplacement(AppRoutes.book('id:$workId'));
+        return;
+      }
+    }
+    ref.read(scanControllerProvider.notifier).reset();
+    unawaited(_camera?.start());
+  }
+
+  Future<void> _showFound(String isbn, WorkLookup lookup) async {
     final l10n = AppLocalizations.of(context);
     final work = lookup.work;
     final edition = work.editions.where((e) => e.id == lookup.editionId).firstOrNull;
@@ -257,13 +314,16 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         ref,
         work,
         scanned: true,
+        isbn: isbn,
         editionId: lookup.editionId,
         owned: true,
       );
       if (!mounted) return;
     }
     if (action == _FoundAction.view) {
-      context.pushReplacement(AppRoutes.book('id:${work.id}', editionId: lookup.editionId));
+      context.pushReplacement(
+        AppRoutes.book('id:${work.id}', editionId: lookup.editionId, isbn: isbn),
+      );
     } else {
       ref.read(scanControllerProvider.notifier).reset();
       unawaited(_camera?.start());
@@ -272,6 +332,25 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 }
 
 enum _FoundAction { add, view, again }
+
+/// Asks for an ISBN-10 or -13; the ISBN-13, or `null` if the reader backs out.
+Future<String?> askTypedIsbn(BuildContext context) => showChapterSheet<String>(
+  context: context,
+  title: AppLocalizations.of(context).scanManualTitle,
+  builder: (sheetContext) => _ManualIsbnForm(
+    onSubmit: (value) {
+      final normalized = Isbn.normalize(value);
+      if (normalized != null) Navigator.of(sheetContext).pop(normalized);
+      return normalized != null;
+    },
+  ),
+);
+
+/// Opens the camera to read one ISBN barcode (or type one); the ISBN-13.
+Future<String?> scanIsbn(BuildContext context) => Navigator.of(
+  context,
+  rootNavigator: true,
+).push<String>(MaterialPageRoute(builder: (_) => const ScanScreen(pickOnly: true)));
 
 class _ManualIsbnForm extends StatefulWidget {
   const _ManualIsbnForm({required this.onSubmit});
