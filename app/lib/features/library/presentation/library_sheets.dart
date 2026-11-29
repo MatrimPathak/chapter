@@ -183,7 +183,10 @@ class _AddFormState extends ConsumerState<_AddForm> {
     super.dispose();
   }
 
-  void _select(CatalogEdition e) => setState(() {
+  /// [inHand]: confirmed by its ISBN off the copy itself, so owned (the
+  /// reader can still switch that off).
+  void _select(CatalogEdition e, {bool inHand = false}) => setState(() {
+    if (inHand) _owned = true;
     if (!_editions.any((x) => x.id == e.id) && !_found.any((x) => x.id == e.id)) {
       _found.insert(0, e);
     }
@@ -195,11 +198,8 @@ class _AddFormState extends ConsumerState<_AddForm> {
   Future<void> _checkIsbn(Future<String?> Function(BuildContext) ask) async {
     final isbn = await ask(context);
     if (isbn == null || !mounted) return;
-    // Read off the copy in hand, so it's one the reader owns (they can
-    // still switch it off).
-    setState(() => _owned = true);
     final listed = editionWithIsbn([..._found, ...widget.work.editions], isbn);
-    if (listed != null) return _select(listed);
+    if (listed != null) return _select(listed, inHand: true);
     setState(() => _checking = true);
     final result = await ref.read(catalogRepositoryProvider).lookupIsbn(isbn);
     if (!mounted) return;
@@ -209,11 +209,12 @@ class _AddFormState extends ConsumerState<_AddForm> {
       (lookup) => lookup.work.id == widget.work.id
           ? _select(
               editionWithIsbn(lookup.work.editions, isbn) ?? editionForIsbn(widget.work, isbn),
+              inHand: true,
             )
           : setState(() => _message = l10n.addIsbnOtherBook(isbn, lookup.work.title)),
       // Unknown to the catalog (or offline): it's still this book, in the
       // reader's hands, so keep the ISBN as their own edition.
-      (_) => _select(editionForIsbn(widget.work, isbn)),
+      (_) => _select(editionForIsbn(widget.work, isbn), inHand: true),
     );
   }
 

@@ -143,6 +143,14 @@ void main() {
 
     expect(find.text('ISBN 9780000000002 is for Another Book, not this book.'), findsOneWidget);
     expect(addEnabled(tester), isFalse);
+
+    // A refused ISBN changes nothing: pick an edition, refuse another ISBN,
+    // and it stays as it was, not owned.
+    await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
+    await settle(tester);
+    await typeIsbn(tester, '9780000000002');
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    expect(addEnabled(tester), isTrue);
     await unmountApp(tester);
   });
 
