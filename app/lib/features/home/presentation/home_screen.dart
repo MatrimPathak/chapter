@@ -23,11 +23,32 @@ import '../../series_progress/presentation/series_progress_section.dart';
 /// Home: what you're reading now, then goals, this week, what's next and your
 /// latest note. Every section comes from the reader's own data and is left out
 /// when there is nothing to show.
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // The date may have changed while the app was away: today's goal, the
+    // greeting and the week card all follow it.
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final user = ref.watch(authStateProvider).value;
     final now = ref.watch(clockProvider).now();
