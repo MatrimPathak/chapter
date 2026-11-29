@@ -332,6 +332,18 @@ final importRunnerProvider = Provider<ImportRunner?>((ref) {
     })
     ..onDispose(runner.dispose);
   unawaited(runner.run());
+  // Books imported before imports used the edition's cover get it now.
+  unawaited(
+    ref
+        .read(libraryRepositoryProvider)
+        .repairCoversFromEditions()
+        .then<void>(
+          (_) {},
+          onError: (Object e) {
+            if (kDebugMode) debugPrint('Cover repair skipped: $e');
+          },
+        ),
+  );
   return runner;
 });
 

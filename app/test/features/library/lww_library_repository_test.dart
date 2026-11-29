@@ -291,6 +291,29 @@ void main() {
       expect(latest[entry.activeReadThroughId]!.fraction, closeTo(0.4675, 1e-9));
     });
 
+    test('books get the cover of the edition being read', () async {
+      // As an older import left it: the catalog's default cover on the book,
+      // the reader's own edition (with its cover) active.
+      await phone.repo.add(
+        workId: 'w1',
+        book: const BookSummary(title: 'The Deal', coverUrl: 'https://covers.test/default'),
+        edition: const UserEdition(
+          editionId: 'e-pb',
+          workId: 'w1',
+          format: 'paperback',
+          coverUrl: 'https://covers.test/mine',
+        ),
+      );
+      await phone.repo.add(
+        workId: 'w2',
+        book: const BookSummary(title: 'No edition'),
+      );
+      expect(await phone.repo.repairCoversFromEditions(), 1);
+      expect((await phone.entry('w1'))!.book.coverUrl, 'https://covers.test/mine');
+      // Nothing left to do the second time.
+      expect(await phone.repo.repairCoversFromEditions(), 0);
+    });
+
     test('switching to a print edition shows its page count in the library', () async {
       await phone.repo.add(workId: 'w1', book: book, edition: kindle);
       await phone.repo.setActiveEdition(

@@ -84,6 +84,11 @@ abstract interface class LibraryRepository {
   /// over as a work-level fraction.
   Future<void> setActiveEdition(String workId, UserEdition edition);
 
+  /// Gives every book the cover of the edition being read, where that
+  /// edition has one, so all screens show the reader's copy. Repairs books
+  /// imported before imports did this. Returns how many changed.
+  Future<int> repairCoversFromEditions();
+
   /// Creates or changes an audiobook edition the reader typed, and makes it
   /// active. Recorded progress keeps its fraction of the book.
   Future<void> saveAudiobookEdition(UserEdition edition);
