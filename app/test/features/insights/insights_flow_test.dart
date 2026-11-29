@@ -211,6 +211,19 @@ void main() {
     expect(find.text('45 of 90 minutes'), findsOneWidget);
     expect(find.text('0 of 2 books'), findsOneWidget, reason: 'history untouched');
 
+    // A daily goal: pages or minutes only, listed first, counting today.
+    await tester.tap(find.byKey(const Key('add-goal')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('goal-period-daily')));
+    await settle(tester);
+    expect(find.widgetWithText(ChoiceChip, 'Books'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Minutes'));
+    await tester.enterText(find.byKey(const Key('goal-target')), '20');
+    await tester.tap(find.byKey(const Key('goal-save')));
+    await settle(tester);
+    expect(find.textContaining('of 20 minutes today'), findsOneWidget);
+    expect(find.textContaining('Every day'), findsOneWidget);
+
     // Home shows the running goal, not the past one.
     await tester.pageBack();
     await settle(tester);

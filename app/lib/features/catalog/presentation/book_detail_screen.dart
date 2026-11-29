@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
 import '../../../app/router/routes.dart';
@@ -141,6 +142,9 @@ class _WorkView extends ConsumerWidget {
     final series = work.series.firstOrNull;
     final author = work.authors.where((a) => a.id != null).firstOrNull;
     final year = RegExp(r'\d{4}').firstMatch(work.firstPublishedDate ?? '')?.group(0);
+    final published = chosen?.publishedDate ?? work.firstPublishedDate;
+    final releaseStart = publishedStart(published);
+    final unreleased = releaseStart != null && releaseStart.isAfter(ref.watch(clockProvider).now());
 
     return ListView(
       controller: scrollController,
@@ -182,6 +186,42 @@ class _WorkView extends ConsumerWidget {
               ),
           ],
         ),
+        if (unreleased)
+          Padding(
+            padding: const EdgeInsets.only(top: ChapterSpacing.sm),
+            child: Center(
+              child: Container(
+                key: const Key('book-unreleased'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ChapterSpacing.md,
+                  vertical: ChapterSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.tertiaryContainer,
+                  borderRadius: BorderRadius.circular(ChapterSpacing.xl),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.event_rounded,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.onTertiaryContainer,
+                    ),
+                    const SizedBox(width: ChapterSpacing.xs),
+                    Text(
+                      l10n.bookComesOut(
+                        formatPublishedDate(published, Localizations.localeOf(context).toString())!,
+                      ),
+                      style: context.textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onTertiaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (series != null)
           Center(
             child: Consumer(
@@ -232,7 +272,10 @@ class _WorkView extends ConsumerWidget {
               _Fact(label: l10n.bookPublisher, value: edition?.publisher),
               _Fact(
                 label: l10n.bookPublishedLabel,
-                value: edition?.publishedDate ?? work.firstPublishedDate,
+                value: formatPublishedDate(
+                  edition?.publishedDate ?? work.firstPublishedDate,
+                  Localizations.localeOf(context).toString(),
+                ),
               ),
               _Fact(label: l10n.bookIsbn, value: edition?.isbn13 ?? edition?.isbn10),
               _Fact(
@@ -382,6 +425,8 @@ class _SeriesBookCard extends ConsumerWidget {
             ? l10n.seriesNovella
             : l10n.seriesBookNumber(label),
         coverUrl: owned?.book.coverUrl ?? work.coverUrl,
+        mark: bookMarkOf(owned?.status),
+        markLabel: owned == null ? null : statusLabel(l10n, owned.status),
       ),
       onTap: current ? null : () => context.push(AppRoutes.book(workKeyOf(work))),
     );
@@ -551,4 +596,31 @@ class _DetailSkeleton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// "12 Mar 2016" from the catalog's `2016-03-12`; "Mar 2016" or "2016" when
+/// that's all it knows. Anything else is shown as given.
+String? formatPublishedDate(String? raw, [String? locale]) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final m = RegExp(r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?').firstMatch(raw.trim());
+  if (m == null) return raw;
+  final year = int.parse(m.group(1)!);
+  final month = int.tryParse(m.group(2) ?? '');
+  final day = int.tryParse(m.group(3) ?? '');
+  if (month == null || month < 1 || month > 12) return '$year';
+  if (day == null || day < 1 || day > 31) {
+    return DateFormat('MMM yyyy', locale).format(DateTime(year, month));
+  }
+  return DateFormat('d MMM yyyy', locale).format(DateTime(year, month, day));
+}
+
+/// The first day a book could be out: `2027-03-12`, the 1st of `2027-03`, or
+/// 1 January for `2027`. `null` when there's no date to read.
+DateTime? publishedStart(String? raw) {
+  final m = RegExp(r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?').firstMatch(raw?.trim() ?? '');
+  if (m == null) return null;
+  final month = int.tryParse(m.group(2) ?? '') ?? 1;
+  final day = int.tryParse(m.group(3) ?? '') ?? 1;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return DateTime(int.parse(m.group(1)!), month, day);
 }

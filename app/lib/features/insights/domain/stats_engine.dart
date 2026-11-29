@@ -90,10 +90,13 @@ class Streaks {
 
 @immutable
 class GoalProgress {
-  const GoalProgress({required this.value, required this.target});
+  const GoalProgress({required this.value, required this.target, this.streak});
 
   final int value;
   final int target;
+
+  /// Days in a row a daily goal was met; `null` for other goals.
+  final int? streak;
 
   /// 0–1 for display; [value] itself may exceed [target].
   double get fraction => target <= 0 ? 0 : (value / target).clamp(0.0, 1.0);
@@ -398,8 +401,17 @@ class StatsEngine {
     return Streaks(current: current, longest: longest, readingDays: days.length);
   }
 
-  /// A goal's progress, from the same data as everything else.
-  GoalProgress goalProgress(Goal goal) {
+  /// A goal's progress, from the same data as everything else. A daily
+  /// goal counts only [today], and reports its streak.
+  GoalProgress goalProgress(Goal goal, {String? today}) {
+    if (goal.period == GoalPeriod.daily) {
+      if (today == null) return GoalProgress(value: 0, target: goal.target, streak: 0);
+      return GoalProgress(
+        value: _dayValue(goal.metric, today),
+        target: goal.target,
+        streak: _dailyStreak(goal, today),
+      );
+    }
     final t = totals(from: goal.start, to: goal.end);
     final value = switch (goal.metric) {
       GoalMetric.books => t.books,
@@ -407,6 +419,34 @@ class StatsEngine {
       GoalMetric.minutes => t.minutes,
     };
     return GoalProgress(value: value, target: goal.target);
+  }
+
+  int _dayValue(GoalMetric metric, String day) {
+    final t = totals(from: day, to: day);
+    return switch (metric) {
+      GoalMetric.books => t.books,
+      GoalMetric.pages => t.pages,
+      GoalMetric.minutes => t.minutes,
+    };
+  }
+
+  /// Consecutive days the goal was met, ending today, or yesterday while
+  /// today is still open. Days before the goal existed don't count.
+  int _dailyStreak(Goal goal, String today) {
+    final now = _parse(today);
+    if (now == null || goal.target <= 0) return 0;
+    final start = _parse(goal.start);
+    String key(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+    bool met(DateTime d) => _dayValue(goal.metric, key(d)) >= goal.target;
+    var cursor = met(now) ? now : DateTime.utc(now.year, now.month, now.day - 1);
+    var count = 0;
+    while (count < 3660 && (start == null || !cursor.isBefore(start)) && met(cursor)) {
+      count++;
+      cursor = DateTime.utc(cursor.year, cursor.month, cursor.day - 1);
+    }
+    return count;
   }
 
   static DateTime? _parse(String date) {

@@ -13,16 +13,23 @@ import '../../insights/domain/stats_engine.dart';
 import '../../insights/presentation/insights_providers.dart';
 import '../domain/goal.dart';
 
-String goalValueText(AppLocalizations l10n, Goal goal, GoalProgress p) => switch (goal.metric) {
-  GoalMetric.books => l10n.goalBooksOf(p.value, p.target),
-  GoalMetric.pages => l10n.goalPagesOf(p.value, p.target),
-  GoalMetric.minutes => l10n.goalMinutesOf(p.value, p.target),
-};
+String goalValueText(AppLocalizations l10n, Goal goal, GoalProgress p) =>
+    switch ((goal.period == GoalPeriod.daily, goal.metric)) {
+      (true, GoalMetric.pages) => l10n.goalPagesToday(p.value, p.target),
+      (true, GoalMetric.minutes) => l10n.goalMinutesToday(p.value, p.target),
+      (_, GoalMetric.books) => l10n.goalBooksOf(p.value, p.target),
+      (_, GoalMetric.pages) => l10n.goalPagesOf(p.value, p.target),
+      (_, GoalMetric.minutes) => l10n.goalMinutesOf(p.value, p.target),
+    };
 
-String goalPeriodText(BuildContext context, Goal goal) {
+String goalPeriodText(BuildContext context, Goal goal, {GoalProgress? progress}) {
+  final l10n = AppLocalizations.of(context);
   final locale = Localizations.localeOf(context).toString();
   final start = DateTime.parse(goal.start);
+  final streak = progress?.streak ?? 0;
   return switch (goal.period) {
+    GoalPeriod.daily =>
+      streak > 0 ? '${l10n.goalEveryDay} · ${l10n.goalStreak(streak)}' : l10n.goalEveryDay,
     GoalPeriod.year => '${start.year}',
     GoalPeriod.month => DateFormat.yMMMM(locale).format(start),
     GoalPeriod.custom =>
@@ -30,6 +37,10 @@ String goalPeriodText(BuildContext context, Goal goal) {
           '${DateFormat.yMMMd(locale).format(DateTime.parse(goal.end))}',
   };
 }
+
+/// Daily goals first: they're the ones that change every day.
+int dailyFirst(Goal a, Goal b) =>
+    (a.period == GoalPeriod.daily ? 0 : 1).compareTo(b.period == GoalPeriod.daily ? 0 : 1);
 
 class GoalsScreen extends ConsumerWidget {
   const GoalsScreen({super.key});
@@ -41,7 +52,9 @@ class GoalsScreen extends ConsumerWidget {
     final stats = watchStats(ref);
     final loaded = goals != null && stats != null;
     final today = stats?.dayOf(ref.watch(clockProvider).now()) ?? '';
-    final current = loaded ? goals.where((g) => !g.isEnded(today)).toList() : const <Goal>[];
+    final current = loaded
+        ? (goals.where((g) => !g.isEnded(today)).toList()..sort(dailyFirst))
+        : const <Goal>[];
     final history = loaded ? goals.where((g) => g.isEnded(today)).toList() : const <Goal>[];
 
     return Scaffold(
@@ -68,7 +81,11 @@ class GoalsScreen extends ConsumerWidget {
                 96,
               ),
               children: [
-                for (final g in current) GoalCard(goal: g, progress: stats.goalProgress(g)),
+                for (final g in current)
+                  GoalCard(
+                    goal: g,
+                    progress: stats.goalProgress(g, today: today),
+                  ),
                 if (history.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.only(
@@ -97,7 +114,7 @@ class GoalCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final value = goalValueText(l10n, goal, progress);
-    final period = goalPeriodText(context, goal);
+    final period = goalPeriodText(context, goal, progress: progress);
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -180,6 +197,7 @@ class _GoalFormState extends ConsumerState<_GoalForm> {
     final now = ref.read(clockProvider).now();
     String date(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
     return switch (_period) {
+      GoalPeriod.daily => (date(now), Goal.dailyEnd),
       GoalPeriod.year => Goal.yearRange(now.year),
       GoalPeriod.month => Goal.monthRange(now.year, now.month),
       GoalPeriod.custom => _custom == null ? null : (date(_custom!.start), date(_custom!.end)),
@@ -256,15 +274,16 @@ class _GoalFormState extends ConsumerState<_GoalForm> {
             spacing: ChapterSpacing.sm,
             children: [
               for (final m in GoalMetric.values)
-                ChoiceChip(
-                  label: Text(switch (m) {
-                    GoalMetric.books => l10n.insightsBooks,
-                    GoalMetric.pages => l10n.insightsPages,
-                    GoalMetric.minutes => l10n.goalMinutes,
-                  }),
-                  selected: _metric == m,
-                  onSelected: (_) => setState(() => _metric = m),
-                ),
+                if (_period != GoalPeriod.daily || m != GoalMetric.books)
+                  ChoiceChip(
+                    label: Text(switch (m) {
+                      GoalMetric.books => l10n.insightsBooks,
+                      GoalMetric.pages => l10n.insightsPages,
+                      GoalMetric.minutes => l10n.goalMinutes,
+                    }),
+                    selected: _metric == m,
+                    onSelected: (_) => setState(() => _metric = m),
+                  ),
             ],
           ),
           const SizedBox(height: ChapterSpacing.lg),
@@ -275,14 +294,22 @@ class _GoalFormState extends ConsumerState<_GoalForm> {
             children: [
               for (final p in GoalPeriod.values)
                 ChoiceChip(
+                  key: ValueKey('goal-period-${p.name}'),
                   label: Text(switch (p) {
+                    GoalPeriod.daily => l10n.goalEveryDay,
                     GoalPeriod.year => l10n.goalThisYear,
                     GoalPeriod.month => l10n.goalThisMonth,
                     GoalPeriod.custom => l10n.readCustom,
                   }),
                   selected: _period == p,
                   onSelected: (_) {
-                    setState(() => _period = p);
+                    setState(() {
+                      _period = p;
+                      // A book a day isn't a goal anyone sets: count pages instead.
+                      if (p == GoalPeriod.daily && _metric == GoalMetric.books) {
+                        _metric = GoalMetric.pages;
+                      }
+                    });
                     if (p == GoalPeriod.custom) unawaited(_pickRange());
                   },
                 ),

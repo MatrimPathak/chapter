@@ -306,6 +306,57 @@ void main() {
     await unmountApp(tester);
   });
 
+  Future<String> oneBookShelf(WidgetTester tester) async {
+    final id = (await shelves.create('Holiday'))!;
+    await shelves.setOnShelf(id, theDeal.id, onShelf: true);
+    await launch(tester);
+    await openShelves(tester);
+    await tester.tap(find.byKey(ValueKey('shelf-view-$id')));
+    await settle(tester);
+    expect(find.text('Reading 1'), findsOneWidget);
+    return id;
+  }
+
+  testWidgets('swipe a book left to take it off the shelf, then undo', (tester) async {
+    await oneBookShelf(tester);
+    await tester.drag(find.byKey(ValueKey('remove-${theDeal.id}')), const Offset(-600, 0));
+    await settle(tester);
+    expect(find.text('Reading 1'), findsNothing);
+    expect(find.text('Removed from Holiday'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 1)); // let the snack bar finish sliding in
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(find.text('Reading 1'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('hold a cover in the grid to take it off the shelf', (tester) async {
+    await oneBookShelf(tester);
+    await tester.tap(find.byTooltip('Grid view'));
+    await settle(tester);
+    await tester.longPress(find.text('The Deal').first);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('remove-from-shelf')));
+    await settle(tester);
+    expect(find.text('Reading 1'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('in My order, holding still offers removal; moving still drags', (tester) async {
+    await twoBookShelf(tester);
+    await tester.tap(find.byTooltip('Grid view'));
+    await settle(tester);
+    await tester.longPress(find.text('Zed').first);
+    await settle(tester);
+    expect(find.byKey(const Key('remove-from-shelf')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('remove-from-shelf')));
+    await settle(tester);
+    expect(find.text('Zed'), findsNothing);
+    expect(find.text('The Deal'), findsWidgets);
+    await unmountApp(tester);
+  });
+
   testWidgets('make a shelf, see its books, then delete it', (tester) async {
     final id = (await shelves.create('Comfort reads'))!;
     await shelves.setOnShelf(id, theDeal.id, onShelf: true);

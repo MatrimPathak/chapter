@@ -83,6 +83,33 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('The Deal, by Elle Kennedy.*approximate')), findsOneWidget);
   });
 
+  testWidgets('a book in the library shows its status on the cover', (tester) async {
+    for (final mark in BookMark.values) {
+      await pumpThemed(
+        tester,
+        BookGridCard(
+          data: BookCardData(
+            title: 'The Deal',
+            author: 'Elle Kennedy',
+            mark: mark,
+            markLabel: mark.name,
+          ),
+          onTap: () {},
+        ),
+      );
+      expect(find.byKey(ValueKey('book-mark-${mark.name}')), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('The Deal, by Elle Kennedy, ${mark.name}')),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('a book not in the library has no badge', (tester) async {
+    await pumpThemed(tester, const BookListTile(data: BookCardData(title: 'The Deal')));
+    expect(find.byKey(const ValueKey('book-mark-read')), findsNothing);
+  });
+
   testWidgets('loading button is disabled', (tester) async {
     var taps = 0;
     await pumpThemed(

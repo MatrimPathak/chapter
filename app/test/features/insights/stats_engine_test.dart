@@ -437,6 +437,68 @@ void main() {
       expect(p.isMet, isTrue);
     });
 
+    group('daily', () {
+      final daily = StatsInput(
+        entries: [entry('w')],
+        sessions: [
+          session('a', '2026-03-01', 30 * 60), // before the goal existed
+          session('b', '2026-03-02', 25 * 60),
+          session('c', '2026-03-03', 20 * 60), // short of the target
+          session('d', '2026-03-04', 30 * 60),
+          session('e', '2026-03-05', 40 * 60),
+          session('f', '2026-03-06', 10 * 60), // today, not met yet
+        ],
+      );
+      const goal = Goal(
+        id: 'd',
+        metric: GoalMetric.minutes,
+        period: GoalPeriod.daily,
+        start: '2026-03-02',
+        end: Goal.dailyEnd,
+        target: 25,
+      );
+
+      test('counts only today', () {
+        expect(engine(daily).goalProgress(goal, today: '2026-03-06').value, 10);
+        expect(engine(daily).goalProgress(goal, today: '2026-03-04').value, 30);
+      });
+
+      test('a day not yet met keeps yesterday\'s streak', () {
+        expect(engine(daily).goalProgress(goal, today: '2026-03-06').streak, 2);
+      });
+
+      test('a met day counts, and a short day breaks the run', () {
+        expect(engine(daily).goalProgress(goal, today: '2026-03-05').streak, 2);
+        expect(engine(daily).goalProgress(goal, today: '2026-03-03').streak, 1);
+      });
+
+      test('days before the goal began never count', () {
+        expect(engine(daily).goalProgress(goal, today: '2026-03-02').streak, 1);
+      });
+
+      test('a pages goal counts page updates with no reading session', () {
+        final updates = StatsInput(
+          entries: [entry('w')], // 400 pages
+          events: [event('u', 'r', DateTime.utc(2026, 3, 6, 9), 0.05)],
+        );
+        const pages = Goal(
+          id: 'p',
+          metric: GoalMetric.pages,
+          period: GoalPeriod.daily,
+          start: '2026-03-01',
+          end: Goal.dailyEnd,
+          target: 20,
+        );
+        final p = engine(updates).goalProgress(pages, today: '2026-03-06');
+        expect((p.value, p.streak), (20, 1));
+      });
+
+      test('without today there is nothing to show', () {
+        final p = engine(daily).goalProgress(goal);
+        expect((p.value, p.streak), (0, 0));
+      });
+    });
+
     test('a zero target can\'t divide by zero', () {
       final p = engine(input).goalProgress(g(GoalMetric.pages, 0));
       expect(p.fraction, 0);

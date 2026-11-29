@@ -246,7 +246,7 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     final playlist = await showChapterSheet<SpotifyPlaylist>(
       context: context,
       title: AppLocalizations.of(context).spotifyPlaylistsTitle,
-      builder: (_) => const _PlaylistList(),
+      builder: (_) => const SpotifyPlaylistList(),
     );
     if (playlist == null || !mounted) return;
     final remote = ref.read(spotifyRemoteProvider);
@@ -367,14 +367,18 @@ class _Artwork extends StatelessWidget {
   }
 }
 
-class _PlaylistList extends ConsumerStatefulWidget {
-  const _PlaylistList();
+/// The reader's playlists. [onSelect] gets the one tapped; by default the
+/// sheet closes with it.
+class SpotifyPlaylistList extends ConsumerStatefulWidget {
+  const SpotifyPlaylistList({this.onSelect, super.key});
+
+  final void Function(SpotifyPlaylist playlist)? onSelect;
 
   @override
-  ConsumerState<_PlaylistList> createState() => _PlaylistListState();
+  ConsumerState<SpotifyPlaylistList> createState() => _PlaylistListState();
 }
 
-class _PlaylistListState extends ConsumerState<_PlaylistList> {
+class _PlaylistListState extends ConsumerState<SpotifyPlaylistList> {
   late final Future<List<SpotifyPlaylist>> _playlists = ref.read(spotifyRemoteProvider).playlists();
 
   @override
@@ -400,7 +404,9 @@ class _PlaylistListState extends ConsumerState<_PlaylistList> {
                   contentPadding: EdgeInsets.zero,
                   leading: _Artwork(url: playlist.imageUrl),
                   title: Text(playlist.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  onTap: () => Navigator.of(context).pop(playlist),
+                  onTap: () => widget.onSelect != null
+                      ? widget.onSelect!(playlist)
+                      : Navigator.of(context).pop(playlist),
                 ),
             ],
           ),

@@ -784,6 +784,21 @@ describe("goals", () => {
     await assertFails(deleteDoc(doc(db, "users/alice/goals/g1")));
   });
 
+  it("accepts a daily goal that runs until deleted", async () => {
+    const db = env.authenticatedContext("alice").firestore();
+    await assertSucceeds(
+      setDoc(
+        doc(db, "users/alice/goals/daily"),
+        lww({
+          ...goal,
+          period: "daily",
+          start: "2026-11-29",
+          end: "9999-12-31",
+        }),
+      ),
+    );
+  });
+
   it("rejects bad goals and other users", async () => {
     const db = env.authenticatedContext("alice").firestore();
     await assertFails(

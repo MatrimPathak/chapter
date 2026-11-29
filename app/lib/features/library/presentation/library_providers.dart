@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/design_system/design_system.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../progress/domain/progress_event.dart';
 import '../../reading/domain/reading_session.dart';
 import '../domain/library_models.dart';
 import '../domain/library_repository.dart';
+import 'progress_format.dart';
 
 /// Runs [build] with the user's repository, or returns [empty] when signed
 /// out. Watches only the uid and *reads* the repository: watching the
@@ -142,3 +145,17 @@ UserEdition userEditionOf(CatalogEdition e, {bool owned = false}) => UserEdition
   pageCount: e.pageCount,
   audioDurationSec: e.audioDurationSec,
 );
+
+/// The cover badge for a library status: read or reading only.
+BookMark? bookMarkOf(ReadingStatus? status) => switch (status) {
+  ReadingStatus.read => BookMark.read,
+  ReadingStatus.reading => BookMark.reading,
+  _ => null,
+};
+
+/// Badges for catalog books (search, series, authors), by work id, from
+/// what's in the library. Call from `build`.
+Map<String, (BookMark, String)> watchLibraryMarks(WidgetRef ref, AppLocalizations l10n) => {
+  for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
+    if (bookMarkOf(e.status) case final mark?) e.workId: (mark, statusLabel(l10n, e.status)),
+};

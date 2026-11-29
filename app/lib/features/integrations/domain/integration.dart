@@ -73,6 +73,22 @@ abstract final class ExternalLinks {
   /// once someone has chosen some.
   static final spotifyHome = Uri.parse('https://open.spotify.com');
 
+  /// The Spotify app's own link for a Spotify web link, so it opens in the
+  /// app rather than the browser: `open.spotify.com/playlist/x` becomes
+  /// `spotify:playlist:x`, a search becomes `spotify:search:...`, and the
+  /// home page `spotify:`. `null` for anything that isn't a Spotify link.
+  static Uri? spotifyAppUri(Uri web) {
+    if (web.host != 'open.spotify.com') return null;
+    final parts = web.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (parts.isEmpty) return Uri.parse('spotify:');
+    if (parts.length > 2 && parts.last == 'playlists') parts.removeLast();
+    return Uri.parse('spotify:${parts.map(Uri.encodeComponent).join(':')}');
+  }
+
+  /// One of the reader's playlists, opened in Spotify.
+  static Uri spotifyPlaylist(String id) =>
+      Uri.parse('https://open.spotify.com/playlist/${Uri.encodeComponent(id)}');
+
   static const readingSearch = 'music for reading';
   static const classicalSearch = 'classical for reading';
   static const ambientSearch = 'ambient reading';

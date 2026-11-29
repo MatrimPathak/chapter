@@ -8,6 +8,7 @@ import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../domain/integration.dart';
 import '../domain/spotify.dart';
+import 'spotify_widgets.dart';
 
 /// One integration's status. The provider is the boundary: anything it does
 /// wrong becomes "unavailable" on its own card and goes no further.
@@ -51,9 +52,37 @@ Future<void> openExternal(BuildContext context, WidgetRef ref, Uri uri) async {
   if (!opened) messenger.showSnackBar(SnackBar(content: Text(l10n.integrationLinkFailed)));
 }
 
-/// The Spotify links. Spotify opens them, linked account or not.
+/// Music for reading. With Spotify linked: Open Spotify, then your own
+/// playlists, each opened in Spotify. Otherwise the search links, which
+/// Spotify opens without an account link.
 Future<void> showMusicSheet(BuildContext context, WidgetRef ref) {
   final l10n = AppLocalizations.of(context);
+  final linked = ref.read(spotifyStatusProvider).value?.state == SpotifyLinkState.linked;
+  if (linked) {
+    return showChapterSheet<void>(
+      context: context,
+      title: l10n.musicTitle,
+      builder: (sheet) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ChapterButton(
+            key: const Key('music-open-spotify'),
+            label: l10n.musicOpenSpotify,
+            icon: const Icon(Icons.open_in_new),
+            expand: true,
+            onPressed: () => openExternal(context, ref, ExternalLinks.spotifyHome),
+          ),
+          const SizedBox(height: ChapterSpacing.lg),
+          Text(l10n.spotifyPlaylistsTitle, style: context.textTheme.titleSmall),
+          const SizedBox(height: ChapterSpacing.xs),
+          SpotifyPlaylistList(
+            onSelect: (p) => openExternal(context, ref, ExternalLinks.spotifyPlaylist(p.id)),
+          ),
+        ],
+      ),
+    );
+  }
   return showChapterSheet<void>(
     context: context,
     title: l10n.musicTitle,

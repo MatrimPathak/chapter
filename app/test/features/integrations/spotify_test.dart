@@ -3,6 +3,7 @@ import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/catalog/data/catalog_remote.dart';
 import 'package:chapter/features/integrations/data/platform_ports.dart';
 import 'package:chapter/features/integrations/data/spotify_remote.dart';
+import 'package:chapter/features/integrations/domain/integration.dart';
 import 'package:chapter/features/integrations/domain/spotify.dart';
 import 'package:chapter/features/integrations/presentation/integrations_providers.dart';
 import 'package:chapter/features/integrations/presentation/spotify_widgets.dart';
@@ -155,6 +156,63 @@ Future<void> _finish(WidgetTester tester) async {
 
 void main() {
   const linked = SpotifyStatus(SpotifyLinkState.linked, displayName: 'Ada');
+
+  group('Spotify app links', () {
+    String? app(String web) => ExternalLinks.spotifyAppUri(Uri.parse(web))?.toString();
+
+    test('web links become the app\'s own links', () {
+      expect(app('https://open.spotify.com'), 'spotify:');
+      expect(app('https://open.spotify.com/playlist/abc123'), 'spotify:playlist:abc123');
+      expect(app('https://open.spotify.com/track/xyz'), 'spotify:track:xyz');
+      expect(
+        app('https://open.spotify.com/search/music%20for%20reading/playlists'),
+        'spotify:search:music%20for%20reading',
+      );
+    });
+
+    test('anything else is left to the browser', () {
+      expect(app('https://www.audible.com/search?keywords=x'), isNull);
+    });
+  });
+
+  group('Music for reading', () {
+    Widget opener() => Consumer(
+      builder: (context, ref, _) {
+        ref.watch(spotifyStatusProvider); // loaded before the sheet reads it
+        return TextButton(onPressed: () => showMusicSheet(context, ref), child: const Text('open'));
+      },
+    );
+
+    testWidgets('linked: Open Spotify on top, then your playlists', (tester) async {
+      final remote = _FakeRemote()..current = const SpotifyStatus(SpotifyLinkState.linked);
+      final links = _FakeOpener();
+      await _pump(tester, opener(), remote: remote, opener: links);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      final button = tester.getTopLeft(find.byKey(const Key('music-open-spotify')));
+      final list = tester.getTopLeft(find.text('Focus'));
+      expect(button.dy, lessThan(list.dy));
+      expect(find.text('Reading playlists'), findsNothing);
+
+      await tester.tap(find.text('Focus'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('music-open-spotify')));
+      await tester.pump();
+      expect(links.opened.map((u) => u.toString()), [
+        'https://open.spotify.com/playlist/abc123defg',
+        'https://open.spotify.com',
+      ]);
+    });
+
+    testWidgets('not linked: the search links, as before', (tester) async {
+      await _pump(tester, opener(), remote: _FakeRemote());
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reading playlists'), findsOneWidget);
+      expect(find.byKey(const Key('music-open-spotify')), findsNothing);
+    });
+  });
 
   group('SpotifyLinkRow', () {
     testWidgets('offers Link Spotify to a signed-in user', (tester) async {

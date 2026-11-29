@@ -8,6 +8,9 @@ import 'chapter_button.dart';
 import 'chapter_progress.dart';
 import 'chapter_surfaces.dart';
 
+/// A book read or being read, shown as a badge on its cover.
+enum BookMark { read, reading }
+
 /// Presentation data for book cards. Feature code maps its models to this so
 /// the design system stays independent of domain types.
 @immutable
@@ -20,6 +23,8 @@ class BookCardData {
     this.progressLabel,
     this.caption,
     this.isApproximate = false,
+    this.mark,
+    this.markLabel,
   });
 
   final String title;
@@ -35,6 +40,12 @@ class BookCardData {
   /// Secondary line, e.g. "Last read 2 days ago".
   final String? caption;
   final bool isApproximate;
+
+  /// Badge on the cover; `null` for a book not in the library.
+  final BookMark? mark;
+
+  /// Spoken for [mark], e.g. "Read".
+  final String? markLabel;
 }
 
 /// Cover-first card for grids.
@@ -100,11 +111,15 @@ class BookGridCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            BookCover(
-              title: data.title,
-              author: data.author,
-              imageUrl: data.coverUrl,
+            _MarkedCover(
+              data: data,
               width: coverWidth,
+              cover: BookCover(
+                title: data.title,
+                author: data.author,
+                imageUrl: data.coverUrl,
+                width: coverWidth,
+              ),
             ),
             if (progress != null) ...[
               const SizedBox(height: ChapterSpacing.sm),
@@ -162,7 +177,16 @@ class BookListTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            BookCover(title: data.title, author: data.author, imageUrl: data.coverUrl, width: 52),
+            _MarkedCover(
+              data: data,
+              width: 52,
+              cover: BookCover(
+                title: data.title,
+                author: data.author,
+                imageUrl: data.coverUrl,
+                width: 52,
+              ),
+            ),
             const SizedBox(width: ChapterSpacing.lg),
             Expanded(
               child: Column(
@@ -223,7 +247,16 @@ class ContinueReadingCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              BookCover(title: data.title, author: data.author, imageUrl: data.coverUrl, width: 96),
+              _MarkedCover(
+                data: data,
+                width: 96,
+                cover: BookCover(
+                  title: data.title,
+                  author: data.author,
+                  imageUrl: data.coverUrl,
+                  width: 96,
+                ),
+              ),
               const SizedBox(width: ChapterSpacing.lg),
               Expanded(
                 child: Column(
@@ -312,6 +345,52 @@ class _Tappable extends StatelessWidget {
 String _semanticLabel(BookCardData d) => [
   d.title,
   if (d.author != null) 'by ${d.author}',
+  if (d.markLabel != null) d.markLabel!,
   if (d.progressLabel != null) d.progressLabel!,
   if (d.isApproximate) 'approximate',
 ].join(', ');
+
+/// A cover with its [BookMark] badge in the top corner: a tick for read, an
+/// open book for reading.
+class _MarkedCover extends StatelessWidget {
+  const _MarkedCover({required this.data, required this.width, required this.cover});
+
+  final BookCardData data;
+  final double width;
+  final Widget cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = data.mark;
+    if (mark == null) return cover;
+    final scheme = Theme.of(context).colorScheme;
+    final size = (width * 0.22).clamp(18.0, 26.0);
+    final (icon, color) = switch (mark) {
+      BookMark.read => (Icons.check_rounded, scheme.primary),
+      BookMark.reading => (Icons.auto_stories_rounded, scheme.tertiary),
+    };
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        cover,
+        PositionedDirectional(
+          top: 4,
+          start: 4,
+          child: ExcludeSemantics(
+            child: Container(
+              key: ValueKey('book-mark-${mark.name}'),
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: scheme.surface, width: 1.5),
+              ),
+              child: Icon(icon, size: size * 0.62, color: scheme.surface),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

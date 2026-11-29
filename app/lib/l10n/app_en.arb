@@ -20,6 +20,65 @@
   "shelfDragHintList": "Drag the handle to move a book.",
   "shelfDragHintGrid": "Hold a cover, then drag it to move the book.",
   "shelfMoveBook": "Move book",
+  "seriesProgressTitle": "Series progress",
+  "seriesProgressSummary": "{read} of {total} read · {inLibrary} more in your library",
+  "@seriesProgressSummary": {
+    "placeholders": {
+      "read": {"type": "int"},
+      "total": {"type": "int"},
+      "inLibrary": {"type": "int"}
+    }
+  },
+  "seriesProgressReading": "Reading: {position} · {title}",
+  "@seriesProgressReading": {
+    "placeholders": {
+      "position": {"type": "int"},
+      "title": {"type": "String"}
+    }
+  },
+  "seriesProgressNext": "Next: {position} · {title}",
+  "@seriesProgressNext": {
+    "placeholders": {
+      "position": {"type": "int"},
+      "title": {"type": "String"}
+    }
+  },
+  "seriesProgressInProgress": "In progress: {count}",
+  "@seriesProgressInProgress": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "seriesProgressCompleted": "Completed series: {count}",
+  "@seriesProgressCompleted": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "seriesProgressNotStarted": "Did not start: {count}",
+  "@seriesProgressNotStarted": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "seriesProgressViewAll": "View all",
+  "seriesProgressAllTitle": "All series",
+  "seriesProgressInProgressTitle": "In progress",
+  "seriesProgressOutOfOrderTitle": "Read out of order",
+  "seriesProgressCompletedTitle": "Completed series",
+  "seriesProgressNotStartedTitle": "Did not start",
+  "seriesProgressEmpty": "Nothing here yet.",
+  "shelfRemove": "Remove from shelf",
+  "shelfRemoveFavourite": "Remove from Favourites",
+  "shelfRemoved": "Removed from {name}",
+  "@shelfRemoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shelfUndo": "Undo",
   "shelfAddBooks": "Add books",
   "shelfLibraryEmpty": "Add a book to your library first.",
   "shelfSearchHint": "Search this shelf",
@@ -258,6 +317,12 @@
   "scanAgain": "Scan another",
   "close": "Close",
   "bookPublishedLabel": "Published",
+  "bookComesOut": "Comes out {date}",
+  "@bookComesOut": {
+    "placeholders": {
+      "date": {"type": "String"}
+    }
+  },
   "statusNone": "Not on a shelf",
   "statusWantToRead": "Want to Read",
   "statusReading": "Reading",
@@ -542,7 +607,7 @@
   },
   "goalsTitle": "Goals",
   "goalsEmptyTitle": "No goals yet",
-  "goalsEmptyBody": "Goals are optional. Set one if it helps: books, pages or minutes, for a year, a month or any dates you like.",
+  "goalsEmptyBody": "Goals are optional. Set one if it helps: books, pages or minutes, every day, for a year, a month or any dates you like.",
   "goalsHistory": "Past goals",
   "goalAdd": "Add a goal",
   "goalEdit": "Edit goal",
@@ -550,6 +615,37 @@
   "goalWhen": "When",
   "goalMinutes": "Minutes",
   "goalThisYear": "This year",
+  "goalEveryDay": "Every day",
+  "goalStreak": "{count, plural, =1{1-day streak} other{{count}-day streak}}",
+  "@goalStreak": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "goalPagesToday": "{value} of {target} pages today",
+  "@goalPagesToday": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
+  "goalMinutesToday": "{value} of {target} minutes today",
+  "@goalMinutesToday": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
   "goalThisMonth": "This month",
   "goalTarget": "Target",
   "goalInvalidTarget": "Enter a whole number above zero.",
@@ -671,6 +767,7 @@
   "integrationSpotify": "Spotify",
   "integrationSpotifyBody": "Open Spotify to play something while you read.",
   "musicTitle": "Music for reading",
+  "musicOpenSpotify": "Open Spotify",
   "musicBody": "These open in Spotify. Chapter doesn’t connect to your account.",
   "importCsvTitle": "Import your books",
   "importCsvBody": "Choose the CSV file you exported from Goodreads or The StoryGraph. It’s read on this device, and you’ll see what’s in it before anything changes.",

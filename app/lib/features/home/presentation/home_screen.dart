@@ -18,6 +18,7 @@ import '../../library/presentation/library_screen.dart' show cardData;
 import '../../library/presentation/library_sheets.dart';
 import '../../notes/domain/note.dart';
 import '../../reading/presentation/session_flow.dart';
+import '../../series_progress/presentation/series_progress_section.dart';
 
 /// Home: what you're reading now, then goals, this week, what's next and your
 /// latest note. Every section comes from the reader's own data and is left out
@@ -47,21 +48,27 @@ class HomeScreen extends ConsumerWidget {
     final goals = [
       for (final g in ref.watch(goalsProvider).value ?? const <Goal>[])
         if (today != null && !g.isEnded(today) && !g.isUpcoming(today)) g,
-    ].take(2).toList();
+    ]..sort(dailyFirst);
+    final shownGoals = goals.take(2).toList();
     final sync = ref.watch(syncStatusProvider).value;
     final note = ref.watch(allNotesProvider).value?.firstOrNull;
     final hasActivity = stats != null && !stats.totals().isEmpty;
 
     void openBook(String workId) => context.push(AppRoutes.book('id:$workId'));
 
+    final series = watchSeriesOverview(ref);
     final sections = <Widget>[
-      if (goals.isNotEmpty && stats != null)
+      if (shownGoals.isNotEmpty && stats != null)
         Column(
           children: [
-            for (final g in goals)
+            for (final g in shownGoals)
               Padding(
                 padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-                child: GoalCard(goal: g, progress: stats.goalProgress(g), compact: true),
+                child: GoalCard(
+                  goal: g,
+                  progress: stats.goalProgress(g, today: today),
+                  compact: true,
+                ),
               ),
           ],
         ),
@@ -96,6 +103,7 @@ class HomeScreen extends ConsumerWidget {
           ),
         ),
       ],
+      if (!series.isEmpty) SeriesProgressSection(overview: series),
       if (hasActivity) _WeekCard(stats: stats, now: now),
       if (upNext.isNotEmpty) ...[
         ChapterSectionHeader(title: l10n.homeUpNext),
@@ -125,74 +133,80 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                ChapterSpacing.gutter,
-                ChapterSpacing.xl,
-                ChapterSpacing.gutter,
-                0,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text(greeting, style: context.textTheme.displayMedium),
+        child: RefreshIndicator(
+          // Pulling down retries changes the server refused, e.g. before a rules update.
+          onRefresh: () => ref.read(syncEngineProvider).retryRejected(),
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  ChapterSpacing.gutter,
+                  ChapterSpacing.xl,
+                  ChapterSpacing.gutter,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              header: true,
+                              child: Text(greeting, style: context.textTheme.displayMedium),
+                            ),
                           ),
-                        ),
-                        const SearchAction(),
+                          const SearchAction(),
+                        ],
+                      ),
+                      if (sync != null) ...[
+                        const SizedBox(height: ChapterSpacing.xs),
+                        SyncBadge(status: sync),
                       ],
-                    ),
-                    if (sync != null) ...[
-                      const SizedBox(height: ChapterSpacing.xs),
-                      SyncBadge(status: sync),
+                      const SizedBox(height: ChapterSpacing.xl),
                     ],
-                    const SizedBox(height: ChapterSpacing.xl),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-              sliver: SliverList.separated(
-                itemCount: sections.length,
-                separatorBuilder: (_, _) => const SizedBox(height: ChapterSpacing.md),
-                itemBuilder: (_, i) => sections[i],
-              ),
-            ),
-            if (reading.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: Icons.auto_stories_outlined,
-                  title: l10n.homeEmptyTitle,
-                  body: l10n.homeEmptyBody,
-                  actionLabel: l10n.navSearch,
-                  onAction: () => context.push(AppRoutes.search),
-                  extraActions: [
-                    ChapterButton(
-                      label: l10n.scanTitle,
-                      variant: ChapterButtonVariant.secondary,
-                      icon: const Icon(Icons.qr_code_scanner_rounded),
-                      onPressed: () => context.push(AppRoutes.scan),
-                    ),
-                    ChapterButton(
-                      label: l10n.homeImportLibrary,
-                      variant: ChapterButtonVariant.text,
-                      onPressed: () => context.push(AppRoutes.integrations),
-                    ),
-                  ],
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+                sliver: SliverList.separated(
+                  itemCount: sections.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: ChapterSpacing.md),
+                  itemBuilder: (_, i) => sections[i],
                 ),
-              )
-            else
-              const SliverToBoxAdapter(child: SizedBox(height: ChapterSpacing.xxxl)),
-          ],
+              ),
+              if (reading.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: EmptyState(
+                    icon: Icons.auto_stories_outlined,
+                    title: l10n.homeEmptyTitle,
+                    body: l10n.homeEmptyBody,
+                    actionLabel: l10n.navSearch,
+                    onAction: () => context.push(AppRoutes.search),
+                    extraActions: [
+                      ChapterButton(
+                        label: l10n.scanTitle,
+                        variant: ChapterButtonVariant.secondary,
+                        icon: const Icon(Icons.qr_code_scanner_rounded),
+                        onPressed: () => context.push(AppRoutes.scan),
+                      ),
+                      ChapterButton(
+                        label: l10n.homeImportLibrary,
+                        variant: ChapterButtonVariant.text,
+                        onPressed: () => context.push(AppRoutes.integrations),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                const SliverToBoxAdapter(child: SizedBox(height: ChapterSpacing.xxxl)),
+            ],
+          ),
         ),
       ),
     );

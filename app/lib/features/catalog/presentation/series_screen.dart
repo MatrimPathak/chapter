@@ -6,6 +6,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../library/presentation/library_providers.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 
@@ -42,14 +43,15 @@ class SeriesScreen extends ConsumerWidget {
   }
 }
 
-class _SeriesView extends StatelessWidget {
+class _SeriesView extends ConsumerWidget {
   const _SeriesView({required this.series});
 
   final CatalogSeries series;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final marks = watchLibraryMarks(ref, l10n);
     return ListView(
       padding: const EdgeInsets.only(bottom: ChapterSpacing.xxxl),
       children: [
@@ -94,6 +96,8 @@ class _SeriesView extends StatelessWidget {
                   author: entry.work.authors.firstOrNull,
                   coverUrl: entry.work.coverUrl,
                   caption: entry.isPrimary ? null : l10n.seriesNovella,
+                  mark: marks[entry.work.id]?.$1,
+                  markLabel: marks[entry.work.id]?.$2,
                 ),
                 trailing: _PositionBadge(label: entry.positionLabel),
                 onTap: () => context.push(AppRoutes.book(workKeyOf(entry.work))),
