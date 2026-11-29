@@ -151,7 +151,7 @@ service cloud.firestore {
     function validGoal(data) {
       return validLww(data, ['metric', 'period', 'start', 'end', 'target', 'createdAt', 'deleted'])
         && (!('metric' in data) || data.metric in ['books', 'pages', 'minutes'])
-        && (!('period' in data) || data.period in ['year', 'month', 'custom'])
+        && (!('period' in data) || data.period in ['daily', 'year', 'month', 'custom'])
         && (!('start' in data) || data.start.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (!('end' in data) || data.end.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && optionalIntInRange(data, 'target', 1, 1000000)

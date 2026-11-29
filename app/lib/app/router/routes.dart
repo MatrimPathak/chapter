@@ -18,6 +18,7 @@ abstract final class AppRoutes {
   static const authorPattern = '/author/:key';
   static const seriesPattern = '/series/:id';
   static const shelfPattern = '/shelf/:id';
+  static const seriesProgressPattern = '/series-progress/:kind';
 
   /// Full-screen timer / summary of the live session (root navigator).
   static const session = '/session';
@@ -36,6 +37,7 @@ abstract final class AppRoutes {
   static String book(String key, {String? editionId}) =>
       '/book/${Uri.encodeComponent(key)}'
       '${editionId == null ? '' : '?edition=${Uri.encodeQueryComponent(editionId)}'}';
+  static String seriesProgress(String kind) => '/series-progress/$kind';
   static String shelf(String id) => '/shelf/${Uri.encodeComponent(id)}';
   static String author(String key) => '/author/${Uri.encodeComponent(key)}';
   static String series(String id) => '/series/${Uri.encodeComponent(id)}';

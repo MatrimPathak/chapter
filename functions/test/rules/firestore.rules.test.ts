@@ -21,7 +21,7 @@ import {
   addDoc,
   getDocs,
 } from "firebase/firestore";
-import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 let env: RulesTestEnvironment;
 
@@ -782,6 +782,31 @@ describe("goals", () => {
       setDoc(doc(db, "users/alice/goals/g1"), lww({ ...goal, deleted: true })),
     );
     await assertFails(deleteDoc(doc(db, "users/alice/goals/g1")));
+  });
+
+  it("accepts a daily goal that runs until deleted", async () => {
+    const db = env.authenticatedContext("alice").firestore();
+    await assertSucceeds(
+      setDoc(
+        doc(db, "users/alice/goals/daily"),
+        lww({
+          ...goal,
+          period: "daily",
+          start: "2026-11-29",
+          end: "9999-12-31",
+        }),
+      ),
+    );
+    const saved = await assertSucceeds(
+      getDoc(doc(db, "users/alice/goals/daily")),
+    );
+    expect(saved.data()?.period).toBe("daily");
+    await assertFails(
+      setDoc(
+        doc(db, "users/alice/goals/weekly"),
+        lww({ ...goal, period: "weekly" }),
+      ),
+    );
   });
 
   it("rejects bad goals and other users", async () => {

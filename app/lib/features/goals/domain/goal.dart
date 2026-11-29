@@ -9,6 +9,8 @@ enum GoalMetric {
 }
 
 enum GoalPeriod {
+  /// Resets every day; runs from its start until deleted.
+  daily,
   year,
   month,
   custom;
@@ -77,6 +79,9 @@ class Goal {
   bool get isValid => target > 0 && start.compareTo(end) <= 0;
 
   static String _two(int v) => v.toString().padLeft(2, '0');
+
+  /// [end] of a daily goal: it runs until deleted.
+  static const dailyEnd = '9999-12-31';
 
   static (String, String) yearRange(int year) => ('$year-01-01', '$year-12-31');
 

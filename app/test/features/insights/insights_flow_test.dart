@@ -211,6 +211,19 @@ void main() {
     expect(find.text('45 of 90 minutes'), findsOneWidget);
     expect(find.text('0 of 2 books'), findsOneWidget, reason: 'history untouched');
 
+    // A daily goal: pages or minutes only, listed first, counting today.
+    await tester.tap(find.byKey(const Key('add-goal')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('goal-period-daily')));
+    await settle(tester);
+    expect(find.widgetWithText(ChoiceChip, 'Books'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Minutes'));
+    await tester.enterText(find.byKey(const Key('goal-target')), '20');
+    await tester.tap(find.byKey(const Key('goal-save')));
+    await settle(tester);
+    expect(find.textContaining('of 20 minutes today'), findsOneWidget);
+    expect(find.textContaining('Every day'), findsOneWidget);
+
     // Home shows the running goal, not the past one.
     await tester.pageBack();
     await settle(tester);
@@ -228,6 +241,59 @@ void main() {
     await tester.tap(find.text('Delete goal').last);
     await settle(tester);
     expect(find.text('45 of 90 minutes'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Home\'s daily goal also refreshes on resume', (tester) async {
+    await saveSession('s1', 30, at: now.subtract(const Duration(hours: 2)));
+    await goals.create(
+      metric: GoalMetric.minutes,
+      period: GoalPeriod.daily,
+      start: '2026-11-05',
+      end: Goal.dailyEnd,
+      target: 20,
+    );
+    await launch(tester);
+    expect(find.text('30 of 20 minutes today'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    clock.set(DateTime(2026, 11, 7, 9));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+
+    expect(find.text('0 of 20 minutes today'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('daily goal progress and streak refresh on resume without writes', (tester) async {
+    await saveSession('s1', 30, at: now.subtract(const Duration(hours: 2)));
+    await goals.create(
+      metric: GoalMetric.minutes,
+      period: GoalPeriod.daily,
+      start: '2026-11-05',
+      end: Goal.dailyEnd,
+      target: 20,
+    );
+    await launch(tester);
+    await open(tester, 'Goals');
+    expect(find.text('30 of 20 minutes today'), findsOneWidget);
+    expect(find.textContaining('1-day streak'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    clock.set(DateTime(2026, 11, 7, 9));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+
+    expect(find.text('0 of 20 minutes today'), findsOneWidget);
+    expect(find.textContaining('streak'), findsNothing);
     await unmountApp(tester);
   });
 

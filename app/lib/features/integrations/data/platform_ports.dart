@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../domain/integration.dart';
+
 /// Opens a link in another app or the browser. Overridden in tests.
 abstract interface class LinkOpener {
   /// `false` if nothing could open it.
@@ -12,8 +14,22 @@ abstract interface class LinkOpener {
 class UrlLauncherLinkOpener implements LinkOpener {
   const UrlLauncherLinkOpener();
 
+  /// Spotify links go to the Spotify app when it's installed, and to the
+  /// browser otherwise.
   @override
-  Future<bool> open(Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
+  Future<bool> open(Uri uri) async {
+    final app = ExternalLinks.spotifyAppUri(uri);
+    if (app != null) {
+      try {
+        // externalApplication: on iOS the non-browser mode accepts only
+        // universal links, which a spotify: link isn't.
+        if (await launchUrl(app, mode: LaunchMode.externalApplication)) return true;
+      } on Object {
+        // No Spotify app: fall through to the browser.
+      }
+    }
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
 }
 
 class FileTooLargeException implements Exception {

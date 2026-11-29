@@ -46,6 +46,40 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
   /// The order just dragged, shown until the saved order catches up.
   List<String>? _pending;
 
+  /// Books just removed, hidden until the shelf catches up (a swiped row
+  /// must leave the list at once).
+  final Set<String> _hidden = {};
+
+  void _remove(ShelfItem item, String shelfName) {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final workId = item.entry.workId;
+    Future<void> set({required bool on}) => widget.shelfId == favoritesShelfId
+        ? ref.read(libraryRepositoryProvider).setFavorite(workId, favorite: on)
+        : ref.read(shelfRepositoryProvider).setOnShelf(widget.shelfId, workId, onShelf: on);
+    setState(() => _hidden.add(workId));
+    unawaited(
+      set(on: false).catchError((Object _) {
+        // The local write failed: show the book again.
+        if (mounted) setState(() => _hidden.remove(workId));
+      }),
+    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.shelfRemoved(shelfName)),
+          action: SnackBarAction(
+            label: l10n.shelfUndo,
+            onPressed: () {
+              unawaited(set(on: true));
+              if (mounted) setState(() => _hidden.remove(workId));
+            },
+          ),
+        ),
+      );
+  }
+
   void _move(List<ShelfItem> shown, List<ShelfBook> links, int from, int to) {
     final ids = [for (final b in shown) b.entry.workId];
     ids.insert(to, ids.removeAt(from));
@@ -113,7 +147,9 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
     final shelf = shelves.where((s) => s.id == widget.shelfId).firstOrNull;
     final links = ref.watch(shelfBooksProvider).value ?? const <ShelfBook>[];
     final all = watchShelf(ref).value ?? const <ShelfItem>[];
-    final books = booksOnShelf(widget.shelfId, all, links);
+    final onShelf = booksOnShelf(widget.shelfId, all, links);
+    _hidden.removeWhere((id) => !onShelf.any((b) => b.entry.workId == id));
+    final books = onShelf.where((b) => !_hidden.contains(b.entry.workId)).toList();
     final name = isFavorites ? l10n.shelfFavorites : shelf?.name ?? '';
     final canDrag = sort == LibrarySort.manual && _query.isEmpty;
     final shown = _withPending(
@@ -198,6 +234,8 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
               items: shown,
               grid: grid,
               onReorder: canDrag ? (from, to) => _move(shown, links, from, to) : null,
+              onRemove: (item) => _remove(item, name),
+              removeLabel: isFavorites ? l10n.shelfRemoveFavourite : l10n.shelfRemove,
               emptyText: _query.isEmpty ? l10n.shelfEmpty : l10n.libraryNoMatches,
             ),
           ),

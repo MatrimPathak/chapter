@@ -7,6 +7,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../library/presentation/library_providers.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 
@@ -36,14 +37,15 @@ class AuthorScreen extends ConsumerWidget {
   }
 }
 
-class _AuthorView extends StatelessWidget {
+class _AuthorView extends ConsumerWidget {
   const _AuthorView({required this.author});
 
   final CatalogAuthor author;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final marks = watchLibraryMarks(ref, l10n);
     final colors = context.chapterColors;
     final dates = switch ((author.birthDate, author.deathDate)) {
       (final String b, final String d) => l10n.authorBornDied(b, d),
@@ -127,6 +129,8 @@ class _AuthorView extends StatelessWidget {
                     title: w.title,
                     coverUrl: w.coverUrl,
                     caption: w.firstPublishedYear?.toString(),
+                    mark: marks[w.id]?.$1,
+                    markLabel: marks[w.id]?.$2,
                   ),
                   onTap: () => context.push(AppRoutes.book(workKeyOf(w))),
                 ),

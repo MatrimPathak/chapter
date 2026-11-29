@@ -8,6 +8,7 @@ import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../domain/integration.dart';
 import '../domain/spotify.dart';
+import 'spotify_widgets.dart';
 
 /// One integration's status. The provider is the boundary: anything it does
 /// wrong becomes "unavailable" on its own card and goes no further.
@@ -51,22 +52,58 @@ Future<void> openExternal(BuildContext context, WidgetRef ref, Uri uri) async {
   if (!opened) messenger.showSnackBar(SnackBar(content: Text(l10n.integrationLinkFailed)));
 }
 
-/// The Spotify links. Spotify opens them, linked account or not.
-Future<void> showMusicSheet(BuildContext context, WidgetRef ref) {
-  final l10n = AppLocalizations.of(context);
+/// Music for reading. With Spotify linked: Open Spotify, then your own
+/// playlists, each opened in Spotify. Otherwise the search links, which
+/// Spotify opens without an account link.
+Future<void> showMusicSheet(BuildContext context, WidgetRef ref) async {
+  // Wait briefly for the link status so the sheet usually opens right; the
+  // sheet also follows it, so a slow answer still switches it over.
+  try {
+    await ref.read(spotifyStatusProvider.future).timeout(const Duration(seconds: 3));
+  } on Object {
+    // Still loading or failed: the sheet shows the search links until it knows.
+  }
+  if (!context.mounted) return;
   return showChapterSheet<void>(
     context: context,
-    title: l10n.musicTitle,
-    builder: (sheet) => Column(
+    title: AppLocalizations.of(context).musicTitle,
+    builder: (_) => const _MusicSheetBody(),
+  );
+}
+
+class _MusicSheetBody extends ConsumerWidget {
+  const _MusicSheetBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final linked = ref.watch(spotifyStatusProvider).value?.state == SpotifyLinkState.linked;
+    if (linked) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ChapterButton(
+            key: const Key('music-open-spotify'),
+            label: l10n.musicOpenSpotify,
+            icon: const Icon(Icons.open_in_new),
+            expand: true,
+            onPressed: () => openExternal(context, ref, ExternalLinks.spotifyHome),
+          ),
+          const SizedBox(height: ChapterSpacing.lg),
+          Text(l10n.spotifyPlaylistsTitle, style: context.textTheme.titleSmall),
+          const SizedBox(height: ChapterSpacing.xs),
+          SpotifyPlaylistList(
+            onSelect: (p) => openExternal(context, ref, ExternalLinks.spotifyPlaylist(p.id)),
+          ),
+        ],
+      );
+    }
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          ref.read(spotifyStatusProvider).value?.state == SpotifyLinkState.linked
-              ? l10n.musicBodyLinked
-              : l10n.musicBody,
-          style: context.textTheme.bodyMedium,
-        ),
+        Text(l10n.musicBody, style: context.textTheme.bodyMedium),
         const SizedBox(height: ChapterSpacing.sm),
         for (final (label, query) in [
           (l10n.musicLinkReading, ExternalLinks.readingSearch),
@@ -81,8 +118,8 @@ Future<void> showMusicSheet(BuildContext context, WidgetRef ref) {
             onTap: () => openExternal(context, ref, ExternalLinks.spotifySearch(query)),
           ),
       ],
-    ),
-  );
+    );
+  }
 }
 
 /// On the Read tab. If Spotify's integration fails, this simply isn't there.

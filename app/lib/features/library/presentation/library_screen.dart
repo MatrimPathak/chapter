@@ -336,12 +336,19 @@ class LibraryBookList extends StatelessWidget {
     required this.grid,
     required this.emptyText,
     this.onReorder,
+    this.onRemove,
+    this.removeLabel,
     super.key,
   });
 
   final List<ShelfItem> items;
   final bool grid;
   final String emptyText;
+
+  /// Takes a book off the shelf: swipe it left in a list, or hold its cover in
+  /// a grid. Null on the Library tabs, where nothing is removed this way.
+  final void Function(ShelfItem item)? onRemove;
+  final String? removeLabel;
 
   /// Moves the book at the first index to the second. Set to allow dragging.
   final void Function(int from, int to)? onReorder;
@@ -358,8 +365,42 @@ class LibraryBookList extends StatelessWidget {
       );
     }
     void open(ShelfItem i) => unawaited(context.push(AppRoutes.book('id:${i.entry.workId}')));
+    final remove = onRemove;
+    final label = removeLabel ?? '';
+
+    // Held covers offer the same removal the list's swipe does.
+    void Function(ShelfItem)? hold;
+    if (remove != null) {
+      hold = (item) => unawaited(
+        showChapterSheet<void>(
+          context: context,
+          title: item.entry.book.title,
+          builder: (sheet) => ListTile(
+            key: const Key('remove-from-shelf'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.remove_circle_outline, color: Theme.of(sheet).colorScheme.error),
+            title: Text(label),
+            onTap: () {
+              Navigator.of(sheet).pop();
+              remove(item);
+            },
+          ),
+        ),
+      );
+    }
+
+    Widget swipe(ShelfItem item, Widget child) => remove == null
+        ? child
+        : Dismissible(
+            key: ValueKey('remove-${item.entry.workId}'),
+            direction: DismissDirection.endToStart,
+            background: _RemoveBackground(label: label),
+            onDismissed: (_) => remove(item),
+            child: child,
+          );
+
     if (onReorder case final reorder?) {
-      if (grid) return _DragGrid(items: items, onReorder: reorder, open: open);
+      if (grid) return _DragGrid(items: items, onReorder: reorder, open: open, onHold: hold);
       return ReorderableListView.builder(
         buildDefaultDragHandles: false,
         padding: const EdgeInsets.fromLTRB(
@@ -373,19 +414,22 @@ class LibraryBookList extends StatelessWidget {
         itemBuilder: (_, i) => Padding(
           key: ValueKey(items[i].entry.workId),
           padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-          child: ChapterCard(
-            padding: EdgeInsets.zero,
-            child: BookListTile(
-              data: cardData(l10n, items[i]),
-              padding: const EdgeInsets.all(ChapterSpacing.lg),
-              onTap: () => open(items[i]),
-              trailing: ReorderableDragStartListener(
-                index: i,
-                child: Semantics(
-                  label: l10n.shelfMoveBook,
-                  child: const Padding(
-                    padding: EdgeInsets.all(ChapterSpacing.sm),
-                    child: Icon(Icons.drag_handle_rounded),
+          child: swipe(
+            items[i],
+            ChapterCard(
+              padding: EdgeInsets.zero,
+              child: BookListTile(
+                data: cardData(l10n, items[i]),
+                padding: const EdgeInsets.all(ChapterSpacing.lg),
+                onTap: () => open(items[i]),
+                trailing: ReorderableDragStartListener(
+                  index: i,
+                  child: Semantics(
+                    label: l10n.shelfMoveBook,
+                    child: const Padding(
+                      padding: EdgeInsets.all(ChapterSpacing.sm),
+                      child: Icon(Icons.drag_handle_rounded),
+                    ),
                   ),
                 ),
               ),
@@ -414,10 +458,13 @@ class LibraryBookList extends StatelessWidget {
                 for (var c = 0; c < columns; c++) ...[
                   if (c > 0) const SizedBox(width: gap),
                   if (row * columns + c < items.length)
-                    BookGridCard(
-                      data: cardData(l10n, items[row * columns + c]),
-                      coverWidth: width,
-                      onTap: () => open(items[row * columns + c]),
+                    GestureDetector(
+                      onLongPress: hold == null ? null : () => hold!(items[row * columns + c]),
+                      child: BookGridCard(
+                        data: cardData(l10n, items[row * columns + c]),
+                        coverWidth: width,
+                        onTap: () => open(items[row * columns + c]),
+                      ),
                     )
                   else
                     SizedBox(width: width),
@@ -438,14 +485,45 @@ class LibraryBookList extends StatelessWidget {
       ),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: ChapterSpacing.md),
-      itemBuilder: (_, i) => ChapterCard(
-        padding: EdgeInsets.zero,
-        child: BookListTile(
-          data: cardData(l10n, items[i]),
-          padding: const EdgeInsets.all(ChapterSpacing.lg),
-          onTap: () => open(items[i]),
-          trailing: items[i].entry.isFavorite ? const Icon(Icons.favorite, size: 18) : null,
+      itemBuilder: (_, i) => swipe(
+        items[i],
+        ChapterCard(
+          padding: EdgeInsets.zero,
+          child: BookListTile(
+            data: cardData(l10n, items[i]),
+            padding: const EdgeInsets.all(ChapterSpacing.lg),
+            onTap: () => open(items[i]),
+            trailing: items[i].entry.isFavorite ? const Icon(Icons.favorite, size: 18) : null,
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shown behind a book as it's swiped off the shelf.
+class _RemoveBackground extends StatelessWidget {
+  const _RemoveBackground({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      alignment: AlignmentDirectional.centerEnd,
+      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.xl),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(ChapterSpacing.lg),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_outline, color: scheme.onErrorContainer),
+          const SizedBox(width: ChapterSpacing.sm),
+          Text(label, style: TextStyle(color: scheme.onErrorContainer)),
+        ],
       ),
     );
   }
@@ -453,11 +531,14 @@ class LibraryBookList extends StatelessWidget {
 
 /// Covers you hold and drag to rearrange. Scrolls when dragged near an edge.
 class _DragGrid extends StatefulWidget {
-  const _DragGrid({required this.items, required this.onReorder, required this.open});
+  const _DragGrid({required this.items, required this.onReorder, required this.open, this.onHold});
 
   final List<ShelfItem> items;
   final void Function(int from, int to) onReorder;
   final void Function(ShelfItem item) open;
+
+  /// Hold and let go without moving: the cover's options instead of a drag.
+  final void Function(ShelfItem item)? onHold;
 
   @override
   State<_DragGrid> createState() => _DragGridState();
@@ -465,6 +546,7 @@ class _DragGrid extends StatefulWidget {
 
 class _DragGridState extends State<_DragGrid> {
   final _scroll = ScrollController();
+  double _dragDistance = 0;
 
   @override
   void dispose() {
@@ -519,7 +601,14 @@ class _DragGridState extends State<_DragGrid> {
               ),
               child: LongPressDraggable<int>(
                 data: i,
-                onDragUpdate: (d) => _autoScroll(d.globalPosition),
+                onDragStarted: () => _dragDistance = 0,
+                onDragUpdate: (d) {
+                  _dragDistance += d.delta.distance;
+                  _autoScroll(d.globalPosition);
+                },
+                onDraggableCanceled: (_, _) {
+                  if (_dragDistance < 12) widget.onHold?.call(items[i]);
+                },
                 feedback: Material(
                   color: Colors.transparent,
                   child: BookGridCard(data: cardData(l10n, items[i]), coverWidth: width),
@@ -579,5 +668,7 @@ BookCardData cardData(AppLocalizations l10n, ShelfItem item) {
     progressLabel: showProgress ? _cardProgressLabel(l10n, p) : null,
     caption: showProgress ? null : statusLabel(l10n, e.status),
     isApproximate: showProgress && p.isApproximate,
+    mark: bookMarkOf(e.status),
+    markLabel: statusLabel(l10n, e.status),
   );
 }

@@ -139,6 +139,18 @@ class SyncEngine {
     }
   }
 
+  /// Puts changes the server refused back in the queue and pushes again, for
+  /// when the cause, such as the security rules, has since been fixed. Any
+  /// still refused go straight back to being dead letters.
+  Future<void> retryRejected() async {
+    if (_disposed) return;
+    await (_db.update(_db.outboxEntries)..where((t) => t.deadLetter.equals(true))).write(
+      const OutboxEntriesCompanion(deadLetter: Value(false)),
+    );
+    _consecutiveFailures = 0;
+    await flush();
+  }
+
   /// Requests a push soon (called after local writes).
   void nudge() => unawaited(flush());
 

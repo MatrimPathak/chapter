@@ -104,6 +104,30 @@ void main() {
     expect(phone.engine.status, const SyncError(1));
   });
 
+  test('a refused change can be retried once the server accepts it', () async {
+    phone.engine.start();
+    await phone.store.write(path, {'theme': 'dark'});
+    remote.failWith = const SyncPermanentException('permission-denied');
+    await phone.engine.flush();
+    expect((await phone.db.select(phone.db.outboxEntries).getSingle()).deadLetter, isTrue);
+
+    remote.failWith = null; // e.g. the rules were updated
+    await phone.engine.retryRejected();
+    expect(await phone.db.select(phone.db.outboxEntries).get(), isEmpty);
+    expect(remote.docs[path]?.fields['theme'], 'dark');
+    await pumpEventQueue();
+    expect(phone.engine.status, const SyncSynced());
+  });
+
+  test('a change still refused goes back to the dead letters', () async {
+    phone.engine.start();
+    await phone.store.write(path, {'theme': 'dark'});
+    remote.failWith = const SyncPermanentException('permission-denied');
+    await phone.engine.flush();
+    await phone.engine.retryRejected();
+    expect((await phone.db.select(phone.db.outboxEntries).getSingle()).deadLetter, isTrue);
+  });
+
   test('two devices editing different fields offline both keep their change', () async {
     await phone.store.write(path, {'theme': 'dark'});
     tablet.clock.advance(const Duration(seconds: 1));

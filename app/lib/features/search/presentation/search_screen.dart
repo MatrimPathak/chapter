@@ -9,6 +9,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../catalog/presentation/search_controller.dart';
+import '../../library/presentation/library_providers.dart';
 
 /// Search tab: debounced search with field filters, pagination, recent
 /// searches, trending books and a barcode shortcut (docs/02 §6, brief §16).
@@ -171,6 +172,7 @@ class _IdleView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final marks = watchLibraryMarks(ref, l10n);
     final recents = ref.watch(recentSearchesProvider).value ?? const [];
     final trending = ref.watch(trendingProvider);
     final trendingBooks = trending.value?.results ?? const <WorkSummary>[];
@@ -221,6 +223,8 @@ class _IdleView extends ConsumerWidget {
                     title: book.title,
                     author: book.authors.firstOrNull,
                     coverUrl: book.coverUrl,
+                    mark: marks[book.id]?.$1,
+                    markLabel: marks[book.id]?.$2,
                   ),
                   onTap: () => context.push(
                     AppRoutes.book(workKeyOf(book), editionId: book.matchedEditionId),
@@ -269,6 +273,7 @@ class _Results extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final marks = watchLibraryMarks(ref, l10n);
     final banner = state.fromCache
         ? l10n.searchOfflineBanner
         : state.degraded
@@ -306,6 +311,8 @@ class _Results extends ConsumerWidget {
                 author: book.authors.isEmpty ? null : book.authors.take(2).join(', '),
                 coverUrl: book.coverUrl,
                 caption: _caption(context, book),
+                mark: marks[book.id]?.$1,
+                markLabel: marks[book.id]?.$2,
               ),
               padding: const EdgeInsets.all(ChapterSpacing.lg),
               onTap: () =>

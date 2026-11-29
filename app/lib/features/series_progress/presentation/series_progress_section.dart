@@ -1,0 +1,357 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/providers.dart';
+import '../../../app/router/routes.dart';
+import '../../../core/design_system/design_system.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/domain/catalog_models.dart';
+import '../../library/presentation/library_providers.dart';
+import '../domain/series_progress.dart';
+
+/// The catalog series for a set of ids (newline-joined, so the fetch reruns
+/// only when the set changes). Fetched one at a time: Hardcover allows only
+/// a few lookups a second, and most are cached after the first.
+final seriesCatalogProvider = FutureProvider.autoDispose.family<Map<String, CatalogSeries>, String>(
+  (ref, key) async {
+    if (key.isEmpty) return const {};
+    final repo = ref.watch(catalogRepositoryProvider);
+    final out = <String, CatalogSeries>{};
+    for (final id in key.split('\n')) {
+      final result = await repo.getSeries(id);
+      result.fold((series) => out[id] = series, (_) => null);
+    }
+    return out;
+  },
+);
+
+/// Every series with a book in the library, sorted into its list.
+@immutable
+class SeriesOverview {
+  const SeriesOverview({
+    this.inProgress = const [],
+    this.completed = const [],
+    this.notStarted = const [],
+    this.outOfOrder = const [],
+  });
+
+  final List<SeriesProgress> inProgress;
+  final List<SeriesProgress> completed;
+  final List<SeriesProgress> notStarted;
+
+  /// Read out of order: kept off Home, listed under View all.
+  final List<SeriesProgress> outOfOrder;
+
+  bool get isEmpty =>
+      inProgress.isEmpty && completed.isEmpty && notStarted.isEmpty && outOfOrder.isEmpty;
+
+  /// What Home shows: in progress first, then not started, then completed.
+  List<SeriesProgress> top(int n) => [...inProgress, ...notStarted, ...completed].take(n).toList();
+
+  List<SeriesProgress> of(SeriesKind kind) => switch (kind) {
+    SeriesKind.inProgress => inProgress,
+    SeriesKind.completed => completed,
+    SeriesKind.notStarted => notStarted,
+    SeriesKind.outOfOrder => outOfOrder,
+  };
+}
+
+SeriesOverview watchSeriesOverview(WidgetRef ref) {
+  final items = watchShelf(ref).value ?? const <ShelfItem>[];
+  final ids = {for (final i in items) ?i.entry.book.seriesId}.toList()..sort();
+  final catalog = ref.watch(seriesCatalogProvider(ids.join('\n'))).value ?? const {};
+  final mine = [for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction)];
+  final all = [
+    for (final id in ids)
+      if (catalog[id] case final series?) ?SeriesProgress.from(series, mine),
+  ];
+  // Most recently added or touched first, so the series on your mind lead.
+  final latest = <String, DateTime>{};
+  for (final i in items) {
+    final id = i.entry.book.seriesId;
+    if (id == null) continue;
+    final at = i.lastActivity;
+    if (latest[id] == null || at.isAfter(latest[id]!)) latest[id] = at;
+  }
+  int byLatest(SeriesProgress a, SeriesProgress b) {
+    final at = latest[a.seriesId], bt = latest[b.seriesId];
+    if (at == null || bt == null) return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    return bt.compareTo(at);
+  }
+
+  List<SeriesProgress> pick(SeriesKind kind) =>
+      all.where((s) => s.kind == kind).toList()..sort(byLatest);
+  return SeriesOverview(
+    // Series with a book being read first.
+    inProgress: pick(SeriesKind.inProgress)
+      ..sort((a, b) {
+        final c = (a.current == null ? 1 : 0).compareTo(b.current == null ? 1 : 0);
+        return c != 0 ? c : byLatest(a, b);
+      }),
+    completed: pick(SeriesKind.completed),
+    notStarted: pick(SeriesKind.notStarted),
+    outOfOrder: pick(SeriesKind.outOfOrder),
+  );
+}
+
+/// Home's Series progress: series read in order so far, then counts of
+/// completed and not-started series.
+class SeriesProgressSection extends StatelessWidget {
+  const SeriesProgressSection({required this.overview, super.key});
+
+  static const shown = 3;
+
+  final SeriesOverview overview;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    Widget count(String label) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.xs),
+      child: Text(label, style: context.textTheme.bodyLarge),
+    );
+    return Column(
+      key: const Key('series-progress'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChapterSectionHeader(
+          title: l10n.seriesProgressTitle,
+          actionLabel: l10n.seriesProgressViewAll,
+          onAction: () => unawaited(context.push(AppRoutes.seriesProgress('all'))),
+        ),
+        for (final s in overview.top(shown))
+          Padding(
+            padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+            child: SeriesProgressCard(series: s),
+          ),
+        const Divider(),
+        if (overview.inProgress.length > shown)
+          count(l10n.seriesProgressInProgress(overview.inProgress.length)),
+        if (overview.completed.isNotEmpty)
+          count(l10n.seriesProgressCompleted(overview.completed.length)),
+        if (overview.notStarted.isNotEmpty)
+          count(l10n.seriesProgressNotStarted(overview.notStarted.length)),
+        // Ends in text rows, not a card edge: give the next section room.
+        const SizedBox(height: ChapterSpacing.xl),
+      ],
+    );
+  }
+}
+
+/// One series: its name, a segment per book, and where the reader is.
+class SeriesProgressCard extends StatelessWidget {
+  const SeriesProgressCard({required this.series, super.key});
+
+  final SeriesProgress series;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final summary = l10n.seriesProgressSummary(series.read, series.total, series.inLibrary);
+    final current = series.current;
+    final next = series.next;
+    final where = current != null
+        ? l10n.seriesProgressReading(current.position, current.title)
+        : next != null
+        ? l10n.seriesProgressNext(next.position, next.title)
+        : null;
+    return ChapterCard(
+      key: ValueKey('series-${series.seriesId}'),
+      onTap: () => unawaited(context.push(AppRoutes.series(series.seriesId))),
+      child: Semantics(
+        label: [series.name, summary, ?where].join('. '),
+        excludeSemantics: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(series.name, style: context.textTheme.titleLarge),
+            const SizedBox(height: ChapterSpacing.sm),
+            SeriesProgressBar(series: series),
+            const SizedBox(height: ChapterSpacing.sm),
+            Text(summary, style: context.textTheme.bodySmall),
+            if (where != null)
+              Text(
+                where,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.textTheme.bodyMedium,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One segment per book, numbered underneath. Read is solid, reading is the
+/// accent colour filled to its progress, in the library is outlined, not in
+/// the library is faint, and the next book to read has an accent outline.
+class SeriesProgressBar extends StatelessWidget {
+  const SeriesProgressBar({required this.series, super.key});
+
+  final SeriesProgress series;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final next = series.next;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 3.0;
+        final n = series.books.length;
+        final width = (constraints.maxWidth - gap * (n - 1)) / n;
+        // Every number when they fit; otherwise the ends and where you are.
+        final showAll = width >= 16;
+        final marked = {
+          series.books.first.position,
+          series.books.last.position,
+          ?series.frontier?.position,
+        };
+        return Column(
+          children: [
+            Row(
+              children: [
+                for (final (i, b) in series.books.indexed) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  Expanded(
+                    child: _Segment(book: b, isNext: identical(b, next), scheme: scheme),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: ChapterSpacing.xs),
+            Row(
+              children: [
+                for (final (i, b) in series.books.indexed) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  Expanded(
+                    child: Text(
+                      showAll || marked.contains(b.position) ? '${b.position}' : '',
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.visible,
+                      softWrap: false,
+                      style: context.textTheme.labelSmall?.copyWith(
+                        fontWeight: identical(b, series.frontier) ? FontWeight.w700 : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Segment extends StatelessWidget {
+  const _Segment({required this.book, required this.isNext, required this.scheme});
+
+  final SeriesBook book;
+  final bool isNext;
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    const height = 10.0;
+    final radius = BorderRadius.circular(height / 2);
+    final accent = scheme.tertiary;
+    return switch (book.state) {
+      SeriesBookState.read => Container(
+        height: height,
+        decoration: BoxDecoration(color: scheme.primary, borderRadius: radius),
+      ),
+      SeriesBookState.reading => ClipRRect(
+        borderRadius: radius,
+        child: Container(
+          height: height,
+          color: accent.withValues(alpha: 0.3),
+          alignment: AlignmentDirectional.centerStart,
+          child: FractionallySizedBox(
+            widthFactor: (book.progress ?? 0).clamp(0.08, 1.0),
+            child: Container(color: accent),
+          ),
+        ),
+      ),
+      SeriesBookState.inLibrary => Container(
+        height: height,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: isNext ? accent : scheme.primary, width: isNext ? 2.5 : 1.5),
+        ),
+      ),
+      SeriesBookState.notInLibrary => Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: scheme.outlineVariant.withValues(alpha: 0.5),
+          borderRadius: radius,
+          border: isNext ? Border.all(color: accent, width: 2.5) : null,
+        ),
+      ),
+    };
+  }
+}
+
+/// View all: every series in the library, grouped. With [kind], just that
+/// group.
+class SeriesProgressListScreen extends ConsumerWidget {
+  const SeriesProgressListScreen({this.kind, super.key});
+
+  final SeriesKind? kind;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final overview = watchSeriesOverview(ref);
+    String title(SeriesKind k) => switch (k) {
+      SeriesKind.inProgress => l10n.seriesProgressInProgressTitle,
+      SeriesKind.completed => l10n.seriesProgressCompletedTitle,
+      SeriesKind.notStarted => l10n.seriesProgressNotStartedTitle,
+      SeriesKind.outOfOrder => l10n.seriesProgressOutOfOrderTitle,
+    };
+    final groups = [
+      for (final k
+          in kind == null
+              ? const [
+                  SeriesKind.inProgress,
+                  SeriesKind.notStarted,
+                  SeriesKind.completed,
+                  SeriesKind.outOfOrder,
+                ]
+              : [kind!])
+        if (overview.of(k).isNotEmpty) (k, overview.of(k)),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(kind == null ? l10n.seriesProgressAllTitle : title(kind!))),
+      body: groups.isEmpty
+          ? Center(child: Text(l10n.seriesProgressEmpty))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(
+                ChapterSpacing.gutter,
+                0,
+                ChapterSpacing.gutter,
+                ChapterSpacing.xxxl,
+              ),
+              children: [
+                for (final (k, list) in groups) ...[
+                  if (kind == null)
+                    ChapterSectionHeader(
+                      key: ValueKey('series-group-${k.name}'),
+                      title: '${title(k)} (${list.length})',
+                    ),
+                  for (final s in list)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+                      child: SeriesProgressCard(series: s),
+                    ),
+                ],
+              ],
+            ),
+    );
+  }
+}

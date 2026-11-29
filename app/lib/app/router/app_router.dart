@@ -22,6 +22,8 @@ import '../../features/reading/presentation/read_screen.dart';
 import '../../features/reading/presentation/session_screen.dart';
 import '../../features/scanner/presentation/scan_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
+import '../../features/series_progress/domain/series_progress.dart';
+import '../../features/series_progress/presentation/series_progress_section.dart';
 import '../../features/shelves/presentation/shelf_screen.dart';
 import '../../features/shelves/presentation/shelves_screen.dart';
 import 'routes.dart';
@@ -118,6 +120,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.search,
         parentNavigatorKey: _rootKey,
         builder: (_, _) => const SearchScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.seriesProgressPattern,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => SeriesProgressListScreen(
+          // `all` (or anything unknown) lists every series.
+          kind: SeriesKind.values.asNameMap()[state.pathParameters['kind']],
+        ),
       ),
       GoRoute(
         path: AppRoutes.shelfPattern,

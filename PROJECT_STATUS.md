@@ -122,6 +122,63 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-54 | 2026-11-09 | Metadata | Open Library and Google Books are off by your decision until you ask for them; Hardcover only | functions/src/catalog/callables.ts |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
 
+## Series progress plan (pre-phase record)
+
+**Status:** COMPLETED (2026-11-29). Asked for by you; on branch `claude/daily-goal` alongside the uncommitted daily goal work. Publishing NOT GRANTED.
+
+**Objectives:** see how far you are through each series you're reading.
+
+**Scope (your choices):** a Series progress section on Home, below Continue reading. Each series shows its name, a bar with one segment per main book (numbered by position), coloured by state: read solid, reading in the accent colour with its progress, in your library or TBR outlined, not in your library faint. When no book is being read, the next one is highlighted with "Next: n · title". A summary gives the total, read, in-library and current book. Only series read in order are shown: book 1 started, or every earlier book read. Below: Completed series and Did not start (books in your library, none read), each with View all.
+
+**Data:** library entries' `seriesId` and `seriesPosition`, plus the catalog series (`catalogGetSeries`, cached), using its main numbered books only. Series are fetched one at a time to stay inside Hardcover's rate limit. No new stored data, rules or server changes.
+
+**Acceptance criteria:** AC1 in-order series show with correct counts and bar states. AC2 series with a gap (a later book read before an earlier one) are left out. AC3 Completed and Did not start counts and lists are right. AC4 the next book is highlighted when nothing in the series is being read.
+
+**Risks:** a first Home load with many series sends one catalog lookup per series; uncached ones go to Hardcover. Series without a catalog ID can't be shown.
+
+**Actual result:** AC1 to AC4 met, plus a change you asked for after seeing it: Home always shows up to three series (in progress first, then not started, newest activity first, then completed), so the section isn't empty when nothing is underway; an In progress count appears when more than three are. Files: new `features/series_progress/` (domain and section), a `/series-progress/:kind` route, Home, `app_en.arb`; 11 rule tests and 3 screen tests.
+
+**Also built this session, on the same branch, at your request:** pull down on Home or Profile to retry refused saves (`SyncEngine.retryRejected`); remove a book from a shelf by swiping left in list view or holding a cover in grid view, with Undo; with Spotify linked, Music for reading shows Open Spotify and your own playlists; Spotify links open the Spotify app (`spotify:` links), falling back to the browser; Read and Reading badges on book covers everywhere (Want to Read has none, your choice); Published dates read "12 Mar 2016", and unreleased books show "Comes out …" under the title; the Android themed icon now shades the bookmark, pages and pin differently. Checked on your Samsung (production): the Spotify app opening, the cover badges, the Series progress View all page and the themed icon.
+
+**Verification:** analyzer and format clean; `flutter test` 602 passed, 24 skipped; 154 server, 78 rules and 15 integration tests passed. On your Samsung: three series cards with bars and "Next" lines. Your whole library is Want to Read, so no series is in progress yet and that state is checked only by tests.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2ce90d2ed2a95fb84fae2120de99790a7412af322ff55e5ecdbf33f544224e85 -->
+
+## Goals refresh on app resume (Phase 6 follow-up)
+
+**Status:** COMPLETED.
+
+**Scope and result:** `GoalsScreen` now rebuilds on app resume and reads the local date from the existing app clock. Daily progress and streaks refresh without a database write and keep their existing calculation rules. The listener is disposed with the screen. There are no new dependencies. A screen left in the foreground across midnight refreshes on its next rebuild.
+
+**Verification:** Formatting and analysis passed. All 642 Flutter tests passed, including the new regression in `insights_flow_test.dart`. The regression reproduced stale progress on the original screen.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+## Daily reading goal plan (pre-phase record)
+
+**Status:** COMPLETED WITH WARNINGS (2026-11-29). Asked for by you; branch `claude/daily-goal` from `main` at `a62c985`, nothing staged. Publishing NOT GRANTED.
+
+**Objectives:** a goal that resets every day, so you can aim for a set amount of reading daily.
+
+**Scope (your choices):** a new "Every day" option when adding a goal, counted in pages or minutes (your pick per goal). Home shows today's progress and a streak of days in a row the goal was met; the Goals screen lists it too. Editing changes the target; deleting stops it.
+
+**Data:** the existing `users/{uid}/goals/{id}` document with `period: "daily"`, `start` set to the day it's created and `end` set to `9999-12-31`. Progress and streak are computed from sessions and progress events, never stored, like every other goal. No local database migration.
+
+**Acceptance criteria:** AC1 create a daily pages or minutes goal. AC2 Home and Goals show today's value against the target. AC3 the streak counts consecutive days met, ending today, or yesterday when today isn't met yet, and never before the goal's start. AC4 the rules accept `daily` and still reject other unknown periods.
+
+**Risks:** production needs a Firestore rules deploy, with your approval, before an app with this ships. Old rules reject `period: "daily"`, so creating the goal would fail to sync.
+
+**Rules deployed 2026-11-29 with your approval** (`firebase deploy --only firestore:rules`, from the uncommitted `claude/daily-goal` working tree). The only change: `daily` is allowed as a goal period. Production rules are ahead of `main` until this branch is merged.
+
+**Actual result:** AC1 to AC4 met. Files: `goal.dart` (`daily`, `dailyEnd`), `stats_engine.dart` (today's value and streak), `goals_screen.dart` (Every day option, pages or minutes only, daily first), `home_screen.dart`, `app_en.arb`, `firestore.rules`, with tests in `stats_engine_test.dart` (6 new, including pages from updates without a session), `insights_flow_test.dart` and the rules test.
+
+**Verification:** analyzer and format clean; `flutter test` 582 passed, 24 skipped; 154 server, 78 rules and 15 integration tests passed. On your Samsung (production): the 100-pages daily goal shows first on Home.
+
+**Refused saves (fixed, at your request):** pulling down on Home or Profile now retries changes the server refused (`SyncEngine.retryRejected`), with two sync tests. On your Samsung this sent the daily goal refused before the rules deploy; the warning cleared and the outbox is empty. Home shows two goals at most, so the daily goal pushed the November pages goal off Home.
+
 ## Shelves plan (pre-phase record)
 
 **Status:** COMPLETED WITH WARNINGS (2026-11-10). Built and checked on the simulator against the emulators. Warning: production rules and functions are deployed from PR #9, which isn't merged, so production is ahead of `main` (see Actual result). Publishing NOT GRANTED.
