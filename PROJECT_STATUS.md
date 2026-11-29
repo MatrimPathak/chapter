@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-11-09 (bug-fix round in progress; register in Chronicle doc 15)_
+_Last updated: 2026-11-30 (ISBN-first editions in review as PR #12)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -8,6 +8,13 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 
 | | |
 |---|---|
+| Last merged | **Daily goal, series progress and cover badges** as `f3761a6` (PR #11, 2026-11-29). All 8 roadmap phases are complete. |
+| Active phase | **ISBN-first editions: COMPLETED WITH WARNINGS, in review** as PR #12 on `claude/isbn-first` (head `553dc7b`). Release is still BLOCKED on owner items: docs/07. |
+| Production data | **Database emptied 2026-11-30** at your request (every collection, including user documents, Spotify links and catalog caches). Firebase Auth accounts kept. The Samsung test phone's local data was cleared too. |
+| Git publishing authorization | PR #12 opened on your request ("Create PR"); Auto-fix pushes review fixes to it. Merge NOT GRANTED (you merge). |
+| Repository | Public at `MatrimPathak/chapter`. `main` at `f3761a6`, four required CI checks. |
+
+---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
 | Active phase | **ISBN-first editions: COMPLETED WITH WARNINGS**, uncommitted on `claude/isbn-first`; production library data wiped 2026-11-29. Earlier: **Series page content: COMPLETED WITH WARNINGS, in review.** Release is BLOCKED on owner items: docs/07 |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
@@ -606,6 +613,16 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-11-30 — ISBN-first editions: review fixes and follow-ups (in review, PR #12)
+
+- **Review fixes (Codex, CodeRabbit):** re-adding an edition of a book already in the library saves the confirmed ownership; switching edition updates the library page count; edition cards show the whole ISBN on its own line; editions picked by Scan/Type ISBN start as owned, but only when the ISBN is accepted; pick-only scanning ignores the camera while the typed-ISBN sheet is open. Commits `31099cb`, `c4fac0b`, `b2d714b`.
+- **CSV import follows the ISBN rule** (`48f9699`): known ISBN → that edition with its cover and pages; unknown ISBN with a title match → kept as the reader's own edition; unknown ISBN with no match → added by hand as `manual-<isbn13>`; rows without an ISBN are added by title without an edition.
+- **One cover everywhere** (`f43c616`, `95ded27`): search, trending, series, author and the book page use the library entry's cover; on start-up, each book whose active edition has a cover takes it (repairs books imported before this change).
+- **Up Next shows the ten most recent** Want to Read books (`553dc7b`).
+- **Tests:** `flutter analyze` clean, `flutter test` 637 passed, 24 skipped. SonarCloud quality gate passed.
+- **Production / phone:** App Check debug token registered for the Samsung after its data was cleared ("Samsung S911B (after data clear)"; the old "Samsung S23" token is unused). On 2026-11-30, at your request, the whole production Firestore database was emptied and the phone's local database and cover cache deleted, for a clean re-scan.
+- **Git:** pushed to PR #12; not merged. Git publishing authorization for merge: NOT GRANTED.
 
 ### 2026-11-29 — ISBN-first editions (COMPLETED WITH WARNINGS)
 
