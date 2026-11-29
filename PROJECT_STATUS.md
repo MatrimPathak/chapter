@@ -142,6 +142,21 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 
 **Verification:** analyzer and format clean; `flutter test` 602 passed, 24 skipped; 154 server, 78 rules and 15 integration tests passed. On your Samsung: three series cards with bars and "Next" lines. Your whole library is Want to Read, so no series is in progress yet and that state is checked only by tests.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2ce90d2ed2a95fb84fae2120de99790a7412af322ff55e5ecdbf33f544224e85 -->
+
+## Goals refresh on app resume (Phase 6 follow-up)
+
+**Status:** COMPLETED.
+
+**Scope and result:** `GoalsScreen` now rebuilds on app resume and reads the local date from the existing app clock. Daily progress and streaks refresh without a database write and keep their existing calculation rules. The listener is disposed with the screen. There are no new dependencies. A screen left in the foreground across midnight refreshes on its next rebuild.
+
+**Verification:** Formatting and analysis passed. All 642 Flutter tests passed, including the new regression in `insights_flow_test.dart`. The regression reproduced stale progress on the original screen.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## Daily reading goal plan (pre-phase record)
 
 **Status:** COMPLETED WITH WARNINGS (2026-11-29). Asked for by you; branch `claude/daily-goal` from `main` at `a62c985`, nothing staged. Publishing NOT GRANTED.

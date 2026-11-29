@@ -244,6 +244,34 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('daily goal progress and streak refresh on resume without writes', (tester) async {
+    await saveSession('s1', 30, at: now.subtract(const Duration(hours: 2)));
+    await goals.create(
+      metric: GoalMetric.minutes,
+      period: GoalPeriod.daily,
+      start: '2026-11-05',
+      end: Goal.dailyEnd,
+      target: 20,
+    );
+    await launch(tester);
+    await open(tester, 'Goals');
+    expect(find.text('30 of 20 minutes today'), findsOneWidget);
+    expect(find.textContaining('1-day streak'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    clock.set(DateTime(2026, 11, 7, 9));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+
+    expect(find.text('0 of 20 minutes today'), findsOneWidget);
+    expect(find.textContaining('streak'), findsNothing);
+    await unmountApp(tester);
+  });
+
   testWidgets('book page: rate, review, add and edit a note, delete it', (tester) async {
     await launch(tester);
     await tester.tap(find.text('The Deal').first);

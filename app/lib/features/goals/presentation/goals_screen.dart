@@ -42,11 +42,31 @@ String goalPeriodText(BuildContext context, Goal goal, {GoalProgress? progress})
 int dailyFirst(Goal a, Goal b) =>
     (a.period == GoalPeriod.daily ? 0 : 1).compareTo(b.period == GoalPeriod.daily ? 0 : 1);
 
-class GoalsScreen extends ConsumerWidget {
+class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GoalsScreen> createState() => _GoalsScreenState();
+}
+
+class _GoalsScreenState extends ConsumerState<GoalsScreen> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // The date may have changed while the app was in the background.
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final goals = ref.watch(goalsProvider).value;
     final stats = watchStats(ref);
