@@ -99,8 +99,11 @@ Future<void> showAddToLibrarySheet(
   if (result == AddResult.added) {
     ref.read(analyticsProvider)(scanned ? AppEvent.scanAdded : AppEvent.bookAdded);
   } else {
-    // Already in the library: the copy just confirmed is the one being read.
+    // Already in the library: the copy just confirmed is the one being read,
+    // and owned or not as the reader just said (an existing record isn't
+    // rewritten by setActiveEdition).
     await repo.setActiveEdition(work.id, edition);
+    await repo.setOwned(edition, owned: choice.owned);
   }
   if (!context.mounted) return;
   _snack(
