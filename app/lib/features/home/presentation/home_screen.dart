@@ -26,6 +26,9 @@ import '../../series_progress/presentation/series_progress_section.dart';
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
+  /// Books shown in Up Next.
+  static const upNextCount = 10;
+
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
@@ -62,8 +65,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : l10n.greetingEvening(name);
     final shelf = watchShelf(ref).value ?? const <ShelfItem>[];
     final reading = continueReading(shelf);
-    final upNext = shelf.where((i) => i.entry.status == ReadingStatus.wantToRead).toList()
-      ..sort((a, b) => b.lastActivity.compareTo(a.lastActivity));
+    // The ten most recently added or touched: the rest wait in the Library.
+    final upNext =
+        (shelf.where((i) => i.entry.status == ReadingStatus.wantToRead).toList()
+              ..sort((a, b) => b.lastActivity.compareTo(a.lastActivity)))
+            .take(HomeScreen.upNextCount)
+            .toList();
     final stats = watchStats(ref);
     final today = stats?.dayOf(now);
     final goals = [
