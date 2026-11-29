@@ -51,11 +51,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
   bool _picked = false;
 
+  /// The typed-ISBN sheet is open: the camera mustn't answer for it.
+  bool _typing = false;
+
   void _onDetect(String raw) {
     if (!widget.pickOnly) {
       unawaited(ref.read(scanControllerProvider.notifier).onBarcode(raw));
       return;
     }
+    if (_typing) return;
     final isbn = Isbn.fromBarcode(raw);
     if (isbn == null) {
       _snack(AppLocalizations.of(context).scanNotBook);
@@ -190,7 +194,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Future<void> _enterManually() async {
     // Validate inside the sheet, close it, *then* look up — otherwise the
     // "found" sheet would open on top of this one and be dismissed with it.
+    _typing = true;
     final isbn = await askTypedIsbn(context);
+    _typing = false;
     if (isbn == null || !mounted) return;
     if (widget.pickOnly) {
       _pick(isbn);

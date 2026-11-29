@@ -87,7 +87,11 @@ void main() {
 
     expect(find.text('Which edition do you have?'), findsOneWidget);
     expect(addEnabled(tester), isFalse);
-    expect(find.textContaining('ISBN 9780349440842'), findsWidgets);
+    // The whole ISBN, on its own line.
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('edition-isbn-e1'))).data,
+      '9780349440842',
+    );
     // A print edition without an ISBN can't be told apart, so it isn't offered;
     // a Kindle edition has none to give.
     expect(find.byKey(const ValueKey('add-edition-e2')), findsNothing);
@@ -109,6 +113,8 @@ void main() {
     await typeIsbn(tester, '978-0-00-000000-2');
 
     expect(find.byKey(const ValueKey('add-edition-isbn-9780000000002')), findsOneWidget);
+    // Typed off the copy in hand: owned.
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
     expect(find.byKey(const Key('add-own-pages')), findsOneWidget);
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Hardcover'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Hardcover'));

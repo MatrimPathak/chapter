@@ -291,6 +291,18 @@ void main() {
       expect(latest[entry.activeReadThroughId]!.fraction, closeTo(0.4675, 1e-9));
     });
 
+    test('switching to a print edition shows its page count in the library', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.setActiveEdition(
+        'w1',
+        const UserEdition(editionId: 'e-hc', workId: 'w1', format: 'hardcover', pageCount: 612),
+      );
+      expect((await phone.entry('w1'))!.book.pageCount, 612);
+      // An audiobook has no pages: the last count stays.
+      await phone.repo.setActiveEdition('w1', audio);
+      expect((await phone.entry('w1'))!.book.pageCount, 612);
+    });
+
     test('a status change and its read-through share one outbox batch', () async {
       await phone.repo.add(workId: 'w1', book: book, edition: kindle);
       await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 50));

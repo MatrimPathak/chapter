@@ -195,6 +195,9 @@ class _AddFormState extends ConsumerState<_AddForm> {
   Future<void> _checkIsbn(Future<String?> Function(BuildContext) ask) async {
     final isbn = await ask(context);
     if (isbn == null || !mounted) return;
+    // Read off the copy in hand, so it's one the reader owns (they can
+    // still switch it off).
+    setState(() => _owned = true);
     final listed = editionWithIsbn([..._found, ...widget.work.editions], isbn);
     if (listed != null) return _select(listed);
     setState(() => _checking = true);
@@ -259,7 +262,9 @@ class _AddFormState extends ConsumerState<_AddForm> {
         const SizedBox(height: ChapterSpacing.sm),
         if (editions.isNotEmpty)
           SizedBox(
-            height: bookRowHeight(context, coverWidth: 84),
+            // One more line than a plain row, for the ISBN.
+            height:
+                bookRowHeight(context, coverWidth: 84) + MediaQuery.textScalerOf(context).scale(20),
             child: ListView.separated(
               key: const Key('add-edition-choices'),
               scrollDirection: Axis.horizontal,
@@ -272,21 +277,41 @@ class _AddFormState extends ConsumerState<_AddForm> {
                   key: ValueKey('add-edition-${e.id}'),
                   selected: _selected?.id == e.id,
                   onTap: locked != null ? null : () => _select(e),
-                  child: BookGridCard(
-                    coverWidth: 84,
-                    data: BookCardData(
-                      title: [
-                        if (!_isOwn(e)) _formatName(e.format),
-                        if (_isOwn(e)) l10n.addOwnEdition,
-                        ?e.publisher,
-                      ].join(' · '),
-                      author: [
-                        if (e.pageCount != null) l10n.bookPages(e.pageCount!),
-                        if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
-                        if (isbn != null) l10n.addEditionIsbn(isbn) else l10n.addEditionNoIsbn,
-                      ].join(' · '),
-                      coverUrl: e.coverUrl ?? widget.work.coverUrl,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BookGridCard(
+                        coverWidth: 84,
+                        data: BookCardData(
+                          title: [
+                            if (!_isOwn(e)) _formatName(e.format),
+                            if (_isOwn(e)) l10n.addOwnEdition,
+                            ?e.publisher,
+                          ].join(' · '),
+                          author: [
+                            if (e.pageCount != null) l10n.bookPages(e.pageCount!),
+                            if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
+                          ].join(' · '),
+                          coverUrl: e.coverUrl ?? widget.work.coverUrl,
+                        ),
+                      ),
+                      // The whole ISBN, shrunk to fit rather than cut off:
+                      // it's what tells two similar editions apart.
+                      SizedBox(
+                        width: 84,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            isbn ?? l10n.addEditionNoIsbn,
+                            key: ValueKey('edition-isbn-${e.id}'),
+                            semanticsLabel: isbn == null ? null : l10n.addEditionIsbn(isbn),
+                            style: context.textTheme.labelMedium,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               },

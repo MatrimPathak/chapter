@@ -452,6 +452,9 @@ class LwwLibraryRepository implements LibraryRepository {
         LibraryFields.activeEditionId: edition.editionId,
         // Library, home and the book page all show the edition being read.
         if (edition.coverUrl != null) LibraryFields.coverUrl: edition.coverUrl,
+        // So do the page counts in the library and on Home.
+        if ((edition.effectivePageCount ?? 0) > 0)
+          LibraryFields.pageCount: edition.effectivePageCount,
       });
     });
     _onLocalWrite();

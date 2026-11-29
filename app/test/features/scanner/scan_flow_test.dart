@@ -86,6 +86,52 @@ void main() {
     expect(find.text('fake-detect'), findsOneWidget);
   });
 
+  testWidgets('pick-only scanning ignores the camera while an ISBN is being typed', (tester) async {
+    void Function(String)? detect;
+    String? picked;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [catalogRepositoryProvider.overrideWithValue(FakeCatalogRepository())],
+        child: MaterialApp(
+          theme: ChapterTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await Navigator.of(context).push<String>(
+                MaterialPageRoute(
+                  builder: (_) => ScanScreen(
+                    pickOnly: true,
+                    cameraBuilder: (context, onDetect) {
+                      detect = onDetect;
+                      return const SizedBox.expand();
+                    },
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enter ISBN instead'));
+    await tester.pumpAndSettle();
+
+    // A barcode still in view while the sheet is open changes nothing.
+    detect!('9780349440842');
+    await tester.pumpAndSettle();
+    expect(picked, isNull);
+    expect(find.text('Look up'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '0-349-44084-0');
+    await tester.tap(find.text('Look up'));
+    await tester.pumpAndSettle();
+    expect(picked, '9780349440842');
+  });
+
   testWidgets('pick-only scanning returns the ISBN without looking it up', (tester) async {
     final repo = FakeCatalogRepository();
     var lookups = 0;
