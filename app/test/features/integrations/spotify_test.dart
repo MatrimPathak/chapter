@@ -35,9 +35,12 @@ class _FakeRemote implements SpotifyRemote {
   int pauseCalls = 0;
   final played = <String?>[];
 
+  Duration statusDelay = Duration.zero;
+
   @override
   Future<SpotifyStatus> status() async {
     statusCalls++;
+    if (statusDelay > Duration.zero) await Future<void>.delayed(statusDelay);
     final error = statusError;
     if (error != null) throw error;
     return current;
@@ -216,6 +219,27 @@ void main() {
         remote: remote,
       );
       await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('music-open-spotify')), findsOneWidget);
+    });
+
+    testWidgets('a status slower than the wait still switches to playlists', (tester) async {
+      final remote = _FakeRemote()
+        ..current = const SpotifyStatus(SpotifyLinkState.linked)
+        ..statusDelay = const Duration(seconds: 5);
+      await _pump(
+        tester,
+        Consumer(
+          builder: (context, ref, _) =>
+              TextButton(onPressed: () => showMusicSheet(context, ref), child: const Text('open')),
+        ),
+        remote: remote,
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump(const Duration(seconds: 3, milliseconds: 100)); // the wait gives up
+      await tester.pumpAndSettle();
+      expect(find.text('Reading playlists'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2)); // the status arrives
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('music-open-spotify')), findsOneWidget);
     });

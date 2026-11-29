@@ -31,6 +31,9 @@ void main() {
     expect(publishedStart('soon'), isNull);
     expect(publishedStart('2016 or 2017'), isNull);
     expect(publishedStart('2027-02-29'), isNull);
+    expect(publishedStart('2016-03-12T25:99:99Z'), isNull);
+    expect(formatPublishedDate('2016-03-12T25:99:99Z'), '2016-03-12T25:99:99Z');
+    expect(formatPublishedDate('2016-03-12T23:59:59.5+05:30', 'en'), '12 Mar 2016');
     expect(publishedStart(null), isNull);
   });
 }
