@@ -12,6 +12,7 @@ import 'package:chapter/features/integrations/data/import_queue.dart';
 import 'package:chapter/features/integrations/domain/reading_import.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
+import 'package:chapter/features/scanner/domain/isbn.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +49,19 @@ ImportedBook book(
   rating: rating,
   review: review,
 );
+
+/// A valid ISBN-13 for test row [n]: real exports only carry valid ones.
+String isbnFor(int n) {
+  final core = '978${n.toString().padLeft(9, '0')}';
+  var sum = 0;
+  for (var i = 0; i < 12; i++) {
+    sum += int.parse(core[i]) * (i.isEven ? 1 : 3);
+  }
+  return '$core${(10 - sum % 10) % 10}';
+}
+
+/// Unknown to the catalog in every test.
+const unknownIsbn = '9780000000002';
 
 /// Each ISBN resolves to its own work, so tests can tell books apart.
 class CatalogFake extends FakeCatalogRepository {
@@ -164,7 +178,8 @@ void main() {
     });
 
     test('Currently reading opens a read-through; to-read does not', () async {
-      catalog.worksByIsbn['1111111111'] = workFor('w2');
+      // Looked up as its ISBN-13, like every ISBN-10.
+      catalog.worksByIsbn[Isbn.normalize('1111111111')!] = workFor('w2');
       await phone.queue.enqueue([
         book('a', status: ReadingStatus.reading),
         book('b', status: ReadingStatus.wantToRead, isbn: '1111111111'),
@@ -215,15 +230,58 @@ void main() {
           ],
         ),
       );
-      await phone.queue.enqueue([
-        book('k', title: 'Lost Book', isbn: null),
-        book('m', title: 'Never Heard Of', isbn: '9999999999'),
-      ]);
+      await phone.queue.enqueue([book('k', title: 'Lost Book', isbn: null)]);
       await runner(phone).run();
       expect(await phone.library.watchEntries().first, isEmpty);
       final p = await phone.queue.watchProgress().first;
-      expect(p.unmatched, ['Lost Book', 'Never Heard Of']);
+      expect(p.unmatched, ['Lost Book']);
       expect(p.pending, 0);
+    });
+
+    test('an ISBN no catalog knows is added by hand under that ISBN', () async {
+      await phone.queue.enqueue([
+        const ImportedBook(
+          key: 'm',
+          source: ImportSource.goodreads,
+          title: 'Never Heard Of',
+          authors: ['Ann Lee'],
+          isbn: unknownIsbn,
+          pageCount: 212,
+          status: ReadingStatus.wantToRead,
+          owned: true,
+        ),
+      ]);
+      await runner(phone).run();
+      final entry = (await phone.library.watchEntry('manual-$unknownIsbn').first)!;
+      expect(entry.book.title, 'Never Heard Of');
+      expect(entry.book.authorNames, ['Ann Lee']);
+      expect(entry.book.pageCount, 212);
+      expect(entry.activeEditionId, 'isbn-$unknownIsbn');
+      final edition = (await phone.library.watchEditions('manual-$unknownIsbn').first).single;
+      expect(edition.isbn13, unknownIsbn);
+      expect(edition.owned, isTrue);
+      expect((await phone.queue.watchProgress().first).unmatched, isEmpty);
+    });
+
+    test('an unknown ISBN found by title is kept as the reader edition', () async {
+      catalog.onSearch = (q, _, _) => const Result.ok(
+        SearchPage(
+          results: [
+            WorkSummary(
+              id: 'w-title',
+              ref: ProviderRef(provider: CatalogProvider.openLibrary, externalId: 'y'),
+              title: 'Exact',
+              authors: ['Ann Lee'],
+            ),
+          ],
+        ),
+      );
+      await phone.queue.enqueue([book('k', title: 'Exact', isbn: unknownIsbn)]);
+      await runner(phone).run();
+      final entry = (await phone.library.watchEntry('w-title').first)!;
+      expect(entry.activeEditionId, 'isbn-$unknownIsbn');
+      final edition = (await phone.library.watchEditions('w-title').first).single;
+      expect(edition.isbn13, unknownIsbn);
     });
   });
 
@@ -321,12 +379,24 @@ void main() {
     });
 
     test('books that did not match before get another chance', () async {
-      final b = book('k', isbn: '9999999999');
+      // No ISBN, and no title match the first time.
+      final b = book('k', isbn: null);
       await phone.queue.enqueue([b]);
       await runner(phone).run();
       expect((await phone.queue.watchProgress().first).unmatched, ['Book']);
 
-      catalog.worksByIsbn['9999999999'] = workFor('w9');
+      catalog.onSearch = (q, _, _) => const Result.ok(
+        SearchPage(
+          results: [
+            WorkSummary(
+              id: 'w9',
+              ref: ProviderRef(provider: CatalogProvider.openLibrary, externalId: 'y'),
+              title: 'Book',
+              authors: ['Ann Lee'],
+            ),
+          ],
+        ),
+      );
       expect(await phone.queue.enqueue([b]), 1);
       await runner(phone).run();
       expect(await phone.library.watchEntry('w9').first, isNotNull);
@@ -337,11 +407,11 @@ void main() {
   group('large and interrupted imports', () {
     List<ImportedBook> many(int n) {
       for (var i = 0; i < n; i++) {
-        catalog.worksByIsbn['isbn$i'] = workFor('work$i');
+        catalog.worksByIsbn[isbnFor(i)] = workFor('work$i');
       }
       return [
         for (var i = 0; i < n; i++)
-          book('k$i', isbn: 'isbn$i', finishedOn: [DateTime(2020, 1, 1 + i % 28, 12)]),
+          book('k$i', isbn: isbnFor(i), finishedOn: [DateTime(2020, 1, 1 + i % 28, 12)]),
       ];
     }
 

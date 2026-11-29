@@ -5,9 +5,11 @@ import '../../../core/error/failure.dart';
 import '../../../core/error/result.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/domain/catalog_repository.dart';
+import '../../library/domain/isbn_editions.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/domain/library_repository.dart';
 import '../../library/presentation/library_providers.dart' show bookSummaryOf, userEditionOf;
+import '../../scanner/domain/isbn.dart';
 import '../data/import_queue.dart';
 import '../domain/csv_parser.dart';
 import '../domain/kindle_clippings.dart';
@@ -21,6 +23,11 @@ enum _Outcome { done, unmatched, rateLimited, retryLater }
 /// Matching is strict on purpose: the ISBN, or the exact title and an author in
 /// common. A missed book is listed for the reader; a wrong book would corrupt
 /// their history.
+///
+/// The ISBN decides the edition, as everywhere else: a row's ISBN is kept as
+/// the reader's edition even when the catalog doesn't list it, and a book no
+/// catalog knows is added by hand under it. Rows without an ISBN are added
+/// without an edition, to be chosen later.
 class ImportRunner {
   ImportRunner({
     required ImportQueue queue,
@@ -93,11 +100,11 @@ class ImportRunner {
   }
 
   Future<_Outcome> _resolve(ImportedBook book) async {
-    final isbn = book.isbn;
+    final isbn = book.isbn == null ? null : Isbn.normalize(book.isbn!);
     if (isbn != null) {
       switch (await _catalog.lookupIsbn(isbn)) {
         case Ok(:final value):
-          await _add(book, value.work, value.editionId);
+          await _add(book, value.work, _editionFor(book, value.work, isbn));
           return _Outcome.done;
         case Err(:final failure):
           // Not known by ISBN: try the title. Anything else is temporary.
@@ -106,10 +113,19 @@ class ImportRunner {
           }
       }
     }
-    return _resolveByTitle(book);
+    return _resolveByTitle(book, isbn);
   }
 
-  Future<_Outcome> _resolveByTitle(ImportedBook book) async {
+  /// [isbn] is the row's, when the catalog didn't know it: a book found by
+  /// title keeps it as the reader's edition, and one not found at all is
+  /// added by hand under it.
+  Future<_Outcome> _resolveByTitle(ImportedBook book, String? isbn) async {
+    Future<_Outcome> notFound() async {
+      if (isbn == null) return _Outcome.unmatched;
+      await _addByHand(book, isbn);
+      return _Outcome.done;
+    }
+
     final author = book.authors.firstOrNull ?? '';
     final SearchPage page;
     switch (await _catalog.search('${book.title} $author'.trim())) {
@@ -117,7 +133,7 @@ class ImportRunner {
         page = value;
       case Err(:final failure):
         return failure is NotFoundFailure || failure is ValidationFailure
-            ? _Outcome.unmatched
+            ? notFound()
             : _temporary(failure);
     }
     final title = normalizeTitle(book.title);
@@ -125,25 +141,34 @@ class ImportRunner {
       if (normalizeTitle(s.title) != title) return false;
       return author.isEmpty || sharesAuthor(author, s.authors);
     }).firstOrNull;
-    if (match == null) return _Outcome.unmatched;
+    if (match == null) return notFound();
 
     final id = match.id;
     final target = id != null ? WorkById(id) : WorkByRef(match.ref);
     switch (await _catalog.getWork(target)) {
       case Ok(:final value):
-        await _add(book, value, null);
+        await _add(book, value, isbn == null ? null : _editionFor(book, value, isbn));
         return _Outcome.done;
       case Err(:final failure):
-        return failure is NotFoundFailure ? _Outcome.unmatched : _temporary(failure);
+        return failure is NotFoundFailure ? notFound() : _temporary(failure);
     }
   }
 
   static _Outcome _temporary(Failure failure) =>
       failure is RateLimitedFailure ? _Outcome.rateLimited : _Outcome.retryLater;
 
-  Future<void> _add(ImportedBook book, CatalogWork work, String? editionId) async {
-    final summary = bookSummaryOf(work);
-    final edition = work.editions.where((e) => e.id == editionId).firstOrNull;
+  /// The work's edition with [isbn], or the reader's own record of it with
+  /// the page count from their export.
+  static CatalogEdition _editionFor(ImportedBook book, CatalogWork work, String isbn) {
+    final edition = editionForIsbn(work, isbn);
+    return edition.id == isbnEditionId(isbn) && book.pageCount != null
+        ? edition.copyWith(pageCount: book.pageCount)
+        : edition;
+  }
+
+  Future<void> _add(ImportedBook book, CatalogWork work, CatalogEdition? edition) async {
+    // The edition being added sets the cover and pages, as when scanning.
+    final summary = bookSummaryOf(work, edition: edition);
     final outcome = await _library.importBook(
       workId: work.id,
       book: BookSummary(
@@ -160,6 +185,26 @@ class ImportRunner {
       ),
       imported: book,
       edition: edition == null ? null : userEditionOf(edition, owned: book.owned),
+    );
+    await _queue.markDone(book.key, outcome);
+  }
+
+  /// No catalog knows the book: add it as the export describes it, under its
+  /// ISBN, like one typed in by hand.
+  Future<void> _addByHand(ImportedBook book, String isbn) async {
+    final workId = manualWorkId(isbn);
+    final outcome = await _library.importBook(
+      workId: workId,
+      book: BookSummary(title: book.title, authorNames: book.authors, pageCount: book.pageCount),
+      imported: book,
+      edition: UserEdition(
+        editionId: isbnEditionId(isbn),
+        workId: workId,
+        format: 'other',
+        owned: book.owned,
+        isbn13: isbn,
+        pageCount: book.pageCount,
+      ),
     );
     await _queue.markDone(book.key, outcome);
   }
