@@ -22,6 +22,9 @@ void main() {
     expect(formatPublishedDate('2016 or 2017'), '2016 or 2017');
     expect(formatPublishedDate('2027-02-29'), '2027-02-29');
     expect(formatPublishedDate('2028-02-29', 'en'), '29 Feb 2028');
+    // A catalog typo: year 0027 instead of 2027.
+    expect(formatPublishedDate('0027-02-12', 'en'), isNull);
+    expect(publishedStart('0027-02-12'), isNull);
   });
 
   test('when a book could first be out', () {

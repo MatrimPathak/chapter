@@ -18,7 +18,9 @@ import '../../progress/domain/progress_mapper.dart';
 import '../../progress/domain/reading_position.dart';
 import '../../reading/presentation/read_screen.dart' show SessionHistoryTile;
 import '../../reading/presentation/session_flow.dart';
+import '../../scanner/presentation/scan_screen.dart' show askTypedIsbn, scanIsbn;
 import '../../shelves/presentation/shelf_sheets.dart';
+import '../domain/isbn_editions.dart';
 import '../domain/library_models.dart';
 import '../domain/library_repository.dart';
 import 'library_providers.dart';
@@ -49,13 +51,16 @@ String editionLabel(AppLocalizations l10n, UserEdition e) => [
 
 // ─── Add to library ───
 
-/// Adds [work] after letting the user pick shelf, edition and ownership.
-/// Duplicate-safe: an existing entry is reported, never overwritten.
+/// Adds [work] after the reader picks a shelf and confirms the edition they
+/// have by its ISBN. With [isbn] (scanned, or searched for) exactly that
+/// edition is added and no other is offered. Duplicate-safe: an existing
+/// entry is never overwritten, but a newly scanned edition joins it.
 Future<void> showAddToLibrarySheet(
   BuildContext context,
   WidgetRef ref,
   CatalogWork work, {
   String? editionId,
+  String? isbn,
   bool owned = false,
   bool scanned = false,
 }) async {
@@ -69,8 +74,9 @@ Future<void> showAddToLibrarySheet(
     title: l10n.libraryAddTitle,
     builder: (_) => _AddForm(
       work: work,
-      initialEditionId: editionId ?? work.defaultEdition?.id,
-      initialOwned: owned || previous.any((e) => e.owned),
+      locked: isbn == null ? null : editionForIsbn(work, isbn),
+      firstEditionId: editionId ?? work.defaultEdition?.id,
+      initialOwned: owned || isbn != null || previous.any((e) => e.owned),
     ),
   );
   if (choice == null || !context.mounted) return;
@@ -82,67 +88,148 @@ Future<void> showAddToLibrarySheet(
     finish = asked;
   }
   if (!context.mounted) return;
-  final edition = work.editions.where((e) => e.id == choice.editionId).firstOrNull;
+  final edition = userEditionOf(choice.edition, owned: choice.owned);
   final result = await repo.add(
     workId: work.id,
-    book: bookSummaryOf(work, edition: edition),
+    book: bookSummaryOf(work, edition: choice.edition),
     status: choice.status,
     finish: finish,
-    edition: edition == null ? null : userEditionOf(edition, owned: choice.owned),
+    edition: edition,
   );
   if (result == AddResult.added) {
     ref.read(analyticsProvider)(scanned ? AppEvent.scanAdded : AppEvent.bookAdded);
+  } else {
+    // Already in the library: the copy just confirmed is the one being read,
+    // and owned or not as the reader just said (an existing record isn't
+    // rewritten by setActiveEdition).
+    await repo.setActiveEdition(work.id, edition);
+    await repo.setOwned(edition, owned: choice.owned);
   }
   if (!context.mounted) return;
   _snack(
     context,
     result == AddResult.added
         ? l10n.libraryAdded(statusLabel(l10n, choice.status))
-        : l10n.libraryAlreadyIn,
+        : l10n.libraryEditionSwitched,
   );
 }
 
 class _AddChoice {
-  const _AddChoice(this.status, this.editionId, this.owned);
+  const _AddChoice(this.status, this.edition, this.owned);
   final ReadingStatus status;
-  final String? editionId;
+  final CatalogEdition edition;
   final bool owned;
 }
 
-class _AddForm extends StatefulWidget {
-  const _AddForm({required this.work, required this.initialEditionId, required this.initialOwned});
+/// Formats offered for an edition the catalog doesn't list.
+const _ownFormats = ['paperback', 'hardcover', 'massMarket', 'ebook', 'audiobook'];
+
+class _AddForm extends ConsumerStatefulWidget {
+  const _AddForm({
+    required this.work,
+    required this.locked,
+    required this.firstEditionId,
+    required this.initialOwned,
+  });
 
   final CatalogWork work;
-  final String? initialEditionId;
+
+  /// The scanned or searched-for edition: the only one offered.
+  final CatalogEdition? locked;
+
+  /// Listed first (the one the reader was looking at), but not chosen for
+  /// them: they confirm the ISBN themselves.
+  final String? firstEditionId;
   final bool initialOwned;
 
   @override
-  State<_AddForm> createState() => _AddFormState();
+  ConsumerState<_AddForm> createState() => _AddFormState();
 }
 
-class _AddFormState extends State<_AddForm> {
+class _AddFormState extends ConsumerState<_AddForm> {
   late ReadingStatus _status = ReadingStatus.wantToRead;
-  late String? _editionId = widget.initialEditionId;
+  late CatalogEdition? _selected = widget.locked;
   late bool _owned = widget.initialOwned;
+  late String _format = _ownFormats.first;
+  late final _pages = TextEditingController(
+    text: (widget.locked?.pageCount ?? widget.work.pageCount)?.toString() ?? '',
+  );
 
-  // Settled once, so the row doesn't jump around as the reader taps.
+  /// Editions found by ISBN that the row didn't list.
+  final _found = <CatalogEdition>[];
+  bool _checking = false;
+  String? _message;
+
+  // Settled once, so the row doesn't jump around as the reader taps. Only
+  // editions with an ISBN, or digital ones sold without.
   late final List<CatalogEdition> _editions = () {
     bool english(CatalogEdition e) => isEnglishLanguage(e.language);
-    final all = widget.work.editions.take(30).toList();
+    final all = widget.work.editions.where(isAddable).take(30).toList();
     final anyEnglish = all.any(english);
     final shown = [
       for (final e in all)
-        if (!anyEnglish || english(e) || e.id == widget.initialEditionId) e,
+        if (!anyEnglish || english(e) || e.id == widget.firstEditionId) e,
     ];
-    final start = shown.indexWhere((e) => e.id == widget.initialEditionId);
+    final start = shown.indexWhere((e) => e.id == widget.firstEditionId);
     if (start > 0) shown.insert(0, shown.removeAt(start));
     return shown;
   }();
 
+  bool _isOwn(CatalogEdition? e) => e != null && e.id.startsWith('isbn-');
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  /// [inHand]: confirmed by its ISBN off the copy itself, so owned (the
+  /// reader can still switch that off).
+  void _select(CatalogEdition e, {bool inHand = false}) => setState(() {
+    if (inHand) _owned = true;
+    if (!_editions.any((x) => x.id == e.id) && !_found.any((x) => x.id == e.id)) {
+      _found.insert(0, e);
+    }
+    _selected = e;
+    _message = null;
+    if (_isOwn(e) && e.pageCount != null) _pages.text = '${e.pageCount}';
+  });
+
+  Future<void> _checkIsbn(Future<String?> Function(BuildContext) ask) async {
+    final isbn = await ask(context);
+    if (isbn == null || !mounted) return;
+    final listed = editionWithIsbn([..._found, ...widget.work.editions], isbn);
+    if (listed != null) return _select(listed, inHand: true);
+    setState(() => _checking = true);
+    final result = await ref.read(catalogRepositoryProvider).lookupIsbn(isbn);
+    if (!mounted) return;
+    setState(() => _checking = false);
+    final l10n = AppLocalizations.of(context);
+    result.fold(
+      (lookup) => lookup.work.id == widget.work.id
+          ? _select(
+              editionWithIsbn(lookup.work.editions, isbn) ?? editionForIsbn(widget.work, isbn),
+              inHand: true,
+            )
+          : setState(() => _message = l10n.addIsbnOtherBook(isbn, lookup.work.title)),
+      // Unknown to the catalog (or offline): it's still this book, in the
+      // reader's hands, so keep the ISBN as their own edition.
+      (_) => _select(editionForIsbn(widget.work, isbn), inHand: true),
+    );
+  }
+
+  CatalogEdition get _chosen {
+    final e = _selected!;
+    if (!_isOwn(e)) return e;
+    final pages = int.tryParse(_pages.text.trim());
+    return e.copyWith(format: _format, pageCount: pages != null && pages > 0 ? pages : null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final editions = _editions;
+    final locked = widget.locked;
+    final editions = locked != null ? [locked] : [..._found, ..._editions];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -164,12 +251,21 @@ class _AddFormState extends State<_AddForm> {
               ),
           ],
         ),
-        if (editions.isNotEmpty) ...[
-          const SizedBox(height: ChapterSpacing.lg),
-          Text(l10n.libraryAddEdition, style: context.textTheme.titleSmall),
-          const SizedBox(height: ChapterSpacing.sm),
+        const SizedBox(height: ChapterSpacing.lg),
+        Text(
+          locked != null ? l10n.addYourEdition : l10n.addWhichEdition,
+          style: context.textTheme.titleSmall,
+        ),
+        if (locked == null) ...[
+          const SizedBox(height: ChapterSpacing.xs),
+          Text(l10n.addWhichEditionBody, style: context.textTheme.bodySmall),
+        ],
+        const SizedBox(height: ChapterSpacing.sm),
+        if (editions.isNotEmpty)
           SizedBox(
-            height: bookRowHeight(context, coverWidth: 84),
+            // One more line than a plain row, for the ISBN.
+            height:
+                bookRowHeight(context, coverWidth: 84) + MediaQuery.textScalerOf(context).scale(20),
             child: ListView.separated(
               key: const Key('add-edition-choices'),
               scrollDirection: Axis.horizontal,
@@ -177,37 +273,334 @@ class _AddFormState extends State<_AddForm> {
               separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.sm),
               itemBuilder: (_, i) {
                 final e = editions[i];
+                final isbn = isbnOf(e);
                 return BookChoiceCard(
                   key: ValueKey('add-edition-${e.id}'),
-                  selected: _editionId == e.id,
-                  onTap: () => setState(() => _editionId = e.id),
-                  child: BookGridCard(
-                    coverWidth: 84,
-                    data: BookCardData(
-                      title: [_formatName(e.format), ?e.publisher].join(' · '),
-                      author: [
-                        if (e.pageCount != null) l10n.bookPages(e.pageCount!),
-                        if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
-                      ].join(' · '),
-                      coverUrl: e.coverUrl ?? widget.work.coverUrl,
-                    ),
+                  selected: _selected?.id == e.id,
+                  onTap: locked != null ? null : () => _select(e),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BookGridCard(
+                        coverWidth: 84,
+                        data: BookCardData(
+                          title: [
+                            if (!_isOwn(e)) _formatName(e.format),
+                            if (_isOwn(e)) l10n.addOwnEdition,
+                            ?e.publisher,
+                          ].join(' · '),
+                          author: [
+                            if (e.pageCount != null) l10n.bookPages(e.pageCount!),
+                            if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
+                          ].join(' · '),
+                          coverUrl: e.coverUrl ?? widget.work.coverUrl,
+                        ),
+                      ),
+                      // The whole ISBN, shrunk to fit rather than cut off:
+                      // it's what tells two similar editions apart.
+                      SizedBox(
+                        width: 84,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            isbn ?? l10n.addEditionNoIsbn,
+                            key: ValueKey('edition-isbn-${e.id}'),
+                            semanticsLabel: isbn == null ? null : l10n.addEditionIsbn(isbn),
+                            style: context.textTheme.labelMedium,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               },
             ),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.libraryOwnEdition),
-            value: _owned,
-            onChanged: (v) => setState(() => _owned = v),
+        if (locked == null) ...[
+          const SizedBox(height: ChapterSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('add-scan-isbn'),
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  label: Text(l10n.addScanIsbn),
+                  onPressed: _checking ? null : () => unawaited(_checkIsbn(scanIsbn)),
+                ),
+              ),
+              const SizedBox(width: ChapterSpacing.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('add-type-isbn'),
+                  icon: const Icon(Icons.keyboard_outlined),
+                  label: Text(l10n.addTypeIsbn),
+                  onPressed: _checking ? null : () => unawaited(_checkIsbn(askTypedIsbn)),
+                ),
+              ),
+            ],
+          ),
+          if (_checking)
+            const Padding(
+              padding: EdgeInsets.only(top: ChapterSpacing.sm),
+              child: LinearProgressIndicator(),
+            ),
+          if (_message != null)
+            Padding(
+              padding: const EdgeInsets.only(top: ChapterSpacing.sm),
+              child: Text(
+                _message!,
+                key: const Key('add-isbn-message'),
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+        ],
+        if (_isOwn(_selected)) ...[
+          const SizedBox(height: ChapterSpacing.lg),
+          Text(l10n.addOwnEditionBody, style: context.textTheme.bodySmall),
+          const SizedBox(height: ChapterSpacing.sm),
+          Wrap(
+            spacing: ChapterSpacing.sm,
+            runSpacing: ChapterSpacing.sm,
+            children: [
+              for (final f in _ownFormats)
+                ChoiceChip(
+                  label: Text(_formatName(f)),
+                  selected: _format == f,
+                  onSelected: (_) => setState(() => _format = f),
+                ),
+            ],
+          ),
+          const SizedBox(height: ChapterSpacing.sm),
+          ChapterTextField(
+            key: const Key('add-own-pages'),
+            controller: _pages,
+            label: l10n.manualBookPages,
+            keyboardType: TextInputType.number,
           ),
         ],
-        const SizedBox(height: ChapterSpacing.lg),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.libraryOwnEdition),
+          value: _owned,
+          onChanged: (v) => setState(() => _owned = v),
+        ),
+        const SizedBox(height: ChapterSpacing.sm),
         ChapterButton(
+          key: const Key('add-confirm'),
           label: l10n.libraryAddTitle,
           expand: true,
-          onPressed: () => Navigator.of(context).pop(_AddChoice(_status, _editionId, _owned)),
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.of(context).pop(_AddChoice(_status, _chosen, _owned)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Adds a book no catalog knows, under its [isbn]: the reader types what
+/// the cover says. Returns its work id, or `null` if they back out.
+Future<String?> showManualBookSheet(BuildContext context, WidgetRef ref, String isbn) async {
+  final l10n = AppLocalizations.of(context);
+  final repo = ref.read(libraryRepositoryProvider);
+  final workId = manualWorkId(isbn);
+  final book = await showChapterSheet<_ManualBook>(
+    context: context,
+    title: l10n.manualBookTitle,
+    builder: (_) => _ManualBookForm(isbn: isbn),
+  );
+  if (book == null || !context.mounted) return null;
+  var finish = const ReadFinish.now();
+  if (book.status == ReadingStatus.read && !await repo.restoresFinishedRead(workId)) {
+    if (!context.mounted) return null;
+    final asked = await askFinishDate(context, ref);
+    if (asked == null) return null;
+    finish = asked;
+  }
+  final result = await repo.add(
+    workId: workId,
+    book: BookSummary(
+      title: book.title,
+      authorNames: [?book.author],
+      coverUrl: book.coverUrl,
+      pageCount: book.pages,
+    ),
+    status: book.status,
+    finish: finish,
+    edition: UserEdition(
+      editionId: isbnEditionId(isbn),
+      workId: workId,
+      format: book.format,
+      owned: true,
+      isbn13: isbn,
+      coverUrl: book.coverUrl,
+      pageCount: book.pages,
+    ),
+  );
+  if (result == AddResult.added) ref.read(analyticsProvider)(AppEvent.scanAdded);
+  if (!context.mounted) return workId;
+  _snack(
+    context,
+    result == AddResult.added
+        ? l10n.libraryAdded(statusLabel(l10n, book.status))
+        : l10n.libraryAlreadyIn,
+  );
+  return workId;
+}
+
+class _ManualBook {
+  const _ManualBook({
+    required this.title,
+    required this.status,
+    required this.format,
+    this.author,
+    this.pages,
+    this.coverUrl,
+  });
+  final String title;
+  final String? author;
+  final int? pages;
+  final String? coverUrl;
+  final String format;
+  final ReadingStatus status;
+}
+
+class _ManualBookForm extends StatefulWidget {
+  const _ManualBookForm({required this.isbn});
+
+  final String isbn;
+
+  @override
+  State<_ManualBookForm> createState() => _ManualBookFormState();
+}
+
+class _ManualBookFormState extends State<_ManualBookForm> {
+  final _title = TextEditingController();
+  final _author = TextEditingController();
+  final _pages = TextEditingController();
+  final _cover = TextEditingController();
+  ReadingStatus _status = ReadingStatus.wantToRead;
+  String _format = _ownFormats.first;
+  bool _tried = false;
+
+  @override
+  void dispose() {
+    for (final c in [_title, _author, _pages, _cover]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? get _coverError {
+    final link = _cover.text.trim();
+    if (link.isEmpty) return null;
+    final uri = Uri.tryParse(link);
+    return uri != null && uri.isScheme('https') && uri.host.isNotEmpty
+        ? null
+        : AppLocalizations.of(context).manualBookCoverInvalid;
+  }
+
+  void _save() {
+    setState(() => _tried = true);
+    final title = _title.text.trim();
+    if (title.isEmpty || _coverError != null) return;
+    final author = _author.text.trim();
+    final pages = int.tryParse(_pages.text.trim());
+    final cover = _cover.text.trim();
+    Navigator.of(context).pop(
+      _ManualBook(
+        title: title,
+        author: author.isEmpty ? null : author,
+        pages: pages != null && pages > 0 ? pages : null,
+        coverUrl: cover.isEmpty ? null : cover,
+        format: _format,
+        status: _status,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.manualBookBody(widget.isbn), style: context.textTheme.bodyMedium),
+        const SizedBox(height: ChapterSpacing.lg),
+        ChapterTextField(
+          key: const Key('manual-title'),
+          controller: _title,
+          autofocus: true,
+          label: l10n.manualBookTitleField,
+          errorText: _tried && _title.text.trim().isEmpty ? l10n.manualBookTitleMissing : null,
+          textInputAction: TextInputAction.next,
+        ),
+        const SizedBox(height: ChapterSpacing.md),
+        ChapterTextField(
+          key: const Key('manual-author'),
+          controller: _author,
+          label: l10n.manualBookAuthor,
+          textInputAction: TextInputAction.next,
+        ),
+        const SizedBox(height: ChapterSpacing.md),
+        ChapterTextField(
+          key: const Key('manual-pages'),
+          controller: _pages,
+          label: l10n.manualBookPages,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
+        ),
+        const SizedBox(height: ChapterSpacing.md),
+        ChapterTextField(
+          key: const Key('manual-cover'),
+          controller: _cover,
+          label: l10n.manualBookCover,
+          hint: 'https://…',
+          errorText: _tried ? _coverError : null,
+          keyboardType: TextInputType.url,
+        ),
+        const SizedBox(height: ChapterSpacing.lg),
+        Wrap(
+          spacing: ChapterSpacing.sm,
+          runSpacing: ChapterSpacing.sm,
+          children: [
+            for (final f in _ownFormats)
+              ChoiceChip(
+                label: Text(_formatName(f)),
+                selected: _format == f,
+                onSelected: (_) => setState(() => _format = f),
+              ),
+          ],
+        ),
+        const SizedBox(height: ChapterSpacing.lg),
+        Text(l10n.libraryAddShelf, style: context.textTheme.titleSmall),
+        const SizedBox(height: ChapterSpacing.sm),
+        Wrap(
+          spacing: ChapterSpacing.sm,
+          runSpacing: ChapterSpacing.sm,
+          children: [
+            for (final s in const [
+              ReadingStatus.wantToRead,
+              ReadingStatus.reading,
+              ReadingStatus.read,
+            ])
+              ChoiceChip(
+                label: Text(statusLabel(l10n, s)),
+                selected: _status == s,
+                onSelected: (_) => setState(() => _status = s),
+              ),
+          ],
+        ),
+        const SizedBox(height: ChapterSpacing.lg),
+        ChapterButton(
+          key: const Key('manual-save'),
+          label: l10n.libraryAddTitle,
+          expand: true,
+          onPressed: _save,
         ),
       ],
     );
@@ -761,12 +1154,15 @@ class BookLibraryActions extends ConsumerWidget {
 /// The user's relationship with a work on the book detail screen: add
 /// button, or shelf, progress and actions once it's in the library.
 class LibrarySection extends ConsumerWidget {
-  const LibrarySection({required this.work, this.editionId, super.key});
+  const LibrarySection({required this.work, this.editionId, this.isbn, super.key});
 
   final CatalogWork work;
 
-  /// The edition on screen, which Add to library starts from.
+  /// The edition on screen, which Add to library lists first.
   final String? editionId;
+
+  /// Scanned or searched for: Add to library adds exactly this edition.
+  final String? isbn;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -777,7 +1173,8 @@ class LibrarySection extends ConsumerWidget {
         label: l10n.bookAddToLibrary,
         expand: true,
         icon: const Icon(Icons.add),
-        onPressed: () => unawaited(showAddToLibrarySheet(context, ref, work, editionId: editionId)),
+        onPressed: () =>
+            unawaited(showAddToLibrarySheet(context, ref, work, editionId: editionId, isbn: isbn)),
       );
     }
     final editions = ref.watch(userEditionsProvider(work.id)).value ?? const [];

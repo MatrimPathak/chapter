@@ -109,6 +109,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => BookDetailScreen(
           workKey: state.pathParameters['key']!,
           editionId: state.uri.queryParameters['edition'],
+          isbn: state.uri.queryParameters['isbn'],
         ),
       ),
       GoRoute(

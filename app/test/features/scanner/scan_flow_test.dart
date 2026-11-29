@@ -73,12 +73,106 @@ void main() {
     expect(lookups, 0);
   });
 
-  testWidgets('unknown ISBN shows a not-found message', (tester) async {
+  testWidgets('unknown ISBN offers to add the book by hand', (tester) async {
     final repo = await pumpScanner(tester, '9780000000002');
     repo.onLookup = (_) => const Result.err(NotFoundFailure('none'));
     await tester.tap(find.text('fake-detect'));
     await tester.pumpAndSettle();
     expect(find.text('No book found for ISBN 9780000000002.'), findsOneWidget);
+    expect(find.byKey(const Key('scan-add-manually')), findsOneWidget);
+
+    await tester.tap(find.text('Scan another'));
+    await tester.pumpAndSettle();
+    expect(find.text('fake-detect'), findsOneWidget);
+  });
+
+  testWidgets('pick-only scanning ignores the camera while an ISBN is being typed', (tester) async {
+    void Function(String)? detect;
+    String? picked;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [catalogRepositoryProvider.overrideWithValue(FakeCatalogRepository())],
+        child: MaterialApp(
+          theme: ChapterTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await Navigator.of(context).push<String>(
+                MaterialPageRoute(
+                  builder: (_) => ScanScreen(
+                    pickOnly: true,
+                    cameraBuilder: (context, onDetect) {
+                      detect = onDetect;
+                      return const SizedBox.expand();
+                    },
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enter ISBN instead'));
+    await tester.pumpAndSettle();
+
+    // A barcode still in view while the sheet is open changes nothing.
+    detect!('9780349440842');
+    await tester.pumpAndSettle();
+    expect(picked, isNull);
+    expect(find.text('Look up'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '0-349-44084-0');
+    await tester.tap(find.text('Look up'));
+    await tester.pumpAndSettle();
+    expect(picked, '9780349440842');
+  });
+
+  testWidgets('pick-only scanning returns the ISBN without looking it up', (tester) async {
+    final repo = FakeCatalogRepository();
+    var lookups = 0;
+    repo.onLookup = (_) {
+      lookups++;
+      return const Result.err(NotFoundFailure('x'));
+    };
+    String? picked;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          theme: ChapterTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await Navigator.of(context).push<String>(
+                MaterialPageRoute(
+                  builder: (_) => ScanScreen(
+                    pickOnly: true,
+                    cameraBuilder: (context, onDetect) => TextButton(
+                      onPressed: () => onDetect('9780349440842'),
+                      child: const Text('fake-detect'),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan the ISBN'), findsOneWidget);
+    await tester.tap(find.text('fake-detect'));
+    await tester.pumpAndSettle();
+    expect(picked, '9780349440842');
+    expect(lookups, 0);
   });
 
   testWidgets('manual entry validates the ISBN before looking it up', (tester) async {

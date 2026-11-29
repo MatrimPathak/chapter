@@ -65,7 +65,9 @@ class BookChoiceCard extends StatelessWidget {
   });
 
   final bool selected;
-  final VoidCallback onTap;
+
+  /// `null` when it's the only choice and can't be changed.
+  final VoidCallback? onTap;
   final Widget child;
   final double width;
 
@@ -74,7 +76,7 @@ class BookChoiceCard extends StatelessWidget {
     final color = Theme.of(context).colorScheme.primary;
     return Semantics(
       selected: selected,
-      button: true,
+      button: onTap != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

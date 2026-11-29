@@ -34,6 +34,13 @@ Future<void> openTheDeal(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// The sheet's Add button, which can sit below the fold on a small screen.
+Future<void> confirmAdd(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('add-confirm')));
+  await settle(tester);
+  await tester.tap(find.byKey(const Key('add-confirm')));
+}
+
 void main() {
   testWidgets('add a book, log progress, see it on Home and in the Library', (tester) async {
     await openTheDeal(tester);
@@ -42,9 +49,12 @@ void main() {
     await tester.tap(find.text('Add to library'));
     await settle(tester);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Reading'));
+    await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
+    await settle(tester);
+    await tester.ensureVisible(find.text('I own this edition'));
     await tester.tap(find.text('I own this edition'));
     await settle(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Add to library').last);
+    await confirmAdd(tester);
     await settle(tester);
     expect(find.text('Added to Reading'), findsOneWidget);
     expect(find.textContaining('I own this edition'), findsOneWidget);
@@ -86,7 +96,9 @@ void main() {
     await openTheDeal(tester);
     await tester.tap(find.text('Add to library'));
     await settle(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Add to library').last);
+    await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
+    await settle(tester);
+    await confirmAdd(tester);
     await settle(tester);
     expect(find.text('Added to Want to Read'), findsOneWidget);
 
@@ -136,8 +148,9 @@ void main() {
     await tester.tap(find.text('Add to library'));
     await settle(tester);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Reading'));
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add to library').last);
-    await tester.tap(find.widgetWithText(FilledButton, 'Add to library').last);
+    await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
+    await settle(tester);
+    await confirmAdd(tester);
     await settle(tester);
     await tester.pageBack();
     await settle(tester);

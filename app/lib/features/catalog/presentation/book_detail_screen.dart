@@ -8,6 +8,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../library/domain/isbn_editions.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
@@ -22,7 +23,7 @@ import 'search_controller.dart';
 /// [LibrarySection] adds the user's shelf, edition and progress (Phase 4);
 /// rating and notes join in Phases 5–6.
 class BookDetailScreen extends ConsumerWidget {
-  const BookDetailScreen({required this.workKey, this.editionId, super.key});
+  const BookDetailScreen({required this.workKey, this.editionId, this.isbn, super.key});
 
   /// `id:<uuid>` or `ref:<provider>:<externalId>`.
   final String workKey;
@@ -30,12 +31,15 @@ class BookDetailScreen extends ConsumerWidget {
   /// The edition to show, when the reader arrived at a specific one.
   final String? editionId;
 
+  /// The ISBN the reader scanned or searched for.
+  final String? isbn;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final work = ref.watch(workDetailProvider(workKey));
     return work.when(
-      data: (w) => _WorkPage(work: w, editionId: editionId),
+      data: (w) => _WorkPage(work: w, editionId: editionId, isbn: isbn),
       loading: () => Scaffold(appBar: AppBar(), body: const _DetailSkeleton()),
       error: (error, _) => Scaffold(
         appBar: AppBar(),
@@ -52,10 +56,11 @@ class BookDetailScreen extends ConsumerWidget {
 /// The book page and its app bar, which picks up the title once the big one
 /// has scrolled out of sight.
 class _WorkPage extends StatefulWidget {
-  const _WorkPage({required this.work, this.editionId});
+  const _WorkPage({required this.work, this.editionId, this.isbn});
 
   final CatalogWork work;
   final String? editionId;
+  final String? isbn;
 
   @override
   State<_WorkPage> createState() => _WorkPageState();
@@ -99,6 +104,7 @@ class _WorkPageState extends State<_WorkPage> {
     body: _WorkView(
       work: widget.work,
       editionId: widget.editionId,
+      isbn: widget.isbn,
       scrollController: _scroll,
       titleKey: _titleKey,
     ),
@@ -111,10 +117,12 @@ class _WorkView extends ConsumerWidget {
     required this.scrollController,
     required this.titleKey,
     this.editionId,
+    this.isbn,
   });
 
   final CatalogWork work;
   final String? editionId;
+  final String? isbn;
   final ScrollController scrollController;
   final GlobalKey titleKey;
 
@@ -123,9 +131,18 @@ class _WorkView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    // What the reader asked for, then the copy they have, then a sensible default.
+    // The copy the reader has, then the ISBN they scanned or searched for,
+    // then the edition they tapped, then a sensible default.
     final entry = ref.watch(libraryEntryProvider(work.id)).value;
-    final chosen = _edition(editionId) ?? _edition(entry?.activeEditionId);
+    // A removed book keeps its record, but isn't one the reader has any more.
+    final mine = entry == null
+        ? const <UserEdition>[]
+        : (ref.watch(userEditionsProvider(work.id)).value ?? const <UserEdition>[]);
+    final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
+    final chosen =
+        (active == null ? null : editionFromUser(active, catalog: _edition(active.editionId))) ??
+        (isbn == null ? null : editionForIsbn(work, isbn!)) ??
+        _edition(editionId);
     final fallback = work.defaultEdition;
     // Nothing chosen: keep the cover the reader tapped, and describe that edition.
     final edition =
@@ -133,17 +150,19 @@ class _WorkView extends ConsumerWidget {
         (fallback?.coverUrl == work.coverUrl
             ? fallback
             : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback);
-    // A removed book keeps its record, but isn't one the reader has any more.
-    final owned = entry == null
-        ? const <UserEdition>[]
-        : (ref.watch(userEditionsProvider(work.id)).value ?? const <UserEdition>[])
-              .where((e) => e.owned)
-              .toList();
+    final owned = mine.where((e) => e.owned).toList();
     final series = work.series.firstOrNull;
     final author = work.authors.where((a) => a.id != null).firstOrNull;
-    final year = RegExp(r'\d{4}').firstMatch(work.firstPublishedDate ?? '')?.group(0);
     // The edition the page describes, so the badge and Published always agree.
-    final published = edition?.publishedDate ?? work.firstPublishedDate;
+    // A date the catalog got wrong (year 0027) counts as no date at all.
+    final published = [
+      edition?.publishedDate,
+      work.firstPublishedDate,
+    ].where(isUsablePublishedDate).firstOrNull;
+    final year = [
+      work.firstPublishedDate,
+      published,
+    ].map(publishedStart).nonNulls.firstOrNull?.year;
     final releaseStart = publishedStart(published);
     final unreleased = releaseStart != null && releaseStart.isAfter(ref.watch(clockProvider).now());
 
@@ -245,13 +264,13 @@ class _WorkView extends ConsumerWidget {
           [
             if ((edition?.pageCount ?? work.pageCount) != null)
               l10n.bookPages((edition?.pageCount ?? work.pageCount)!),
-            ?year,
+            if (year != null) '$year',
           ].join(' · '),
           textAlign: TextAlign.center,
           style: context.textTheme.bodySmall,
         ),
         const SizedBox(height: ChapterSpacing.xl),
-        LibrarySection(work: work, editionId: edition?.id),
+        LibrarySection(work: work, editionId: edition?.id, isbn: isbn),
         if (work.description != null) ...[
           _Heading(l10n.bookAbout),
           ChapterCard(child: _ExpandableText(text: work.description!)),
@@ -273,10 +292,7 @@ class _WorkView extends ConsumerWidget {
               _Fact(label: l10n.bookPublisher, value: edition?.publisher),
               _Fact(
                 label: l10n.bookPublishedLabel,
-                value: formatPublishedDate(
-                  edition?.publishedDate ?? work.firstPublishedDate,
-                  Localizations.localeOf(context).toString(),
-                ),
+                value: formatPublishedDate(published, Localizations.localeOf(context).toString()),
               ),
               _Fact(label: l10n.bookIsbn, value: edition?.isbn13 ?? edition?.isbn10),
               _Fact(
@@ -582,17 +598,27 @@ class _DetailSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     label: AppLocalizations.of(context).loading,
-    child: const Padding(
-      padding: EdgeInsets.all(ChapterSpacing.gutter),
+    // Laid out like the page itself: cover, title, author, pages and year,
+    // the library button, then About.
+    child: const SingleChildScrollView(
+      physics: NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LoadingSkeleton.cover(width: 176),
+          Center(child: LoadingSkeleton.cover(width: 176)),
           SizedBox(height: ChapterSpacing.xl),
-          LoadingSkeleton(height: 32, width: 220),
+          Center(child: LoadingSkeleton(height: 40, width: 240)),
           SizedBox(height: ChapterSpacing.sm),
-          LoadingSkeleton(width: 140),
+          Center(child: LoadingSkeleton(width: 140)),
           SizedBox(height: ChapterSpacing.sm),
-          LoadingSkeleton(width: 90),
+          Center(child: LoadingSkeleton(height: 12, width: 110)),
+          SizedBox(height: ChapterSpacing.xl),
+          LoadingSkeleton(height: ChapterSizes.minTouchTarget, radius: ChapterRadius.lg),
+          SizedBox(height: ChapterSpacing.xl),
+          LoadingSkeleton(height: 28, width: 120),
+          SizedBox(height: ChapterSpacing.sm),
+          LoadingSkeleton(height: 120, radius: ChapterRadius.lg),
         ],
       ),
     ),
@@ -601,7 +627,8 @@ class _DetailSkeleton extends StatelessWidget {
 
 /// `(year, month, day)` from a catalog date, `2016`, `2016-03` or
 /// `2016-03-12` (an ISO time may follow), with month and day `null` when not
-/// given. `null` for anything else, including impossible days like 29 Feb 2027.
+/// given. `null` for anything else, including impossible days like 29 Feb 2027
+/// and years before printing (a catalog typo such as 0027).
 (int, int?, int?)? _parsePublished(String? raw) {
   final m = RegExp(
     r'^(\d{4})(?:-(\d{2})(?:-(\d{2})'
@@ -615,6 +642,8 @@ class _DetailSkeleton extends StatelessWidget {
   final offsetMinutes = (n(8) ?? 0) * 60 + (n(9) ?? 0);
   if ((n(9) ?? 0) > 59 || offsetMinutes > 14 * 60) return null;
   final year = int.parse(m.group(1)!);
+  // Printed books start in the 1450s; anything earlier is a typo (0027 for 2027).
+  if (year < 1450) return null;
   final month = int.tryParse(m.group(2) ?? '');
   final day = int.tryParse(m.group(3) ?? '');
   if (month != null && (month < 1 || month > 12)) return null;
@@ -625,12 +654,22 @@ class _DetailSkeleton extends StatelessWidget {
   return (year, month, day);
 }
 
+/// Whether a catalog date is worth showing: not blank, and not a year from
+/// before printing (a typo such as `0027-02-12` for 2027).
+bool isUsablePublishedDate(String? raw) {
+  final text = raw?.trim() ?? '';
+  if (text.isEmpty) return false;
+  final year = int.tryParse(RegExp(r'^\d{4}').firstMatch(text)?.group(0) ?? '');
+  return year == null || year >= 1450;
+}
+
 /// "12 Mar 2016" from the catalog's `2016-03-12`; "Mar 2016" or "2016" when
-/// that's all it knows. Anything else is shown as given.
+/// that's all it knows. Other text is shown as given; impossible years not
+/// at all.
 String? formatPublishedDate(String? raw, [String? locale]) {
-  if (raw == null || raw.trim().isEmpty) return null;
+  if (!isUsablePublishedDate(raw)) return null;
   final parsed = _parsePublished(raw);
-  if (parsed == null) return raw.trim();
+  if (parsed == null) return raw!.trim();
   final (year, month, day) = parsed;
   if (month == null) return '$year';
   if (day == null) return DateFormat('MMM yyyy', locale).format(DateTime(year, month));
