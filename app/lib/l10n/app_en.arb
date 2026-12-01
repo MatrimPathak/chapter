@@ -68,6 +68,12 @@
   "seriesProgressCompletedTitle": "Completed series",
   "seriesProgressNotStartedTitle": "Did not start",
   "seriesProgressEmpty": "Nothing here yet.",
+  "seriesProgressCouldNotLoad": "{count, plural, =1{Couldn't load 1 series.} other{Couldn't load {count} series.}}",
+  "@seriesProgressCouldNotLoad": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "shelfRemove": "Remove from shelf",
   "shelfRemoveFavourite": "Remove from Favourites",
   "shelfRemoved": "Removed from {name}",
