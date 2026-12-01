@@ -461,6 +461,23 @@ class LwwLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Future<void> setCover(UserEdition edition, String coverUrl) async {
+    final doc = await _store.read('$libraryPath/${edition.workId}');
+    if (LibraryEntry.fromFields(edition.workId, doc.fields) == null) return;
+    final existing = await _store.read('$editionsPath/${edition.editionId}');
+    await _store.batch((b) {
+      b.write(
+        '$editionsPath/${edition.editionId}',
+        UserEdition.fromFields(edition.editionId, existing.fields) == null
+            ? {..._editionFields(edition), 'coverUrl': coverUrl}
+            : {'coverUrl': coverUrl},
+      );
+      b.write('$libraryPath/${edition.workId}', {LibraryFields.coverUrl: coverUrl});
+    });
+    _onLocalWrite();
+  }
+
+  @override
   Future<void> saveAudiobookEdition(UserEdition edition) async {
     await _store.batch((b) {
       b.write('$editionsPath/${edition.editionId}', _editionFields(edition));

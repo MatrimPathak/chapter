@@ -9,9 +9,9 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Hardcover reliability for scans and imports: COMPLETED WITH WARNINGS, in review** (2026-12-01, uncommitted on local branch `hardcover-budget-fix` from `main` at `b008660`). Not deployed. Next: `SPIKE-67231590` and `SPIKE-88083021`. Previous: ISBN-first editions, COMPLETED WITH WARNINGS (PR #12). Release is BLOCKED on owner items: docs/07 |
+| Active phase | **Choose a cover: COMPLETED WITH WARNINGS, in review** (2026-12-01, local branch `cover-choice` from `main` at `5292e70`). Merged today: Hardcover reliability (#13, `5292e70`). Series progress loading (#14) merged into `hardcover-budget-fix`, not `main`: still to bring over. Functions not deployed. Release is BLOCKED on owner items: docs/07 |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
-| Git publishing authorization | Granted for the series PR only ("Approved, open a PR"). Merge and functions deploy NOT GRANTED. |
+| Git publishing authorization | NOT GRANTED for this phase. (2026-12-01: you approved pushing `hardcover-budget-fix` and `series-progress-all`; you merged #13 and #14 yourself.) |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
 
 ---
@@ -122,6 +122,18 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-56 | 2026-12-01 | Metadata | One Hardcover budget shared by every function and instance, in Firestore with a 3-token lease. A provider that failed is never reported as "not found": ISBN lookups say `unavailable`, searches `degraded` | functions/src/catalog/rateLimiter.ts, docs/04 §1.2 |
 | TD-54 | 2026-11-09 | Metadata | Open Library and Google Books are off by your decision until you ask for them; Hardcover only | functions/src/catalog/callables.ts |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
+
+## Choose a cover plan (pre-phase record)
+
+_Started 2026-12-01 on local branch `cover-choice` from `main` at `5292e70`. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** sometimes the cover doesn't match your copy. Show the covers the catalog has, let you pick the one that matches, and make it your default.
+- **Findings:** Hardcover keeps a cover per edition, and Chapter already stores them (`CatalogEdition.coverUrl`). Checked live: *It's Not Summer Without You* has 29 editions, 26 with their own distinct cover, including the Penguin UK paperback (9780241636015). Your copy's cover comes from your active edition (`UserEdition.coverUrl`, then the catalog edition's) and is copied onto the library entry (`coverUrl`), which Library and Home show.
+- **Scope:** on the book page of a book in your library, tapping the cover opens "Choose a cover": every distinct cover from the book's editions, labelled with format, publisher, year and language, your edition's first, the current one marked. Choosing one saves it on your active edition and the library entry, so the book page, Library and Home all show it. New repository method `setCover(workId, coverUrl)`.
+- **Out of scope:** uploading your own photo; covers of editions Chapter hasn't stored (the catalog keeps the 25 most-read editions per book, plus any you scanned); a server or rules change (none needed: both fields already exist).
+- **Acceptance criteria:** the sheet lists each distinct cover once, yours first and the current one marked (widget test); choosing one updates the book page and the library entry (widget test); it survives reopening the book (repository test); books not in the library don't offer it; `flutter analyze`, `dart format` and `flutter test` pass.
+- **Dependencies:** none. App only.
+- **Risks:** switching to a different edition later replaces the cover with that edition's (the cover follows the copy you're reading); external cover links can break if Hardcover moves an image.
 
 ## Hardcover reliability plan (pre-phase record)
 
@@ -623,6 +635,15 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-01 — Choose a cover (COMPLETED WITH WARNINGS)
+
+- **Ticket:** `US-38614224`.
+- **Built:** a "Change cover" button under the cover on the book page of a book in your library. It opens "Choose a cover": every distinct cover among the book's editions, once each, labelled format · publisher · year · language, your edition's first, then the same language, then the rest by popularity; the current one is marked. Choosing one saves it on your active edition (`userEditions/{id}.coverUrl`, creating that record from the catalog edition if needed) and on the library entry (`coverUrl`), so the book page, Library and Home all show it. If the catalog has no covers, it says so. New `LibraryRepository.setCover`, `coverChoices` (`library/domain/cover_choices.dart`).
+- **Files:** new `cover_choices.dart`, `test/features/library/cover_choices_test.dart`, `cover_choice_flow_test.dart`; changed `book_detail_screen.dart`, `library_sheets.dart`, `library_repository.dart`, `lww_library_repository.dart`, `app_en.arb` (+ generated), `lww_library_repository_test.dart`. No dependencies, rules or functions changed.
+- **Tests:** `dart format` (no changes), `flutter analyze` (no issues), `flutter test` 666 passed (6 new: 2 for the cover list, 2 for the repository, 2 widget tests).
+- **Warnings:** not tried on the phone; only covers of editions Chapter has stored (the 25 most-read per book, plus ones you scanned); switching to another edition later replaces the cover with that edition's.
+- **Git:** unstaged on local branch `cover-choice`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-01 — Hardcover reliability for scans and imports (COMPLETED WITH WARNINGS)
 

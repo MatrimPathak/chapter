@@ -20,6 +20,7 @@ import '../../reading/presentation/read_screen.dart' show SessionHistoryTile;
 import '../../reading/presentation/session_flow.dart';
 import '../../scanner/presentation/scan_screen.dart' show askTypedIsbn, scanIsbn;
 import '../../shelves/presentation/shelf_sheets.dart';
+import '../domain/cover_choices.dart';
 import '../domain/isbn_editions.dart';
 import '../domain/library_models.dart';
 import '../domain/library_repository.dart';
@@ -759,6 +760,56 @@ Future<void> showEditionPicker(
     ),
   );
   if (picked != null) await repo.setActiveEdition(entry.workId, picked);
+}
+
+/// Lets the reader pick the cover that matches their copy, from the covers of
+/// every edition the catalog has, and makes it theirs everywhere.
+Future<void> showChooseCoverSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required CatalogWork work,
+  required UserEdition edition,
+  required String? current,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  final choices = coverChoices(work, activeEditionId: edition.editionId);
+  if (choices.isEmpty) {
+    _snack(context, l10n.bookNoOtherCovers);
+    return;
+  }
+  String label(CatalogEdition e) => [
+    _formatName(e.format),
+    ?e.publisher,
+    ?RegExp(r'\d{4}').firstMatch(e.publishedDate ?? '')?.group(0),
+    ?e.language?.toUpperCase(),
+  ].join(' · ');
+  final picked = await showChapterSheet<String>(
+    context: context,
+    title: l10n.bookChooseCoverTitle,
+    builder: (sheet) => Wrap(
+      key: const Key('cover-choices'),
+      spacing: ChapterSpacing.sm,
+      runSpacing: ChapterSpacing.md,
+      children: [
+        for (final c in choices)
+          SizedBox(
+            width: 104,
+            child: BookChoiceCard(
+              key: ValueKey('cover-${c.edition.id}'),
+              selected: c.url == current,
+              onTap: () => Navigator.of(sheet).pop(c.url),
+              child: BookGridCard(
+                coverWidth: 96,
+                data: BookCardData(title: label(c.edition), coverUrl: c.url),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+  if (picked == null || picked == current || !context.mounted) return;
+  await ref.read(libraryRepositoryProvider).setCover(edition, picked);
+  if (context.mounted) _snack(context, l10n.bookCoverUpdated);
 }
 
 /// Editions the reader added by hand, as opposed to catalog ones.
