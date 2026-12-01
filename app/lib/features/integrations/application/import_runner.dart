@@ -125,6 +125,8 @@ class ImportRunner {
       if (normalizeTitle(s.title) != title) return false;
       return author.isEmpty || sharesAuthor(author, s.authors);
     }).firstOrNull;
+    // The catalog didn't answer: try again later rather than give up on it.
+    if (match == null && page.degraded) return _Outcome.retryLater;
     if (match == null) return _Outcome.unmatched;
 
     final id = match.id;

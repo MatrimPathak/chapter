@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-11-09 (bug-fix round in progress; register in Chronicle doc 15)_
+_Last updated: 2026-12-01 (Hardcover reliability phase in progress; register in Chronicle doc 15)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **ISBN-first editions: COMPLETED WITH WARNINGS**, uncommitted on `claude/isbn-first`; production library data wiped 2026-11-29. Earlier: **Series page content: COMPLETED WITH WARNINGS, in review.** Release is BLOCKED on owner items: docs/07 |
+| Active phase | **Hardcover reliability for scans and imports: COMPLETED WITH WARNINGS, in review** (2026-12-01, uncommitted on local branch `hardcover-budget-fix` from `main` at `b008660`). Not deployed. Next: `SPIKE-67231590` and `SPIKE-88083021`. Previous: ISBN-first editions, COMPLETED WITH WARNINGS (PR #12). Release is BLOCKED on owner items: docs/07 |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted for the series PR only ("Approved, open a PR"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -119,8 +119,25 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-22 | 2026-11-04 | Metadata | Open Library author works come from search sorted by editions; bios and descriptions are cleaned of HTML and Markdown; page count falls back to a print edition | docs/04 §1.5 |
 | TD-55 | 2026-11-09 | Editions | A book page shows the edition you arrived at, then your own, then an English default. Only owned editions are listed | book_detail_screen.dart |
 | TD-53 | 2026-11-09 | Spotify | Authorization Code flow with the client secret, server-side, instead of PKCE. A leaked stored refresh token is useless without the secret | functions/src/spotify |
+| TD-56 | 2026-12-01 | Metadata | One Hardcover budget shared by every function and instance, in Firestore with a 3-token lease. A provider that failed is never reported as "not found": ISBN lookups say `unavailable`, searches `degraded` | functions/src/catalog/rateLimiter.ts, docs/04 §1.2 |
 | TD-54 | 2026-11-09 | Metadata | Open Library and Google Books are off by your decision until you ask for them; Hardcover only | functions/src/catalog/callables.ts |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
+
+## Hardcover reliability plan (pre-phase record)
+
+_Started 2026-12-01 on local branch `hardcover-budget-fix` from `main` at `b008660`. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Tickets:** `BUG-97609550` (false "not found"), `US-31737245` (shared budget).
+- **Objective:** a book Hardcover knows is never reported as "not found" because Hardcover was busy or slow, and Chapter can use Hardcover's full 60 requests a minute. Your report: a scan said "No book found for ISBN …", and the same scan worked a few minutes later.
+- **Cause (from the code on `main`):** Hardcover is the only provider (TD-54). (1) `lookupIsbnAll` drops failed providers, so a timeout, a spent budget or an open circuit breaker ends as `not-found`. (2) The Hardcover budget is a per-instance token bucket of 60 / 10 = 6 requests a minute, while each of the 6 catalog functions can run up to 10 instances: one quiet instance gets 6 a minute, and the total across instances isn't capped at 60. (3) A spent local budget counts as an outage, so 5 of them open the breaker for 60 s. (4) The importer reads a degraded (failed) search as "no match" and marks the row unmatched for good.
+- **Scope:**
+  1. Server: ISBN lookup reports `unavailable`, not `not-found`, when a provider failed and none answered (a saved copy is still served if there is one).
+  2. Server: one Hardcover budget shared by every catalog function and instance, kept in Firestore (`ops_rateLimits`) with a small local lease to limit writes. A spent budget or a 429 no longer trips the circuit breaker.
+  3. App: the scanner and ISBN entry show "Couldn't reach the book catalog. Try again in a moment." for network, outage and rate-limit failures; the importer retries a degraded search later instead of marking the row unmatched.
+- **Out of scope:** a "scan many" mode (later phase, your call); the quota fallback and Hardcover permission spikes (`SPIKE-67231590`, `SPIKE-88083021`, next).
+- **Acceptance criteria:** an ISBN lookup with Hardcover failing returns `unavailable` (test); with Hardcover answering "not found" it still returns `not-found` (test); the shared budget allows at most its limit per minute across two orchestrators sharing one store (test); a spent budget doesn't open the breaker (test); the scanner shows the new message on outage (widget test); the importer leaves a row queued on a degraded search (test); functions lint, typecheck and tests pass; `flutter analyze`, `dart format` and `flutter test` pass.
+- **Dependencies:** none new. Production only changes after an approved deploy.
+- **Risks:** every Hardcover call adds a Firestore transaction (the lease keeps it to about one per few calls); one shared document handles about 1 write a second, which the lease keeps under; if Firestore is down the budget refuses, so lookups report `unavailable` rather than overrunning Hardcover.
 
 ## ISBN-first editions plan (pre-phase record)
 
@@ -606,6 +623,17 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-01 — Hardcover reliability for scans and imports (COMPLETED WITH WARNINGS)
+
+- **Built (server):** ISBN lookups throw `unavailable` instead of `not-found` when a provider failed and none answered (a saved copy is still served first); an ISBN typed into search comes back `degraded` in that case instead of empty. One Hardcover budget for every catalog function and instance: `SharedBudget` leases 3 tokens at a time from a Firestore bucket (`ops_rateLimits/global:hardcover`, 55 a minute), leased tokens expire after 10 s, and concurrent callers in one instance share a refill; if Firestore fails the budget refuses. A spent budget or a 429 (`rateLimited`) no longer counts toward the circuit breaker.
+- **Built (app):** the scanner and typed ISBN show "Couldn't reach the book catalog. Try again in a moment." for network, outage and rate-limit failures (was "Something went wrong."). An empty search that came back degraded shows that message with Retry instead of "No books found", and an ISBN is no longer offered for adding by hand then. The importer keeps a row queued (retrying with backoff) when its title search came back degraded, instead of marking it unmatched.
+- **Files:** functions `rateLimiter.ts`, `store.ts`, `firestoreStore.ts`, `orchestrator.ts`, `service.ts`, `providers/hardcover.ts`, `callables.ts`; tests `rateLimiter.test.ts` (new), `orchestrator.test.ts`, `service.test.ts`, `test/integration/firestoreStore.test.ts`. App `scan_screen.dart`, `search_screen.dart`, `import_runner.dart`, `app_en.arb`; tests `scan_flow_test.dart`, `discovery_flow_test.dart`, `import_test.dart`. Docs `docs/04-integrations.md` §1.2, `docs/03-data-architecture.md`, TD-56. No dependencies added or removed; no rules change (the collection is server-only).
+- **Tests:** functions format, lint, typecheck, 166 unit tests (12 new) pass; on the emulators 78 rules and 16 integration tests (1 new) pass. App `dart format` (no changes), `flutter analyze` (no issues), `flutter test` 660 passed (4 new). Flutter 3.47.9 (current stable).
+- **Deviations:** the search-screen and ISBN-in-search fixes weren't in the original scope; they're the same false "nothing found" on another path, and the ISBN case could lead the reader to add a known book by hand.
+- **Warnings:** not deployed, so production still has the old behaviour; not tried against live Hardcover or on the phone; the shared document's contention under real load is untested (the lease keeps it to about one write per 3 Hardcover calls); "Type ISBN" in the add sheet still keeps an ISBN as the reader's own edition when the catalog can't be reached (intended, unchanged).
+- **Next:** `SPIKE-67231590` (quota fallback) and `SPIKE-88083021` (Hardcover production permission and limits), as you asked. "Scan many" is a later phase.
+- **Git:** all changes unstaged on local branch `hardcover-budget-fix`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-11-29 — ISBN-first editions (COMPLETED WITH WARNINGS)
 

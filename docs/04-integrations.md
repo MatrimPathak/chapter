@@ -30,7 +30,7 @@ Every provider has its own mapper, which turns the provider's raw format into th
 - **ISBN lookup:** query **all available providers in parallel** (ISBN lookups are cheap and exact), then merge the results.
 - **Work detail:** start from the primary record, then *enrich* missing or low-quality fields from the other providers.
 - **Circuit breaker for each provider:** after 5 consecutive failures, the provider is skipped for 60 s.
-- **Hardcover budget:** one global token gets 60 requests per minute. A token bucket in each function instance (`maxInstances` kept low for the hardcover worker) plus 429 backoff. When the budget runs out, requests skip straight to Open Library. **Caching is the main defence:** search results are cached for 24 h, and work records are cached indefinitely with refreshes no more than every 30 days.
+- **Hardcover budget:** one global token gets 60 requests per minute. Every catalog function and instance spends from **one shared token bucket** in Firestore (`ops_rateLimits/global:hardcover`, 55 a minute for headroom), leased 3 tokens at a time so the shared document sees well under one write a second; unused leased tokens expire after 10 s. If Firestore can't be reached the budget refuses rather than risk overrunning Hardcover. A spent budget or a 429 doesn't trip the circuit breaker. When the budget runs out and no other provider is on (TD-54), searches come back `degraded` and ISBN lookups `unavailable`, never "not found"; the app says the catalog couldn't be reached, and the importer keeps the row queued. **Caching is the main defence:** search results are cached for 24 h, and work records are cached indefinitely with refreshes no more than every 30 days.
 
 ### 1.3 Field-level merge
 

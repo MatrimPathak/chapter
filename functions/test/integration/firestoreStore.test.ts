@@ -151,4 +151,15 @@ describe("FirestoreCatalogStore", () => {
       ),
     ).toBe(true);
   });
+
+  it("shares one transactional bucket and grants up to what is left", async () => {
+    const t = new Date("2026-11-04T10:00:00Z");
+    expect(await store.takeShared("hardcover", 5, 3, t)).toBe(3);
+    expect(await store.takeShared("hardcover", 5, 3, t)).toBe(2);
+    expect(await store.takeShared("hardcover", 5, 3, t)).toBe(0);
+    // 12 s at 5 a minute refills one token.
+    expect(
+      await store.takeShared("hardcover", 5, 3, new Date(t.getTime() + 12_000)),
+    ).toBe(1);
+  });
 });

@@ -214,6 +214,34 @@ export class FirestoreCatalogStore implements CatalogStore {
       });
   }
 
+  async takeShared(
+    key: string,
+    perMinute: number,
+    wanted: number,
+    now: Date,
+  ): Promise<number> {
+    const ref = this.db.collection(C.rate).doc(safeId(`global:${key}`));
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const t = now.getTime();
+      const prevTokens = snap.exists
+        ? (snap.get("tokens") as number)
+        : perMinute;
+      const prevAt = snap.exists ? (snap.get("at") as number) : t;
+      const tokens = Math.min(
+        perMinute,
+        prevTokens + ((t - prevAt) * perMinute) / 60_000,
+      );
+      const granted = Math.max(0, Math.min(wanted, Math.floor(tokens)));
+      tx.set(ref, {
+        tokens: tokens - granted,
+        at: t,
+        expiresAt: Timestamp.fromMillis(t + 3_600_000),
+      });
+      return granted;
+    });
+  }
+
   async consumeRate(
     uid: string,
     action: string,

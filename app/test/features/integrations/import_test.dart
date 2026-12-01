@@ -426,6 +426,27 @@ void main() {
       expect(p.unmatched, isEmpty);
     });
 
+    test('a search the catalog could not answer stays queued, not unmatched', () async {
+      await phone.queue.enqueue([book('k0', title: 'Lost Book', isbn: null)]);
+      catalog.onSearch = (_, _, _) => const Result.ok(SearchPage(degraded: true));
+      final waits = <Duration>[];
+      late ImportRunner r;
+      r = ImportRunner(
+        queue: phone.queue,
+        catalog: catalog,
+        library: phone.library,
+        wait: (p) async {
+          waits.add(p);
+          r.dispose();
+        },
+      );
+      await r.run();
+      expect(waits, [r.firstRetryPause]);
+      final p = await phone.queue.watchProgress().first;
+      expect(p.pending, 1);
+      expect(p.unmatched, isEmpty);
+    });
+
     test('a catalog that throws is contained and retried, never lost', () async {
       await phone.queue.enqueue(many(1));
       final r = ImportRunner(

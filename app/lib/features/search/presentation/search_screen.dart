@@ -114,6 +114,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 retryLabel: l10n.retry,
                 onRetry: controller.retry,
               ),
+              // Nothing came back because the catalog didn't answer: that's
+              // not "no results", and an ISBN mustn't be offered for adding
+              // by hand.
+              SearchState(results: [], degraded: true) => ErrorState(
+                message: l10n.catalogUnavailable,
+                retryLabel: l10n.retry,
+                onRetry: controller.retry,
+              ),
               SearchState(results: []) => switch (Isbn.normalize(state.query)) {
                 // An ISBN nobody knows: the reader can still add the book.
                 final isbn? => EmptyState(

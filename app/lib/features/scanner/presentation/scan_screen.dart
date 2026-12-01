@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
+import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../library/presentation/library_sheets.dart';
@@ -90,8 +91,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         case ScanNotFound(:final isbn):
           unawaited(_camera?.stop());
           unawaited(_showNotFound(isbn));
-        case ScanFailed():
-          _snack(l10n.genericError);
+        case ScanFailed(:final failure):
+          // Busy or unreachable is not "no such book": say so, so the
+          // reader tries again instead of adding the book by hand.
+          _snack(
+            failure is NetworkFailure || failure is RateLimitedFailure
+                ? l10n.catalogUnavailable
+                : l10n.genericError,
+          );
         case ScanIdle() || ScanLookingUp():
           break;
       }

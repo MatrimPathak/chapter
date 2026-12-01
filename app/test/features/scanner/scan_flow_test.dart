@@ -86,6 +86,18 @@ void main() {
     expect(find.text('fake-detect'), findsOneWidget);
   });
 
+  for (final failure in const <Failure>[NetworkFailure('down'), RateLimitedFailure('busy')]) {
+    testWidgets('a busy catalog says so, not "no book" (${failure.runtimeType})', (tester) async {
+      final repo = await pumpScanner(tester, '9780349440842');
+      repo.onLookup = (_) => Result.err(failure);
+      await tester.tap(find.text('fake-detect'));
+      await tester.pump();
+      expect(find.text("Couldn't reach the book catalog. Try again in a moment."), findsOneWidget);
+      expect(find.textContaining('No book found'), findsNothing);
+      expect(find.byKey(const Key('scan-add-manually')), findsNothing);
+    });
+  }
+
   testWidgets('pick-only scanning ignores the camera while an ISBN is being typed', (tester) async {
     void Function(String)? detect;
     String? picked;

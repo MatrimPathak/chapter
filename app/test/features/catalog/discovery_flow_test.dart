@@ -80,6 +80,19 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('a catalog that did not answer is not shown as "no books"', (tester) async {
+    final repo = FakeCatalogRepository()
+      ..onSearch = (_, _, _) => const Result.ok(SearchPage(degraded: true));
+    await openSearch(tester, repo: repo);
+    // An ISBN: must not be offered for adding by hand while Hardcover is down.
+    await tester.enterText(find.byType(TextField), '9780349440842');
+    await settle(tester);
+    expect(find.text("Couldn't reach the book catalog. Try again in a moment."), findsOneWidget);
+    expect(find.text('No books found'), findsNothing);
+    expect(find.textContaining('by hand'), findsNothing);
+    await unmountApp(tester);
+  });
+
   testWidgets('offline cached results show the offline banner', (tester) async {
     final repo = FakeCatalogRepository()
       ..onSearch = (_, _, _) =>

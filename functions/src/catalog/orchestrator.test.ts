@@ -4,7 +4,7 @@ import { MetadataOrchestrator } from "./orchestrator";
 import type { BookMetadataProvider } from "./providers/BookMetadataProvider";
 import type { ProviderId, ProviderResult, RawWorkHit } from "./types";
 
-type Behaviour = "ok" | "empty" | "error" | "hang";
+type Behaviour = "ok" | "empty" | "error" | "hang" | "notFound" | "rateLimited";
 
 function fakeProvider(
   id: ProviderId,
@@ -26,6 +26,8 @@ function fakeProvider(
       return { ok: false, error: "unavailable", message: "aborted" };
     }
     if (b === "error") return { ok: false, error: "unavailable" };
+    if (b === "notFound") return { ok: false, error: "notFound" };
+    if (b === "rateLimited") return { ok: false, error: "rateLimited" };
     return {
       ok: true,
       data: b === "empty" ? ([] as T) : data,
@@ -161,11 +163,55 @@ describe("MetadataOrchestrator", () => {
       fakeProvider("googleBooks", () => "ok"),
     ];
     const o = new MetadataOrchestrator(providers);
-    const hits = await o.lookupIsbnAll("9780349440842");
+    const { hits, degraded } = await o.lookupIsbnAll("9780349440842");
     expect(hits.map((h) => h.data.ref.provider).sort()).toEqual([
       "googleBooks",
       "hardcover",
     ]);
+    expect(degraded).toBe(false);
     expect(providers.every((p) => p.calls === 1)).toBe(true);
+  });
+
+  it("reports an ISBN lookup as degraded when the only provider fails", async () => {
+    for (const b of ["error", "hang", "rateLimited"] as const) {
+      const o = new MetadataOrchestrator([fakeProvider("hardcover", () => b)], {
+        detailTimeoutMs: 5,
+      });
+      expect(await o.lookupIsbnAll("9780349440842")).toEqual({
+        hits: [],
+        degraded: true,
+      });
+    }
+  });
+
+  it("doesn't report degraded when every provider answers not found", async () => {
+    const o = new MetadataOrchestrator([
+      fakeProvider("hardcover", () => "notFound"),
+    ]);
+    expect(await o.lookupIsbnAll("9780349440842")).toEqual({
+      hits: [],
+      degraded: false,
+    });
+  });
+
+  it("doesn't report degraded when another provider found the book", async () => {
+    const o = new MetadataOrchestrator([
+      fakeProvider("hardcover", () => "error"),
+      fakeProvider("openLibrary", () => "ok"),
+    ]);
+    const { hits, degraded } = await o.lookupIsbnAll("9780349440842");
+    expect(hits).toHaveLength(1);
+    expect(degraded).toBe(false);
+  });
+
+  it("doesn't open the circuit breaker when the budget is spent", async () => {
+    let behaviour: Behaviour = "rateLimited";
+    const hc = fakeProvider("hardcover", () => behaviour);
+    const o = new MetadataOrchestrator([hc], { now: () => 0 });
+    for (let i = 0; i < 10; i++) await o.lookupIsbnAll("9780349440842");
+    behaviour = "ok";
+    const { hits } = await o.lookupIsbnAll("9780349440842");
+    expect(hc.calls).toBe(11);
+    expect(hits).toHaveLength(1);
   });
 });
