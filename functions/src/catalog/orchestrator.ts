@@ -31,6 +31,12 @@ export interface SearchOutcome {
   degraded: boolean;
 }
 
+export interface IsbnOutcome {
+  hits: Array<Fetched<RawEdition & { work: RawWork }>>;
+  /** No provider found it, and at least one failed rather than answering. */
+  degraded: boolean;
+}
+
 export interface Fetched<T> {
   data: T;
   fetchedAt: Date;
@@ -73,9 +79,7 @@ export class MetadataOrchestrator {
   }
 
   /** ISBN lookups are exact and cheap: ask every provider in parallel. */
-  async lookupIsbnAll(
-    isbn13: string,
-  ): Promise<Array<Fetched<RawEdition & { work: RawWork }>>> {
+  async lookupIsbnAll(isbn13: string): Promise<IsbnOutcome> {
     const results = await Promise.all(
       this.eligible("lookupIsbn").map((p) =>
         this.call(p, this.detailTimeoutMs, (signal) =>
@@ -83,9 +87,16 @@ export class MetadataOrchestrator {
         ),
       ),
     );
-    return results.flatMap((r) =>
+    const hits = results.flatMap((r) =>
       r.ok ? [{ data: r.data, fetchedAt: r.fetchedAt }] : [],
     );
+    // "Not found" is an answer; a timeout, outage or spent budget is not.
+    const degraded =
+      hits.length === 0 &&
+      results.some(
+        (r) => !r.ok && r.error !== "notFound" && r.error !== "unsupported",
+      );
+    return { hits, degraded };
   }
 
   getWork(ref: ProviderRef): Promise<ProviderResult<RawWork>> {
@@ -170,7 +181,9 @@ export class MetadataOrchestrator {
           ),
         ),
       ]);
-      // "Not found" / "unsupported" are answers, not outages.
+      // "Not found" / "unsupported" are answers, not outages. A spent budget
+      // (ours or the provider's 429) says nothing about its health.
+      if (!result.ok && result.error === "rateLimited") return result;
       if (
         result.ok ||
         result.error === "notFound" ||

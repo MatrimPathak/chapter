@@ -13,6 +13,8 @@ import {
   rankedForQuery,
 } from "./service";
 import { MemoryCatalogStore } from "./store";
+import type { BookMetadataProvider } from "./providers/BookMetadataProvider";
+import type { ProviderResult } from "./types";
 
 const OL_ROUTES = [
   [/author_key%3AOL6761347A/, "openlibrary_author_search.json"],
@@ -402,5 +404,44 @@ describe("CatalogService", () => {
     const res = await env.service.trending("u1", 5);
     expect(res.provider).toBe("openLibrary");
     expect(res.results.length).toBeGreaterThan(0);
+  });
+});
+
+describe("CatalogService ISBN lookups with Hardcover only", () => {
+  function only(result: ProviderResult<never>) {
+    const provider = {
+      id: "hardcover",
+      capabilities: new Set(["lookupIsbn"]),
+      searchFields: new Set(),
+      isEnabled: () => true,
+      lookupIsbn: async () => result,
+    } as unknown as BookMetadataProvider;
+    return new CatalogService(
+      new MetadataOrchestrator([provider]),
+      new MemoryCatalogStore(),
+    );
+  }
+
+  it("says not found only when Hardcover answered not found", async () => {
+    await expect(
+      only({ ok: false, error: "notFound" }).lookupIsbn("u1", "9780349440842"),
+    ).rejects.toMatchObject({ code: "not-found" });
+  });
+
+  it("marks an ISBN typed into search as degraded, not empty, when Hardcover fails", async () => {
+    const response = await only({ ok: false, error: "unavailable" }).search(
+      "u1",
+      { text: "9780349440842", field: "all" },
+      { page: 1, pageSize: 20 },
+    );
+    expect(response).toMatchObject({ results: [], degraded: true });
+  });
+
+  it("says unavailable when Hardcover failed, timed out or was rate-limited", async () => {
+    for (const error of ["unavailable", "rateLimited", "invalid"] as const) {
+      await expect(
+        only({ ok: false, error }).lookupIsbn("u1", "9780349440842"),
+      ).rejects.toMatchObject({ code: "unavailable" });
+    }
   });
 });

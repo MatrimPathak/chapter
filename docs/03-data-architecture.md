@@ -36,7 +36,7 @@ I evaluated the suggested schema and changed two things:
 | `catalog_isbn/{isbn13}` | ISBN → edition lookup | `editionId, workId` |
 | `catalog_providerIndex/{provider}:{externalId}` | Deduplication | `kind (work/edition/author/series), internalId` |
 | `catalog_searchCache/{sha256(normalizedQuery+page)}` | Search results cache | `results[] (summaries), providerUsed, expiresAt` (Firestore TTL policy, 24 h) |
-| `ops_rateLimits/{uid}` | Per-user callable token bucket | Server-only |
+| `ops_rateLimits/{uid}` | Per-user callable token bucket; `global:hardcover` is the shared Hardcover budget | Server-only |
 
 The ISBN-10 is always normalized to ISBN-13 for the lookup key.
 

@@ -179,6 +179,7 @@
   "searchErrorBody": "Search isn't available right now.",
   "searchOfflineBanner": "Showing saved results. Connect to search all books.",
   "searchDegradedBanner": "Book sources are having trouble. Results may be incomplete.",
+  "catalogUnavailable": "Couldn't reach the book catalog. Try again in a moment.",
   "searchScan": "Scan a barcode",
   "searchIdleTitle": "Find your next book",
   "searchIdleBody": "Search by title, author, series, publisher or ISBN, or scan a book's barcode.",

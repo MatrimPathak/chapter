@@ -1,8 +1,10 @@
-/**
- * In-memory token bucket. Used to keep each function instance within its
- * share of Hardcover's 60 requests/minute budget (docs/04 §1.2).
- */
-export class TokenBucket {
+/** Something that hands out permission for one provider request. */
+export interface RequestBudget {
+  tryTake(): boolean | Promise<boolean>;
+}
+
+/** In-memory token bucket (tests, and a single-process fallback). */
+export class TokenBucket implements RequestBudget {
   private tokens: number;
   private last: number;
 
@@ -30,6 +32,51 @@ export class TokenBucket {
     if (this.tokens < 1) return false;
     this.tokens -= 1;
     return true;
+  }
+}
+
+/**
+ * One budget shared by every function and instance (docs/04 §1.2). Tokens
+ * come from [take], a Firestore-backed bucket, a few at a time: the lease
+ * keeps writes to the shared document well under one a second, and leased
+ * tokens expire after [leaseTtlMs] so an idle instance can't hoard them.
+ * When [take] fails, the request is refused rather than risk overrunning
+ * the provider's limit.
+ */
+export class SharedBudget implements RequestBudget {
+  private leased = 0;
+  private leasedAt = 0;
+  private pending: Promise<void> | null = null;
+
+  constructor(
+    private readonly take: (wanted: number) => Promise<number>,
+    private readonly lease = 3,
+    private readonly leaseTtlMs = 10_000,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async tryTake(): Promise<boolean> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (this.leased > 0 && this.now() - this.leasedAt < this.leaseTtlMs) {
+        this.leased -= 1;
+        return true;
+      }
+      // One refill at a time per instance; concurrent callers share it.
+      this.pending ??= this.refill().finally(() => (this.pending = null));
+      await this.pending;
+    }
+    return false;
+  }
+
+  private async refill(): Promise<void> {
+    let granted = 0;
+    try {
+      granted = await this.take(this.lease);
+    } catch {
+      granted = 0;
+    }
+    this.leased = granted;
+    this.leasedAt = this.now();
   }
 }
 

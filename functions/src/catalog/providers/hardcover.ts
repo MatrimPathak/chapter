@@ -11,7 +11,7 @@ import {
   type FetchJson,
 } from "../http";
 import { cleanIsbn, isbn13To10, isValidIsbn10, isValidIsbn13 } from "../isbn";
-import type { TokenBucket } from "../rateLimiter";
+import type { RequestBudget } from "../rateLimiter";
 import type {
   EditionFormat,
   Page,
@@ -63,7 +63,7 @@ export class HardcoverProvider implements BookMetadataProvider {
   constructor(
     private readonly fetchJson: FetchJson,
     private readonly token: () => string,
-    private readonly budget: TokenBucket,
+    private readonly budget: RequestBudget,
   ) {}
 
   isEnabled(): boolean {
@@ -303,8 +303,8 @@ export class HardcoverProvider implements BookMetadataProvider {
   ): Promise<ProviderResult<T>> {
     return guard(async () => {
       if (!this.isEnabled()) return fail("unsupported", "no token configured");
-      if (!this.budget.tryTake())
-        return fail("rateLimited", "local budget exhausted");
+      if (!(await this.budget.tryTake()))
+        return fail("rateLimited", "shared budget exhausted");
       const token = this.token();
       const res = await this.fetchJson(ENDPOINT, {
         method: "POST",

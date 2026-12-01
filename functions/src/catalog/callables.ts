@@ -16,7 +16,7 @@ import { MetadataOrchestrator } from "./orchestrator";
 import { GoogleBooksProvider } from "./providers/googleBooks";
 import { HardcoverProvider } from "./providers/hardcover";
 import { OpenLibraryProvider } from "./providers/openLibrary";
-import { TokenBucket } from "./rateLimiter";
+import { SharedBudget } from "./rateLimiter";
 import { CatalogError, CatalogService } from "./service";
 
 const HARDCOVER_TOKEN = defineSecret("HARDCOVER_TOKEN");
@@ -29,6 +29,12 @@ export const FALLBACK_PROVIDERS = {
 } as const;
 
 const MAX_INSTANCES = 10;
+
+/**
+ * Hardcover allows 60 requests a minute per token. Every catalog function and
+ * instance spends from one shared budget, a little under that for headroom.
+ */
+export const HARDCOVER_PER_MINUTE = 55;
 const isEmulator = process.env.FUNCTIONS_EMULATOR === "true";
 
 const options = {
@@ -51,12 +57,19 @@ function catalog(): CatalogService {
         return "";
       }
     };
+    const store = new FirestoreCatalogStore(getFirestore());
     const orchestrator = new MetadataOrchestrator([
-      // Each instance gets its share of Hardcover's 60 requests/minute.
       new HardcoverProvider(
         nodeFetchJson,
         secret(HARDCOVER_TOKEN),
-        TokenBucket.perMinute(Math.floor(60 / MAX_INSTANCES)),
+        new SharedBudget((wanted) =>
+          store.takeShared(
+            "hardcover",
+            HARDCOVER_PER_MINUTE,
+            wanted,
+            new Date(),
+          ),
+        ),
       ),
       ...(FALLBACK_PROVIDERS.openLibrary
         ? [new OpenLibraryProvider(nodeFetchJson)]
@@ -65,10 +78,7 @@ function catalog(): CatalogService {
         ? [new GoogleBooksProvider(nodeFetchJson, secret(GOOGLE_BOOKS_KEY))]
         : []),
     ]);
-    service = new CatalogService(
-      orchestrator,
-      new FirestoreCatalogStore(getFirestore()),
-    );
+    service = new CatalogService(orchestrator, store);
   }
   return service;
 }

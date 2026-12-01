@@ -51,6 +51,17 @@ export interface CatalogStore {
   getCached<T>(key: string, now: Date): Promise<T | null>;
   putCached(key: string, value: unknown, expiresAt: Date): Promise<void>;
 
+  /**
+   * Takes up to [wanted] tokens from the shared bucket [key] (refilling at
+   * [perMinute]); returns how many were granted, possibly 0.
+   */
+  takeShared(
+    key: string,
+    perMinute: number,
+    wanted: number,
+    now: Date,
+  ): Promise<number>;
+
   /** Token-bucket rate limit per user and action; false when exhausted. */
   consumeRate(
     uid: string,
@@ -176,6 +187,21 @@ export class MemoryCatalogStore implements CatalogStore {
 
   async putCached(key: string, value: unknown, expiresAt: Date) {
     this.cache.set(key, { value: structuredClone(value), expiresAt });
+  }
+
+  async takeShared(key: string, perMinute: number, wanted: number, now: Date) {
+    const t = now.getTime();
+    const bucket = this.buckets.get(`shared:${key}`) ?? {
+      tokens: perMinute,
+      at: t,
+    };
+    const tokens = Math.min(
+      perMinute,
+      bucket.tokens + ((t - bucket.at) * perMinute) / 60_000,
+    );
+    const granted = Math.max(0, Math.min(wanted, Math.floor(tokens)));
+    this.buckets.set(`shared:${key}`, { tokens: tokens - granted, at: t });
+    return granted;
   }
 
   async consumeRate(uid: string, action: string, perMinute: number, now: Date) {

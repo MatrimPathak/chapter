@@ -78,8 +78,14 @@ export class CatalogService {
         ? normalizeIsbn(text)
         : null;
     if (asIsbn) {
+      let degraded = false;
       const found = await this.lookupIsbn(uid, asIsbn).catch((e: unknown) => {
         if (e instanceof CatalogError && e.code === "not-found") return null;
+        // Hardcover didn't answer: not the same as "no such book".
+        if (e instanceof CatalogError && e.code === "unavailable") {
+          degraded = true;
+          return null;
+        }
         throw e;
       });
       return {
@@ -87,7 +93,7 @@ export class CatalogService {
         page: 1,
         hasMore: false,
         provider: null,
-        degraded: false,
+        degraded,
       };
     }
 
@@ -154,12 +160,15 @@ export class CatalogService {
         return { work, editionId: known.editionId };
     }
 
-    const hits = await this.orchestrator.lookupIsbnAll(isbn13);
+    const { hits, degraded } = await this.orchestrator.lookupIsbnAll(isbn13);
     if (hits.length === 0) {
       if (known) {
         const stale = await this.store.getWork(known.workId);
         if (stale) return { work: stale, editionId: known.editionId };
       }
+      // Only say "not found" when every provider actually answered.
+      if (degraded)
+        throw new CatalogError("unavailable", "Metadata providers unavailable");
       throw new CatalogError("not-found", "No provider knows this ISBN");
     }
     // A lookup returns one edition; the book needs them all, or the saved copy
@@ -401,7 +410,7 @@ export class CatalogService {
       .map((i) => (i ? normalizeIsbn(i) : null))
       .find((i): i is string => !!i);
     if (!isbn) return;
-    const extra = await this.orchestrator.lookupIsbnAll(isbn);
+    const { hits: extra } = await this.orchestrator.lookupIsbnAll(isbn);
     for (const hit of extra) {
       if (!have.has(hit.data.work.ref.provider)) {
         candidates.push({
