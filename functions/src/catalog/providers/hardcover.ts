@@ -51,6 +51,7 @@ export class HardcoverProvider implements BookMetadataProvider {
     "work",
     "author",
     "series",
+    "editions",
   ]);
   readonly searchFields: ReadonlySet<SearchField> = new Set([
     "all",
@@ -291,6 +292,33 @@ export class HardcoverProvider implements BookMetadataProvider {
     );
   }
 
+  /** Every edition of the book that has a cover, most read first. */
+  getEditions(
+    externalId: string,
+    signal: AbortSignal,
+  ): Promise<ProviderResult<RawEdition[]>> {
+    const id = Number(externalId);
+    if (!Number.isInteger(id)) return Promise.resolve(fail("invalid"));
+    return this.graphql(
+      `query Editions($id: Int!) {
+        editions(
+          where: {book_id: {_eq: $id}, image: {url: {_is_null: false}}},
+          order_by: {users_count: desc},
+          limit: ${MAX_COVER_EDITIONS}
+        ) { ${EDITION_FIELDS} }
+      }`,
+      { id },
+      signal,
+      (data) =>
+        Array.isArray(data.editions)
+          ? asArray(data.editions).flatMap((e) => {
+              const edition = editionFromJson(asRecord(e) ?? {});
+              return edition?.coverUrl ? [edition] : [];
+            })
+          : undefined,
+    );
+  }
+
   trending(): Promise<ProviderResult<RawWorkHit[]>> {
     return Promise.resolve(fail("unsupported"));
   }
@@ -337,6 +365,9 @@ const SERIES_ENTRY_FILTER = `book: {canonical_id: {_is_null: true}, is_partial_b
 
 const SERIES_ENTRY_FIELDS = `position
   book { id title release_year image { url } contributions(limit: 3) { author { id name } } }`;
+
+/** How many editions "Choose a cover" can offer. */
+const MAX_COVER_EDITIONS = 200;
 
 /** Unnumbered books have no position to deduplicate on, so cap them. */
 const MAX_UNNUMBERED_SERIES_ENTRIES = 20;

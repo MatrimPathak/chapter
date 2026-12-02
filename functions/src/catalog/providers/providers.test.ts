@@ -357,6 +357,45 @@ describe("HardcoverProvider (schema fixtures)", () => {
     expect(fetch.calls).toHaveLength(1);
   });
 
+  it("lists a book's editions with covers, skipping ones without", async () => {
+    const hc = new HardcoverProvider(
+      async () => ({
+        status: 200,
+        json: {
+          data: {
+            editions: [
+              {
+                id: 1,
+                isbn_13: "9780241636015",
+                edition_format: "Paperback",
+                release_date: "2022-12-01",
+                publisher: { name: "Penguin UK" },
+                language: { code3: "eng" },
+                image: { url: "https://c/uk" },
+              },
+              { id: 2, image: null },
+            ],
+          },
+        },
+      }),
+      () => "tok",
+      TokenBucket.perMinute(60),
+    );
+    const result = await hc.getEditions("96575", signal);
+    expect(result).toMatchObject({
+      ok: true,
+      data: [
+        {
+          isbn13: "9780241636015",
+          publisher: "Penguin UK",
+          language: "eng",
+          coverUrl: "https://c/uk",
+        },
+      ],
+    });
+    if (result.ok) expect(result.data).toHaveLength(1);
+  });
+
   it("surfaces GraphQL errors as invalid", async () => {
     const hc = new HardcoverProvider(
       async () => ({

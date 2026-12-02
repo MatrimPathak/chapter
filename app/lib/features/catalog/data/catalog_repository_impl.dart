@@ -7,6 +7,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/error/failure.dart';
 import '../../../core/error/result.dart';
 import '../../../core/utils/clock.dart';
+import '../domain/catalog_covers.dart';
 import '../domain/catalog_models.dart';
 import '../domain/catalog_repository.dart';
 import 'catalog_remote.dart';
@@ -116,6 +117,14 @@ class CatalogRepositoryImpl implements CatalogRepository {
     {'seriesId': seriesId},
     CatalogSeries.fromJson,
     cacheKey: 'series:$seriesId',
+  );
+
+  @override
+  Future<Result<CoverList>> getCovers(String workId) => _fetch(
+    'catalogGetCovers',
+    {'workId': workId},
+    CoverList.fromJson,
+    cacheKey: 'covers:$workId',
   );
 
   @override

@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 |
+| Active phase | **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted 2026-12-03 to commit and push `claude/home-screen-reading-features-589203` and open a ready-for-review PR to `main` ("Create PR"). Merge NOT GRANTED. Earlier: granted 2026-12-01 to commit and push `hardcover-budget-fix` and `series-progress-all` and open draft PRs ("Push the branches"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -146,6 +146,34 @@ _Started 2026-12-02 on local branch `claude/home-screen-reading-features-589203`
 - **Fifth change (2026-12-02, your report, COMPLETED):** Series progress bars. (a) The next book's segment had an orange (accent) outline, the colour of "being read", so The Love Hypothesis book 2 and ACOTAR book 5 looked like books in progress: the next book keeps its own state's style (outlined if in the library, faint if not), and only a book being read is orange. (b) Unreleased books stay on the bar, drawn as an empty slot, but don't count toward the completion used to order series (read ÷ released books); when the next book isn't out yet the card says when it comes out instead of "Next". Acceptance: unit tests for completion with unreleased books; widget test for the segment styles and the line; analyze, format, all tests; checked on the Samsung.
 - **Sixth change (2026-12-02, your decision, COMPLETED):** a series where every released book is read (caught up, waiting for the next release) sorts below series still partway through, in Series progress on Home and In progress on View all. Acceptance: unit test for `caughtUp`; Home widget test of the order; analyze, format, all tests; checked on the Samsung.
 - **Seventh change (2026-12-02, your request, COMPLETED WITH WARNINGS — not yet seen on the phone, which was locked):** Home order: Continue your series and Recommended for you right after Also in progress (before Series progress and This week). A visible button on the This week card that opens the stats page (Insights); the whole card stays tappable too. Acceptance: Home widget tests for the order and the button; analyze, format, all tests; checked on the Samsung.
+
+## Choose a cover, part 2: every cover (pre-phase record)
+
+_Started 2026-12-01 on branch `cover-choice` (PR #15), after part 1. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your report:** on the phone, "Choose a cover" showed only one cover. What you want: whether a book was scanned, searched by name or by ISBN, a way to change its cover to any of the covers available.
+- **Cause:** the sheet only offers covers of editions Chapter has saved. An ISBN lookup saves the book's full edition list only if a second Hardcover call succeeds; if it fails (likely on production while the 6-a-minute budget is live), just the scanned edition is saved, and that copy counts as fresh for 30 days. The catalog also keeps at most the 25 most-read editions per book.
+- **Scope:**
+  1. Server: new callable `catalogGetCovers({workId})`: every edition of the book with a cover, from Hardcover (up to 200), with format, publisher, date, language and ISBN; cached for a day. If Hardcover can't be reached, it returns the saved editions' covers and says it's partial.
+  2. Server: an ISBN lookup whose full edition list failed is saved as due for refresh, not fresh for 30 days.
+  3. App: the cover sheet loads that list (showing Loading), merged with the saved editions, your edition first, the current one marked; a partial list says so.
+  4. App: switching back to an edition whose cover you chose keeps that cover in Library and Home (Codex finding on #15).
+- **Out of scope:** books added by hand (they have no Hardcover record; they keep their own cover); uploading a photo.
+- **Acceptance criteria:** the callable returns every distinct cover with its labels and caches it (tests); a failed full lookup is saved as stale (test); the sheet shows covers the saved work didn't have (widget test); choose → switch away → switch back keeps the cover (repository test); functions lint, typecheck and tests; app analyze, format and tests pass.
+- **Dependencies:** a functions deploy (needs your approval) before the phone gets the full list; until then the sheet falls back to saved editions.
+- **Risks:** one more Hardcover call when the sheet opens (cached a day, from the shared budget once #13 is deployed); App Check applies as for other catalog calls.
+
+## Choose a cover plan (pre-phase record)
+
+_Started 2026-12-01 on local branch `cover-choice` from `main` at `5292e70`. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** sometimes the cover doesn't match your copy. Show the covers the catalog has, let you pick the one that matches, and make it your default.
+- **Findings:** Hardcover keeps a cover per edition, and Chapter already stores them (`CatalogEdition.coverUrl`). Checked live: *It's Not Summer Without You* has 29 editions, 26 with their own distinct cover, including the Penguin UK paperback (9780241636015). Your copy's cover comes from your active edition (`UserEdition.coverUrl`, then the catalog edition's) and is copied onto the library entry (`coverUrl`), which Library and Home show.
+- **Scope:** on the book page of a book in your library, tapping the cover opens "Choose a cover": every distinct cover from the book's editions, labelled with format, publisher, year and language, your edition's first, the current one marked. Choosing one saves it on your active edition and the library entry, so the book page, Library and Home all show it. New repository method `setCover(workId, coverUrl)`.
+- **Out of scope:** uploading your own photo; covers of editions Chapter hasn't stored (the catalog keeps the 25 most-read editions per book, plus any you scanned); a server or rules change (none needed: both fields already exist).
+- **Acceptance criteria:** the sheet lists each distinct cover once, yours first and the current one marked (widget test); choosing one updates the book page and the library entry (widget test); it survives reopening the book (repository test); books not in the library don't offer it; `flutter analyze`, `dart format` and `flutter test` pass.
+- **Dependencies:** none. App only.
+- **Risks:** switching to a different edition later replaces the cover with that edition's (the cover follows the copy you're reading); external cover links can break if Hardcover moves an image.
 
 ## Series progress loading plan (pre-phase record)
 
@@ -669,6 +697,24 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Warnings:** release filtering is by year only, because Hardcover series entries carry `release_year`: a book due later this year still shows; the summary line still counts all books ("1 of 2 read"); preferring an owned later book can skip a book you don't own (e.g. book 4 before book 3), as you asked; books with no authors or genres recorded can't be matched; Home's cover-colour test checks the wiring only, because real cover URLs need image-cache plugins that tests lack (the colours themselves are tested directly and on the book page). Ties in completion fall back to the most recently touched series.
 - **Next:** try it on the emulator with your library; decide whether the recommendation should show more than one book.
 - **Git:** all changes unstaged on local branch `claude/home-screen-reading-features-589203`. Git publishing authorization: NOT GRANTED.
+
+### 2026-12-01 — Choose a cover, part 2: every cover (COMPLETED WITH WARNINGS)
+
+- **Built (server):** callable `catalogGetCovers({workId})` → `{covers, partial}`: every Hardcover edition of the book with a cover (up to 200, most read first, new provider capability `editions`, query checked live: 26 covers for book 96575), then the saved editions' covers, once each, each with format, publisher, date, language, ISBN-13 and Chapter's edition id when known. Cached a day; if Hardcover can't be reached it returns the saved covers with `partial: true` and isn't cached. An ISBN lookup whose full edition list failed with an outage is saved as due for refresh instead of fresh for 30 days ("not found" still counts as an answer).
+- **Built (app):** the cover sheet loads that list (spinner while loading), merged with the saved editions, your edition first, then its language, then the rest; a partial list says "Showing the covers already saved…". A book added by hand isn't fetched. Codex finding on #15 fixed: switching back to an edition whose cover you chose keeps that cover in Library and Home (`setActiveEdition` prefers the saved cover).
+- **Files:** functions `providers/BookMetadataProvider.ts`, `providers/hardcover.ts`, `orchestrator.ts`, `service.ts`, `callables.ts`, `index.ts`, tests `service.test.ts`, `providers/providers.test.ts`. App new `catalog/domain/catalog_covers.dart`; changed `catalog_repository.dart`, `catalog_repository_impl.dart`, `cover_choices.dart`, `library_sheets.dart`, `lww_library_repository.dart`, `app_en.arb`; tests `cover_choice_flow_test.dart`, `cover_choices_test.dart`, `lww_library_repository_test.dart`, `helpers/fake_catalog.dart`.
+- **Tests:** functions format, lint, typecheck, 173 unit tests (7 new); emulators 78 rules and 16 integration tests. App `dart format`, `flutter analyze`, `flutter test` 670 passed (4 new).
+- **Warnings:** needs a functions deploy (your approval) before the phone gets the full list; until then the sheet shows saved covers with the "partial" note. Not tried on the phone.
+- **Git:** unstaged on `cover-choice` (PR #15). Git publishing authorization: NOT GRANTED.
+
+### 2026-12-01 — Choose a cover (COMPLETED WITH WARNINGS)
+
+- **Ticket:** `US-38614224`.
+- **Built:** a "Change cover" button under the cover on the book page of a book in your library. It opens "Choose a cover": every distinct cover among the book's editions, once each, labelled format · publisher · year · language, your edition's first, then the same language, then the rest by popularity; the current one is marked. Choosing one saves it on your active edition (`userEditions/{id}.coverUrl`, creating that record from the catalog edition if needed) and on the library entry (`coverUrl`), so the book page, Library and Home all show it. If the catalog has no covers, it says so. New `LibraryRepository.setCover`, `coverChoices` (`library/domain/cover_choices.dart`).
+- **Files:** new `cover_choices.dart`, `test/features/library/cover_choices_test.dart`, `cover_choice_flow_test.dart`; changed `book_detail_screen.dart`, `library_sheets.dart`, `library_repository.dart`, `lww_library_repository.dart`, `app_en.arb` (+ generated), `lww_library_repository_test.dart`. No dependencies, rules or functions changed.
+- **Tests:** `dart format` (no changes), `flutter analyze` (no issues), `flutter test` 666 passed (6 new: 2 for the cover list, 2 for the repository, 2 widget tests).
+- **Warnings:** not tried on the phone; only covers of editions Chapter has stored (the 25 most-read per book, plus ones you scanned); switching to another edition later replaces the cover with that edition's.
+- **Git:** unstaged on local branch `cover-choice`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-01 — Series progress loading (COMPLETED WITH WARNINGS)
 
