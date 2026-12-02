@@ -43,6 +43,20 @@
       "title": {"type": "String"}
     }
   },
+  "seriesProgressComesOut": "Comes out {year}: {position} · {title}",
+  "@seriesProgressComesOut": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      },
+      "position": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "seriesProgressInProgress": "In progress: {count}",
   "@seriesProgressInProgress": {
     "placeholders": {
@@ -424,7 +438,36 @@
       }
     }
   },
-  "homeUpNext": "Up next",
+  "homeContinueYourSeries": "Continue your series",
+  "homeSeriesBook": "Book {position} · {series}",
+  "@homeSeriesBook": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      },
+      "series": {
+        "type": "String"
+      }
+    }
+  },
+  "homeNotInLibrary": "Not in your library",
+  "homeRecommended": "Recommended for you",
+  "homeRecommendedAuthor": "Because you like {author}",
+  "@homeRecommendedAuthor": {
+    "placeholders": {
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "homeRecommendedGenre": "Because you read a lot of {genre}",
+  "@homeRecommendedGenre": {
+    "placeholders": {
+      "genre": {
+        "type": "String"
+      }
+    }
+  },
   "homeRecentNote": "Recent note",
   "homeNotePage": "p. {page}",
   "@homeNotePage": {
@@ -439,6 +482,7 @@
   "searchBookInHand": "Have a book in hand?",
   "searchBookInHandBody": "Scan the barcode on the back cover to find it straight away.",
   "homeViewAll": "View all",
+  "homeSeeStats": "See your stats",
   "notesEmptyTitle": "No notes yet",
   "notesEmptyBody": "Notes and quotes you add on a book's page will all appear here.",
   "notesSearchHint": "Search your notes",

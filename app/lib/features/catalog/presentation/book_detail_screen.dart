@@ -16,6 +16,7 @@ import '../../library/presentation/progress_format.dart';
 import '../../notes/presentation/book_notes_section.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
+import 'cover_palette.dart';
 import 'search_controller.dart';
 
 /// Book (work) detail: cover, titles, clickable authors and series,
@@ -55,7 +56,7 @@ class BookDetailScreen extends ConsumerWidget {
 
 /// The book page and its app bar, which picks up the title once the big one
 /// has scrolled out of sight.
-class _WorkPage extends StatefulWidget {
+class _WorkPage extends ConsumerStatefulWidget {
   const _WorkPage({required this.work, this.editionId, this.isbn});
 
   final CatalogWork work;
@@ -63,10 +64,10 @@ class _WorkPage extends StatefulWidget {
   final String? isbn;
 
   @override
-  State<_WorkPage> createState() => _WorkPageState();
+  ConsumerState<_WorkPage> createState() => _WorkPageState();
 }
 
-class _WorkPageState extends State<_WorkPage> {
+class _WorkPageState extends ConsumerState<_WorkPage> {
   final _scroll = ScrollController();
   final _titleKey = GlobalKey();
   bool _titleOffScreen = false;
@@ -94,21 +95,55 @@ class _WorkPageState extends State<_WorkPage> {
   });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: _titleOffScreen
-          ? Text(widget.work.title, maxLines: 1, overflow: TextOverflow.ellipsis)
-          : null,
-      actions: [BookLibraryActions(work: widget.work)],
-    ),
-    body: _WorkView(
-      work: widget.work,
-      editionId: widget.editionId,
-      isbn: widget.isbn,
-      scrollController: _scroll,
-      titleKey: _titleKey,
+  Widget build(BuildContext context) => CoverThemed(
+    // The cover shown at the top of the page sets the colours of all of it.
+    coverUrl:
+        _chosenEdition(
+          ref,
+          widget.work,
+          editionId: widget.editionId,
+          isbn: widget.isbn,
+        ).chosen?.coverUrl ??
+        widget.work.coverUrl,
+    child: Scaffold(
+      appBar: AppBar(
+        title: _titleOffScreen
+            ? Text(widget.work.title, maxLines: 1, overflow: TextOverflow.ellipsis)
+            : null,
+        actions: [BookLibraryActions(work: widget.work)],
+      ),
+      body: _WorkView(
+        work: widget.work,
+        editionId: widget.editionId,
+        isbn: widget.isbn,
+        scrollController: _scroll,
+        titleKey: _titleKey,
+      ),
     ),
   );
+}
+
+/// The edition the page shows: the copy the reader has, then the ISBN they
+/// scanned or searched for, then the edition they tapped. `null` leaves it to
+/// a sensible default. Also returns the reader's own editions.
+({CatalogEdition? chosen, List<UserEdition> mine}) _chosenEdition(
+  WidgetRef ref,
+  CatalogWork work, {
+  String? editionId,
+  String? isbn,
+}) {
+  CatalogEdition? edition(String? id) => work.editions.where((e) => e.id == id).firstOrNull;
+  final entry = ref.watch(libraryEntryProvider(work.id)).value;
+  // A removed book keeps its record, but isn't one the reader has any more.
+  final mine = entry == null
+      ? const <UserEdition>[]
+      : (ref.watch(userEditionsProvider(work.id)).value ?? const <UserEdition>[]);
+  final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
+  final chosen =
+      (active == null ? null : editionFromUser(active, catalog: edition(active.editionId))) ??
+      (isbn == null ? null : editionForIsbn(work, isbn)) ??
+      edition(editionId);
+  return (chosen: chosen, mine: mine);
 }
 
 class _WorkView extends ConsumerWidget {
@@ -126,23 +161,11 @@ class _WorkView extends ConsumerWidget {
   final ScrollController scrollController;
   final GlobalKey titleKey;
 
-  CatalogEdition? _edition(String? id) => work.editions.where((e) => e.id == id).firstOrNull;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    // The copy the reader has, then the ISBN they scanned or searched for,
-    // then the edition they tapped, then a sensible default.
+    final (:chosen, :mine) = _chosenEdition(ref, work, editionId: editionId, isbn: isbn);
     final entry = ref.watch(libraryEntryProvider(work.id)).value;
-    // A removed book keeps its record, but isn't one the reader has any more.
-    final mine = entry == null
-        ? const <UserEdition>[]
-        : (ref.watch(userEditionsProvider(work.id)).value ?? const <UserEdition>[]);
-    final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
-    final chosen =
-        (active == null ? null : editionFromUser(active, catalog: _edition(active.editionId))) ??
-        (isbn == null ? null : editionForIsbn(work, isbn!)) ??
-        _edition(editionId);
     final fallback = work.defaultEdition;
     // Nothing chosen: keep the cover the reader tapped, and describe that edition.
     final edition =
