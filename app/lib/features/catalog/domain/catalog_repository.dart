@@ -1,4 +1,5 @@
 import '../../../core/error/result.dart';
+import 'catalog_covers.dart';
 import 'catalog_models.dart';
 
 /// Book discovery boundary (docs/04 §1). Network-first with an on-device
@@ -16,6 +17,9 @@ abstract interface class CatalogRepository {
   Future<Result<CatalogAuthor>> getAuthor({String? authorId, ProviderRef? ref});
 
   Future<Result<CatalogSeries>> getSeries(String seriesId);
+
+  /// Every cover the catalog has for [workId], for choosing one.
+  Future<Result<CoverList>> getCovers(String workId);
 
   /// Most recent first, at most [limit].
   Stream<List<String>> watchRecentSearches({int limit});

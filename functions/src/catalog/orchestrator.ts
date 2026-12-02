@@ -117,6 +117,14 @@ export class MetadataOrchestrator {
     );
   }
 
+  getEditions(ref: ProviderRef): Promise<ProviderResult<RawEdition[]>> {
+    return this.byRef(ref, "editions", (p, signal) =>
+      p.getEditions
+        ? p.getEditions(ref.externalId, signal)
+        : Promise.resolve({ ok: false, error: "unsupported" }),
+    );
+  }
+
   async trending(limit: number): Promise<SearchOutcome> {
     for (const provider of this.eligible("trending")) {
       const result = await this.call(provider, this.searchTimeoutMs, (signal) =>

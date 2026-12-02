@@ -445,3 +445,134 @@ describe("CatalogService ISBN lookups with Hardcover only", () => {
     }
   });
 });
+
+describe("CatalogService covers", () => {
+  const UK = "9780241636015";
+  const US = "9781416995562";
+  const edition = (id: string, isbn13: string | undefined, cover?: string) => ({
+    ref: { provider: "hardcover" as const, externalId: id },
+    isbn13,
+    format: "paperback" as const,
+    coverUrl: cover,
+  });
+  const work = {
+    ref: { provider: "hardcover" as const, externalId: "96575" },
+    title: "It's Not Summer Without You",
+    authors: [],
+    editions: [edition("1", UK, "https://c/uk")],
+  };
+
+  function setup({
+    workFails = false,
+    editionsFail = false,
+  }: { workFails?: boolean; editionsFail?: boolean } = {}) {
+    let clock = new Date("2026-12-01T10:00:00Z");
+    const calls = { lookup: 0, work: 0, editions: 0 };
+    const provider = {
+      id: "hardcover",
+      capabilities: new Set(["lookupIsbn", "work", "editions"]),
+      searchFields: new Set(),
+      isEnabled: () => true,
+      lookupIsbn: async () => {
+        calls.lookup++;
+        return {
+          ok: true,
+          data: { ...work.editions[0], work },
+          fetchedAt: clock,
+        };
+      },
+      getWork: async () => {
+        calls.work++;
+        return workFails
+          ? { ok: false, error: "unavailable" }
+          : { ok: true, data: work, fetchedAt: clock };
+      },
+      getEditions: async () => {
+        calls.editions++;
+        return editionsFail
+          ? { ok: false, error: "unavailable" }
+          : {
+              ok: true,
+              data: [
+                edition("2", US, "https://c/us"),
+                edition("1", UK, "https://c/uk"),
+                edition("3", undefined, "https://c/us"),
+                edition("4", undefined, "https://c/audio"),
+              ],
+              fetchedAt: clock,
+            };
+      },
+    } as unknown as BookMetadataProvider;
+    const service = new CatalogService(
+      new MetadataOrchestrator([provider]),
+      new MemoryCatalogStore(),
+      () => clock,
+    );
+    return {
+      service,
+      calls,
+      advance: (ms: number) => (clock = new Date(clock.getTime() + ms)),
+    };
+  }
+
+  it("offers every cover Hardcover has, once each, with the saved edition's id", async () => {
+    const env = setup();
+    const { work: saved } = await env.service.lookupIsbn("u1", UK);
+    const { covers, partial } = await env.service.getCovers("u1", saved.id);
+    expect(partial).toBe(false);
+    expect(covers.map((c) => c.coverUrl)).toEqual([
+      "https://c/us",
+      "https://c/uk",
+      "https://c/audio",
+    ]);
+    expect(covers[1]).toMatchObject({
+      isbn13: UK,
+      editionId: saved.editions[0]!.id,
+    });
+    expect(covers[0]!.editionId).toBeNull();
+  });
+
+  it("caches the list for a day", async () => {
+    const env = setup();
+    const { work: saved } = await env.service.lookupIsbn("u1", UK);
+    await env.service.getCovers("u1", saved.id);
+    await env.service.getCovers("u1", saved.id);
+    expect(env.calls.editions).toBe(1);
+    env.advance(86_400_001);
+    await env.service.getCovers("u1", saved.id);
+    expect(env.calls.editions).toBe(2);
+  });
+
+  it("falls back to the saved covers, marked partial and not cached, when Hardcover fails", async () => {
+    const env = setup({ editionsFail: true });
+    const { work: saved } = await env.service.lookupIsbn("u1", UK);
+    const response = await env.service.getCovers("u1", saved.id);
+    expect(response).toEqual({
+      partial: true,
+      covers: [expect.objectContaining({ coverUrl: "https://c/uk" })],
+    });
+    await env.service.getCovers("u1", saved.id);
+    expect(env.calls.editions).toBe(2);
+  });
+
+  it("saves a lookup whose full edition list failed as due for refresh", async () => {
+    const env = setup({ workFails: true });
+    await env.service.lookupIsbn("u1", UK);
+    // The next lookup goes back to Hardcover instead of trusting the copy.
+    await env.service.lookupIsbn("u1", UK);
+    expect(env.calls.lookup).toBe(2);
+  });
+
+  it("keeps a complete lookup fresh", async () => {
+    const env = setup();
+    await env.service.lookupIsbn("u1", UK);
+    await env.service.lookupIsbn("u1", UK);
+    expect(env.calls.lookup).toBe(1);
+  });
+
+  it("rejects covers for an unknown work", async () => {
+    await expect(
+      setup().service.getCovers("u1", "01a1a6e7-0000-7000-8000-00000000dead"),
+    ).rejects.toMatchObject({ code: "not-found" });
+  });
+});

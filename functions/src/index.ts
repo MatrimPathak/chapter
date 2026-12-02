@@ -10,6 +10,7 @@ initializeApp();
 
 export {
   catalogGetAuthor,
+  catalogGetCovers,
   catalogGetSeries,
   catalogGetWork,
   catalogLookupIsbn,

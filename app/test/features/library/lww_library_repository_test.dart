@@ -316,6 +316,15 @@ void main() {
       expect(mine.firstWhere((e) => e.editionId == kindle.editionId).format, kindle.format);
     });
 
+    test('a chosen cover survives switching to another edition and back', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.setCover(kindle, 'https://covers.example/uk.jpg');
+      await phone.repo.setActiveEdition('w1', audio);
+      // The picker passes the catalog edition, with the catalog's cover.
+      await phone.repo.setActiveEdition('w1', kindle);
+      expect((await phone.entry('w1'))!.book.coverUrl, 'https://covers.example/uk.jpg');
+    });
+
     test('a cover for a book not in the library changes nothing', () async {
       await phone.repo.setCover(kindle, 'https://covers.example/uk.jpg');
       expect(await phone.entry('w1'), isNull);

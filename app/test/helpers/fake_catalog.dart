@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chapter/core/error/failure.dart';
 import 'package:chapter/core/error/result.dart';
 import 'package:chapter/features/catalog/data/catalog_remote.dart';
+import 'package:chapter/features/catalog/domain/catalog_covers.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/domain/catalog_repository.dart';
 
@@ -100,6 +101,18 @@ class FakeCatalogRepository implements CatalogRepository {
   @override
   Future<Result<CatalogAuthor>> getAuthor({String? authorId, ProviderRef? ref}) async =>
       author == null ? const Result.err(NotFoundFailure('no author')) : Result.ok(author!);
+
+  /// What getCovers answers; [coversFailure] wins when set.
+  CoverList covers = const CoverList();
+  Failure? coversFailure;
+  int coverFetches = 0;
+
+  @override
+  Future<Result<CoverList>> getCovers(String workId) async {
+    coverFetches++;
+    final f = coversFailure;
+    return f != null ? Result.err(f) : Result.ok(covers);
+  }
 
   @override
   Future<Result<CatalogSeries>> getSeries(String seriesId) async =>

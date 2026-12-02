@@ -444,14 +444,17 @@ class LwwLibraryRepository implements LibraryRepository {
     final entry = LibraryEntry.fromFields(workId, doc.fields);
     if (entry == null) return;
     final existing = await _store.read('$editionsPath/${edition.editionId}');
+    final saved = UserEdition.fromFields(edition.editionId, existing.fields);
+    // A cover the reader chose for this copy wins over the catalog's.
+    final cover = saved?.coverUrl ?? edition.coverUrl;
     await _store.batch((b) {
-      if (UserEdition.fromFields(edition.editionId, existing.fields) == null) {
+      if (saved == null) {
         b.write('$editionsPath/${edition.editionId}', _editionFields(edition));
       }
       b.write('$libraryPath/$workId', {
         LibraryFields.activeEditionId: edition.editionId,
         // Library, home and the book page all show the edition being read.
-        if (edition.coverUrl != null) LibraryFields.coverUrl: edition.coverUrl,
+        LibraryFields.coverUrl: ?cover,
         // So do the page counts in the library and on Home.
         if ((edition.effectivePageCount ?? 0) > 0)
           LibraryFields.pageCount: edition.effectivePageCount,

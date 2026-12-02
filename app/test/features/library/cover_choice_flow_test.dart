@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:chapter/core/design_system/design_system.dart';
+import 'package:chapter/core/error/failure.dart';
 import 'package:chapter/core/error/result.dart';
+import 'package:chapter/features/catalog/domain/catalog_covers.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,11 +33,15 @@ final _work = theDeal.copyWith(
   ],
 );
 
-Future<void> openTheDeal(WidgetTester tester) async {
+Future<FakeCatalogRepository> openTheDeal(
+  WidgetTester tester, {
+  FakeCatalogRepository? catalog,
+}) async {
+  final repo = catalog ?? FakeCatalogRepository();
   await pumpChapterApp(
     tester,
     auth: FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
-    catalog: FakeCatalogRepository()
+    catalog: repo
       ..work = _work
       ..onSearch = ((q, _, page) => Result.ok(
         SearchPage(
@@ -54,6 +60,26 @@ Future<void> openTheDeal(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField), 'the deal');
   await settle(tester);
   await tester.tap(find.text('The Deal').last);
+  await settle(tester);
+  return repo;
+}
+
+/// Adds The Deal as its paperback (e1) from the book page.
+Future<void> addPaperback(WidgetTester tester) async {
+  await tester.tap(find.text('Add to library'));
+  await settle(tester);
+  await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
+  await settle(tester);
+  await tester.ensureVisible(find.byKey(const Key('add-confirm')));
+  await settle(tester);
+  await tester.tap(find.byKey(const Key('add-confirm')));
+  await settle(tester);
+}
+
+/// Closes the sheet and lets any confirmation's timer run out.
+Future<void> closeSheet(WidgetTester tester) async {
+  await tester.tapAt(const Offset(10, 10));
+  await tester.pump(const Duration(seconds: 6));
   await settle(tester);
 }
 
@@ -92,37 +118,75 @@ void main() {
 
   testWidgets('the reader picks the cover that matches their copy and it sticks', (tester) async {
     await openTheDeal(tester);
-    await tester.tap(find.text('Add to library'));
-    await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
-    await settle(tester);
-    await tester.ensureVisible(find.byKey(const Key('add-confirm')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('add-confirm')));
-    await settle(tester);
+    await addPaperback(tester);
     expect(pageCover(tester), _us);
 
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
     expect(find.text('Choose a cover'), findsOneWidget);
     // One tile per distinct cover: the shared US one once, then the UK one.
-    expect(find.byKey(const ValueKey('cover-e1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('cover-e4')), findsNothing);
-    expect(find.byKey(const ValueKey('cover-e5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cover-$_us')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cover-$_uk')), findsOneWidget);
     expect(find.textContaining('Penguin UK · 2022 · ENG'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('cover-e5')));
+    await tester.tap(find.byKey(const ValueKey('cover-$_uk')));
     await settle(tester);
     expect(find.text('Cover updated.'), findsOneWidget);
     expect(pageCover(tester), _uk);
     // The sheet now marks it as the current cover.
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
-    expect(tester.widget<BookChoiceCard>(find.byKey(const ValueKey('cover-e5'))).selected, isTrue);
-    // Close the sheet and let the confirmation's timer run out.
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pump(const Duration(seconds: 6));
+    expect(
+      tester.widget<BookChoiceCard>(find.byKey(const ValueKey('cover-$_uk'))).selected,
+      isTrue,
+    );
+    await closeSheet(tester);
+    await unmountApp(tester);
+  });
+
+  testWidgets('every cover the catalog has is offered, not just saved editions', (tester) async {
+    const other = 'https://covers.test/anniversary.jpg';
+    await openTheDeal(
+      tester,
+      catalog: FakeCatalogRepository()
+        ..covers = const CoverList(
+          covers: [
+            CatalogCover(
+              coverUrl: other,
+              format: 'hardcover',
+              publisher: 'Bloom Books',
+              publishedDate: '2023-10-03',
+              language: 'eng',
+            ),
+          ],
+        ),
+    );
+    await addPaperback(tester);
+    await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
+    expect(find.byKey(const ValueKey('cover-$other')), findsOneWidget);
+    expect(find.textContaining('Bloom Books · 2023 · ENG'), findsWidgets);
+    expect(find.byKey(const Key('cover-choices-partial')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('cover-$other')));
+    await settle(tester);
+    expect(pageCover(tester), other);
+    await closeSheet(tester);
+    await unmountApp(tester);
+  });
+
+  testWidgets('when the catalog cannot be reached, the saved covers are offered and it says so', (
+    tester,
+  ) async {
+    await openTheDeal(
+      tester,
+      catalog: FakeCatalogRepository()..coversFailure = const NetworkFailure('down'),
+    );
+    await addPaperback(tester);
+    await tester.tap(find.byKey(const Key('book-change-cover')));
+    await settle(tester);
+    expect(find.byKey(const Key('cover-choices-partial')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cover-$_uk')), findsOneWidget);
+    await closeSheet(tester);
     await unmountApp(tester);
   });
 }

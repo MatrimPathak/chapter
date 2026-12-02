@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Choose a cover: COMPLETED WITH WARNINGS, in review** (2026-12-01, local branch `cover-choice` from `main` at `5292e70`). Merged today: Hardcover reliability (#13, `5292e70`). Series progress loading (#14) merged into `hardcover-budget-fix`, not `main`: still to bring over. Functions not deployed. Release is BLOCKED on owner items: docs/07 |
+| Active phase | **Choose a cover, part 2 (all covers): COMPLETED WITH WARNINGS, in review** (2026-12-01, on branch `cover-choice`, PR #15). Part 1 is in review on #15. Series progress loading is PR #16. Functions not deployed. Release is BLOCKED on owner items: docs/07 |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | NOT GRANTED for this phase. (2026-12-01: you approved pushing `hardcover-budget-fix` and `series-progress-all`; you merged #13 and #14 yourself.) |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -122,6 +122,22 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-56 | 2026-12-01 | Metadata | One Hardcover budget shared by every function and instance, in Firestore with a 3-token lease. A provider that failed is never reported as "not found": ISBN lookups say `unavailable`, searches `degraded` | functions/src/catalog/rateLimiter.ts, docs/04 §1.2 |
 | TD-54 | 2026-11-09 | Metadata | Open Library and Google Books are off by your decision until you ask for them; Hardcover only | functions/src/catalog/callables.ts |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
+
+## Choose a cover, part 2: every cover (pre-phase record)
+
+_Started 2026-12-01 on branch `cover-choice` (PR #15), after part 1. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your report:** on the phone, "Choose a cover" showed only one cover. What you want: whether a book was scanned, searched by name or by ISBN, a way to change its cover to any of the covers available.
+- **Cause:** the sheet only offers covers of editions Chapter has saved. An ISBN lookup saves the book's full edition list only if a second Hardcover call succeeds; if it fails (likely on production while the 6-a-minute budget is live), just the scanned edition is saved, and that copy counts as fresh for 30 days. The catalog also keeps at most the 25 most-read editions per book.
+- **Scope:**
+  1. Server: new callable `catalogGetCovers({workId})`: every edition of the book with a cover, from Hardcover (up to 200), with format, publisher, date, language and ISBN; cached for a day. If Hardcover can't be reached, it returns the saved editions' covers and says it's partial.
+  2. Server: an ISBN lookup whose full edition list failed is saved as due for refresh, not fresh for 30 days.
+  3. App: the cover sheet loads that list (showing Loading), merged with the saved editions, your edition first, the current one marked; a partial list says so.
+  4. App: switching back to an edition whose cover you chose keeps that cover in Library and Home (Codex finding on #15).
+- **Out of scope:** books added by hand (they have no Hardcover record; they keep their own cover); uploading a photo.
+- **Acceptance criteria:** the callable returns every distinct cover with its labels and caches it (tests); a failed full lookup is saved as stale (test); the sheet shows covers the saved work didn't have (widget test); choose → switch away → switch back keeps the cover (repository test); functions lint, typecheck and tests; app analyze, format and tests pass.
+- **Dependencies:** a functions deploy (needs your approval) before the phone gets the full list; until then the sheet falls back to saved editions.
+- **Risks:** one more Hardcover call when the sheet opens (cached a day, from the shared budget once #13 is deployed); App Check applies as for other catalog calls.
 
 ## Choose a cover plan (pre-phase record)
 
@@ -635,6 +651,15 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-01 — Choose a cover, part 2: every cover (COMPLETED WITH WARNINGS)
+
+- **Built (server):** callable `catalogGetCovers({workId})` → `{covers, partial}`: every Hardcover edition of the book with a cover (up to 200, most read first, new provider capability `editions`, query checked live: 26 covers for book 96575), then the saved editions' covers, once each, each with format, publisher, date, language, ISBN-13 and Chapter's edition id when known. Cached a day; if Hardcover can't be reached it returns the saved covers with `partial: true` and isn't cached. An ISBN lookup whose full edition list failed with an outage is saved as due for refresh instead of fresh for 30 days ("not found" still counts as an answer).
+- **Built (app):** the cover sheet loads that list (spinner while loading), merged with the saved editions, your edition first, then its language, then the rest; a partial list says "Showing the covers already saved…". A book added by hand isn't fetched. Codex finding on #15 fixed: switching back to an edition whose cover you chose keeps that cover in Library and Home (`setActiveEdition` prefers the saved cover).
+- **Files:** functions `providers/BookMetadataProvider.ts`, `providers/hardcover.ts`, `orchestrator.ts`, `service.ts`, `callables.ts`, `index.ts`, tests `service.test.ts`, `providers/providers.test.ts`. App new `catalog/domain/catalog_covers.dart`; changed `catalog_repository.dart`, `catalog_repository_impl.dart`, `cover_choices.dart`, `library_sheets.dart`, `lww_library_repository.dart`, `app_en.arb`; tests `cover_choice_flow_test.dart`, `cover_choices_test.dart`, `lww_library_repository_test.dart`, `helpers/fake_catalog.dart`.
+- **Tests:** functions format, lint, typecheck, 173 unit tests (7 new); emulators 78 rules and 16 integration tests. App `dart format`, `flutter analyze`, `flutter test` 670 passed (4 new).
+- **Warnings:** needs a functions deploy (your approval) before the phone gets the full list; until then the sheet shows saved covers with the "partial" note. Not tried on the phone.
+- **Git:** unstaged on `cover-choice` (PR #15). Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-01 — Choose a cover (COMPLETED WITH WARNINGS)
 
