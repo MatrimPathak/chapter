@@ -116,6 +116,7 @@ const SeriesInput = z.union([
   z.object({ seriesId: internalId }),
   z.object({ ref: providerRef }),
 ]);
+const CoversInput = z.object({ workId: internalId });
 const TrendingInput = z.object({
   limit: z.number().int().min(1).max(30).default(12),
 });
@@ -189,6 +190,12 @@ export const catalogGetSeries = onCall(options, (request) =>
   ),
 );
 
+export const catalogGetCovers = onCall(options, (request) =>
+  handle(request, (uid) =>
+    catalog().getCovers(uid, parseInput(CoversInput, request.data).workId),
+  ),
+);
+
 export const catalogTrending = onCall(options, (request) =>
   handle(request, (uid) =>
     catalog().trending(uid, parseInput(TrendingInput, request.data).limit),
@@ -203,4 +210,5 @@ export const schemas = {
   AuthorInput,
   SeriesInput,
   TrendingInput,
+  CoversInput,
 };

@@ -303,6 +303,34 @@ void main() {
       expect((await phone.entry('w1'))!.book.pageCount, 612);
     });
 
+    test('a chosen cover is saved on the copy and the library entry', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.setCover(kindle, 'https://covers.example/uk.jpg');
+      expect((await phone.entry('w1'))!.book.coverUrl, 'https://covers.example/uk.jpg');
+      final mine = await phone.repo.watchEditions('w1').first;
+      expect(
+        mine.firstWhere((e) => e.editionId == kindle.editionId).coverUrl,
+        'https://covers.example/uk.jpg',
+      );
+      // The rest of the copy is untouched.
+      expect(mine.firstWhere((e) => e.editionId == kindle.editionId).format, kindle.format);
+    });
+
+    test('a chosen cover survives switching to another edition and back', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.setCover(kindle, 'https://covers.example/uk.jpg');
+      await phone.repo.setActiveEdition('w1', audio);
+      // The picker passes the catalog edition, with the catalog's cover.
+      await phone.repo.setActiveEdition('w1', kindle);
+      expect((await phone.entry('w1'))!.book.coverUrl, 'https://covers.example/uk.jpg');
+    });
+
+    test('a cover for a book not in the library changes nothing', () async {
+      await phone.repo.setCover(kindle, 'https://covers.example/uk.jpg');
+      expect(await phone.entry('w1'), isNull);
+      expect(await phone.repo.watchEditions('w1').first, isEmpty);
+    });
+
     test('a status change and its read-through share one outbox batch', () async {
       await phone.repo.add(workId: 'w1', book: book, edition: kindle);
       await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 50));

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -174,6 +176,10 @@ class _WorkView extends ConsumerWidget {
             ? fallback
             : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback);
     final owned = mine.where((e) => e.owned).toList();
+    // The copy whose cover the reader can change: their active edition.
+    final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
+    final activeCatalog = work.editions.where((e) => e.id == entry?.activeEditionId).firstOrNull;
+    final yours = active ?? (activeCatalog == null ? null : userEditionOf(activeCatalog));
     final series = work.series.firstOrNull;
     final author = work.authors.where((a) => a.id != null).firstOrNull;
     // The edition the page describes, so the badge and Published always agree.
@@ -206,6 +212,23 @@ class _WorkView extends ConsumerWidget {
             width: 176,
           ),
         ),
+        // The reader's copy: they can pick the cover that matches it.
+        if (entry != null && yours != null)
+          Center(
+            child: TextButton(
+              key: const Key('book-change-cover'),
+              onPressed: () => unawaited(
+                showChooseCoverSheet(
+                  context,
+                  ref,
+                  work: work,
+                  edition: yours,
+                  current: entry.book.coverUrl ?? chosen?.coverUrl,
+                ),
+              ),
+              child: Text(l10n.bookChangeCover),
+            ),
+          ),
         const SizedBox(height: ChapterSpacing.xl),
         Semantics(
           header: true,

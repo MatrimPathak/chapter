@@ -45,6 +45,24 @@ export class CatalogError extends Error {
   }
 }
 
+/** One cover the reader can choose, and the edition it belongs to. */
+export interface CoverOption {
+  coverUrl: string;
+  /** Chapter's id for the edition, when the book's saved copy has it. */
+  editionId: string | null;
+  isbn13: string | null;
+  format: string;
+  publisher: string | null;
+  publishedDate: string | null;
+  language: string | null;
+}
+
+export interface CoversResponse {
+  covers: CoverOption[];
+  /** Hardcover couldn't be reached: only the saved editions' covers. */
+  partial: boolean;
+}
+
 export interface WorkResult {
   work: CatalogWork;
   /** Edition matching the looked-up ISBN, when there was one. */
@@ -173,16 +191,31 @@ export class CatalogService {
     }
     // A lookup returns one edition; the book needs them all, or the saved copy
     // would stay at one edition until its next refresh.
+    let partial = false;
     const candidates: MergeCandidate[] = await Promise.all(
       hits.map(async (h) => {
         const full = await this.orchestrator.getWork(h.data.work.ref);
+        // "Not found" is an answer; an outage, timeout or spent budget isn't.
+        if (
+          !full.ok &&
+          full.error !== "notFound" &&
+          full.error !== "unsupported"
+        )
+          partial = true;
         return {
           work: withEdition(full.ok ? full.data : h.data.work, h.data),
           fetchedAt: h.fetchedAt,
         };
       }),
     );
-    const work = await this.resolveAndSave(candidates, isbn13, known?.workId);
+    // Without the full edition list, save it as due for refresh, so the next
+    // visit fills it in instead of keeping one edition for 30 days.
+    const work = await this.resolveAndSave(
+      candidates,
+      isbn13,
+      known?.workId,
+      partial,
+    );
     const edition = work.editions.find((e) => e.isbn13 === isbn13);
     return { work, editionId: edition?.id ?? null };
   }
@@ -247,6 +280,79 @@ export class CatalogService {
 
     const work = await this.resolveAndSave(candidates, undefined, existing?.id);
     return { work, editionId: work.defaultEditionId };
+  }
+
+  /**
+   * Every cover the reader can choose for [workId]: each edition Hardcover
+   * has with a cover (up to 200), plus the saved editions', once each.
+   */
+  async getCovers(uid: string, workId: string): Promise<CoversResponse> {
+    await this.limit(uid, "detail", RATE_LIMITS.detail);
+    const work = await this.store.getWork(workId);
+    if (!work) throw new CatalogError("not-found", "Unknown work");
+    const key = cacheKey("covers", workId);
+    const cached = await this.store.getCached<CoversResponse>(key, this.now());
+    if (cached) return cached;
+
+    const editionIdByIsbn = new Map(
+      work.editions.flatMap((e) =>
+        e.isbn13 ? [[e.isbn13, e.id] as const] : [],
+      ),
+    );
+    const covers: CoverOption[] = [];
+    const seen = new Set<string>();
+    const add = (c: CoverOption) => {
+      if (!seen.has(c.coverUrl)) {
+        seen.add(c.coverUrl);
+        covers.push(c);
+      }
+    };
+    const hardcoverId = work.providerIds.hardcover;
+    const fetched = hardcoverId
+      ? await this.orchestrator.getEditions({
+          provider: "hardcover",
+          externalId: hardcoverId,
+        })
+      : null;
+    if (fetched?.ok) {
+      for (const e of fetched.data) {
+        const isbn13 = normalizeIsbn(e.isbn13 ?? e.isbn10 ?? "");
+        add({
+          coverUrl: e.coverUrl!,
+          editionId: (isbn13 && editionIdByIsbn.get(isbn13)) || null,
+          isbn13: isbn13 || null,
+          format: e.format ?? "other",
+          publisher: e.publisher ?? null,
+          publishedDate: e.publishedDate ?? null,
+          language: e.language ?? null,
+        });
+      }
+    }
+    // The saved editions too, so a cover already in use is always offered.
+    for (const e of work.editions) {
+      if (e.coverUrl)
+        add({
+          coverUrl: e.coverUrl,
+          editionId: e.id,
+          isbn13: e.isbn13,
+          format: e.format,
+          publisher: e.publisher,
+          publishedDate: e.publishedDate,
+          language: e.language,
+        });
+    }
+    // A book with no Hardcover record has nothing more to fetch.
+    const response: CoversResponse = {
+      covers,
+      partial: hardcoverId !== undefined && !fetched?.ok,
+    };
+    if (!response.partial)
+      await this.store.putCached(
+        key,
+        response,
+        new Date(this.now().getTime() + DAY),
+      );
+    return response;
   }
 
   async getAuthor(
@@ -430,6 +536,7 @@ export class CatalogService {
     candidates: MergeCandidate[],
     matchedIsbn13: string | undefined,
     knownWorkId?: string,
+    dueForRefresh = false,
   ): Promise<CatalogWork> {
     const workRefKeys = candidates.map((c) => refKey(c.work.ref));
     const editions = candidates.flatMap((c) => c.work.editions ?? []);
@@ -510,6 +617,10 @@ export class CatalogService {
         ),
       ),
     );
+    if (dueForRefresh)
+      work.refreshedAt = new Date(
+        this.now().getTime() - WORK_TTL - 1,
+      ).toISOString();
     await this.store.saveWork(work, {
       authors: stubs("author:", authorNames),
       series: stubs("series:", seriesNames),

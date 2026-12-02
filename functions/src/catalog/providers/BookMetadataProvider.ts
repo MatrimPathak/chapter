@@ -12,7 +12,13 @@ import type {
 } from "../types";
 
 export type ProviderCapability =
-  "search" | "lookupIsbn" | "work" | "author" | "series" | "trending";
+  | "search"
+  | "lookupIsbn"
+  | "work"
+  | "author"
+  | "series"
+  | "trending"
+  | "editions";
 
 /**
  * One external metadata source (docs/04 §1.1). Implementations map provider
@@ -52,6 +58,11 @@ export interface BookMetadataProvider {
     limit: number,
     signal: AbortSignal,
   ): Promise<ProviderResult<RawWorkHit[]>>;
+  /** Every edition of a work, for choosing a cover. Only "editions" providers. */
+  getEditions?(
+    externalId: string,
+    signal: AbortSignal,
+  ): Promise<ProviderResult<RawEdition[]>>;
 }
 
 export const unsupported = <T>(): Promise<ProviderResult<T>> =>
