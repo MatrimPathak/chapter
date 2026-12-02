@@ -177,7 +177,8 @@ class _WorkView extends ConsumerWidget {
             : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback);
     final owned = mine.where((e) => e.owned).toList();
     // The copy whose cover the reader can change: their active edition.
-    final activeCatalog = _edition(entry?.activeEditionId);
+    final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
+    final activeCatalog = work.editions.where((e) => e.id == entry?.activeEditionId).firstOrNull;
     final yours = active ?? (activeCatalog == null ? null : userEditionOf(activeCatalog));
     final series = work.series.firstOrNull;
     final author = work.authors.where((a) => a.id != null).firstOrNull;
