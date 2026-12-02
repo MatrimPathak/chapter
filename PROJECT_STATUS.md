@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Hardcover reliability for scans and imports: COMPLETED WITH WARNINGS, in review** (2026-12-01, uncommitted on local branch `hardcover-budget-fix` from `main` at `b008660`). Not deployed. Next: `SPIKE-67231590` and `SPIKE-88083021`. Previous: ISBN-first editions, COMPLETED WITH WARNINGS (PR #12). Release is BLOCKED on owner items: docs/07 |
+| Active phase | **Add it yourself: COMPLETED WITH WARNINGS, in review** (2026-12-01, local branch `manual-add` from `main` at `5292e70`). In review: Choose a cover (#15), Series progress loading (#16). Functions not deployed. Release is BLOCKED on owner items: docs/07 |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted for the series PR only ("Approved, open a PR"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -138,6 +138,21 @@ _Started 2026-12-01 on local branch `hardcover-budget-fix` from `main` at `b0086
 - **Acceptance criteria:** an ISBN lookup with Hardcover failing returns `unavailable` (test); with Hardcover answering "not found" it still returns `not-found` (test); the shared budget allows at most its limit per minute across two orchestrators sharing one store (test); a spent budget doesn't open the breaker (test); the scanner shows the new message on outage (widget test); the importer leaves a row queued on a degraded search (test); functions lint, typecheck and tests pass; `flutter analyze`, `dart format` and `flutter test` pass.
 - **Dependencies:** none new. Production only changes after an approved deploy.
 - **Risks:** every Hardcover call adds a Firestore transaction (the lease keeps it to about one per few calls); one shared document handles about 1 write a second, which the lease keeps under; if Firestore is down the budget refuses, so lookups report `unavailable` rather than overrunning Hardcover.
+
+## Add it yourself plan (pre-phase record)
+
+_Started 2026-12-01 on local branch `manual-add` from `main` at `5292e70`. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** an "Add it yourself" button and a bottom-sheet form to add any book by hand, capturing every detail the app needs.
+- **Today:** a hand-added book is only possible for an ISBN no catalog knows (scanner, empty ISBN search), saved as `manual-<isbn13>`, with title, one author, pages, a cover link, format and status.
+- **Scope:**
+  1. Entry points: Search shows "Can't find a book? Add it yourself"; a name search with no results offers it next to Scan; the scanner and empty ISBN search keep theirs, with the ISBN filled in.
+  2. The form: title (required), subtitle, authors (comma-separated, several), ISBN (optional, ISBN-10 or -13, checked), format, pages (print/ebook) or length in hours and minutes (audiobooks), publisher, year first published, series name and number, genres (comma-separated), cover link (https), reading status (finish date asked for Read), and "I own this copy".
+  3. Saving: with an ISBN, `manual-<isbn13>` and edition `isbn-<isbn13>` as today; without one, `manual-<uuid>` and edition `own-<uuid>`. Everything goes on the library entry (`BookSummary`) and the edition (`UserEdition`); no new fields, so no rules change.
+- **Out of scope:** linking a typed series to the catalog's series (a hand-typed series doesn't count in Series progress); a description; uploading a photo for the cover.
+- **Acceptance criteria:** "Add it yourself" opens from Search with and without results (widget tests); every field is saved where the app reads it (widget/repository test); a bad ISBN or cover link is refused; a book without an ISBN can be added; an audiobook saves its length; existing manual-book tests still pass; `flutter analyze`, `dart format`, `flutter test` pass.
+- **Dependencies:** none. App only.
+- **Risks:** a book added by hand that the catalog does know stays separate from the catalog book; Search and Library already show it like any other.
 
 ## ISBN-first editions plan (pre-phase record)
 
@@ -623,6 +638,14 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-01 — Add it yourself (COMPLETED WITH WARNINGS)
+
+- **Built:** "Can't find a book? Add it yourself" at the top of Search (and in its empty state); "Add it yourself" next to Scan when a name search finds nothing; the scanner's and empty ISBN search's button now says "Add it yourself" too, with the ISBN filled in and fixed. The form: title (required), subtitle, authors (comma-separated), ISBN (optional, ISBN-10 or -13, checked and stored as ISBN-13), format, pages (print/ebook) or hours and minutes (audiobook), publisher, year first published (1450 to next few years), series name and number (decimals allowed), genres (comma-separated), cover link (https), reading status (finish date asked for Read, as before) and "I own this copy" (on by default). Saved as `manual-<isbn13>` / `isbn-<isbn13>` with an ISBN, or `manual-<uuid>` / `own-<uuid>` without; details go on the library entry and the edition. `showManualBookSheet` takes an optional ISBN.
+- **Files:** `library_sheets.dart` (form, `ManualBook`, `splitNames`), `search_screen.dart`, `scan_screen.dart`, `app_en.arb` (+ generated); new `test/features/library/manual_add_flow_test.dart`. No dependencies, rules or functions changed.
+- **Tests:** `dart format` (no changes), `flutter analyze` (no issues), `flutter test` 664 passed (4 new: every field saved, no-ISBN audiobook, bad ISBN and year refused, entry point after a failed name search).
+- **Warnings:** not tried on the phone; a typed series isn't linked to the catalog's series, so it doesn't count in Series progress; a book added by hand stays separate from the same book in the catalog. This branch and #15 both change `library_sheets.dart`; whichever merges second needs `main` merged in.
+- **Git:** unstaged on local branch `manual-add`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-01 — Hardcover reliability for scans and imports (COMPLETED WITH WARNINGS)
 
