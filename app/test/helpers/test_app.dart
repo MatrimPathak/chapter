@@ -5,6 +5,7 @@ import 'package:chapter/app/telemetry.dart';
 import 'package:chapter/core/database/app_database.dart';
 import 'package:chapter/core/utils/clock.dart';
 import 'package:chapter/features/catalog/domain/catalog_repository.dart';
+import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +29,7 @@ Future<FakeAuthRepository> pumpChapterApp(
   FakeSessionNotifications? notifications,
   FakeFocusMode? focus,
   List<Override> extraOverrides = const [],
+  CoverSchemeLoader? coverLoader,
 }) async {
   final fakeAuth = auth ?? FakeAuthRepository();
   final remote = FakeSyncRemote();
@@ -43,6 +45,8 @@ Future<FakeAuthRepository> pumpChapterApp(
         connectivityProvider.overrideWith((ref) => Stream.value(true)),
         telemetryControllerProvider.overrideWith((ref) {}),
         catalogRepositoryProvider.overrideWithValue(catalog ?? FakeCatalogRepository()),
+        // No network in tests: covers keep the normal theme unless a test says otherwise.
+        coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
         clockProvider.overrideWithValue(clock ?? FakeClock(DateTime(2026, 11, 4, 9))),
         sessionNotificationsProvider.overrideWithValue(notifications ?? FakeSessionNotifications()),
         focusModeProvider.overrideWithValue(focus ?? FakeFocusMode()),
