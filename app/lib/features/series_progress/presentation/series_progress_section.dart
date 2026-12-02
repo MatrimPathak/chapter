@@ -7,26 +7,59 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
+import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../domain/series_progress.dart';
 
+/// The catalog series for a set of ids, and the ids that couldn't be loaded.
+@immutable
+class SeriesFetch {
+  const SeriesFetch({this.series = const {}, this.failed = const {}});
+
+  final Map<String, CatalogSeries> series;
+
+  /// Busy, offline or failing: worth another try. A series the catalog
+  /// doesn't know isn't listed here.
+  final Set<String> failed;
+}
+
+/// Pauses before each retry of the series that failed. Tests override it.
+final seriesRetryDelaysProvider = Provider<List<Duration>>(
+  (_) => const [Duration(seconds: 3), Duration(seconds: 10)],
+);
+
 /// The catalog series for a set of ids (newline-joined, so the fetch reruns
 /// only when the set changes). Fetched one at a time: Hardcover allows only
-/// a few lookups a second, and most are cached after the first.
-final seriesCatalogProvider = FutureProvider.autoDispose.family<Map<String, CatalogSeries>, String>(
-  (ref, key) async {
-    if (key.isEmpty) return const {};
-    final repo = ref.watch(catalogRepositoryProvider);
-    final out = <String, CatalogSeries>{};
-    for (final id in key.split('\n')) {
+/// a few lookups a second, and most are cached after the first. A series that
+/// fails is retried after each of [seriesRetryDelaysProvider]'s pauses, then
+/// reported in [SeriesFetch.failed] rather than silently left out.
+final seriesCatalogProvider = FutureProvider.autoDispose.family<SeriesFetch, String>((
+  ref,
+  key,
+) async {
+  if (key.isEmpty) return const SeriesFetch();
+  final repo = ref.watch(catalogRepositoryProvider);
+  final delays = ref.watch(seriesRetryDelaysProvider);
+  final out = <String, CatalogSeries>{};
+  var pending = key.split('\n');
+  for (var attempt = 0; ; attempt++) {
+    final failed = <String>[];
+    for (final id in pending) {
       final result = await repo.getSeries(id);
-      result.fold((series) => out[id] = series, (_) => null);
+      result.fold(
+        (series) => out[id] = series,
+        (failure) => failure is NotFoundFailure ? null : failed.add(id),
+      );
     }
-    return out;
-  },
-);
+    if (failed.isEmpty || attempt >= delays.length) {
+      return SeriesFetch(series: out, failed: failed.toSet());
+    }
+    await Future<void>.delayed(delays[attempt]);
+    pending = failed;
+  }
+});
 
 /// Every series with a book in the library, sorted into its list.
 @immutable
@@ -36,7 +69,19 @@ class SeriesOverview {
     this.completed = const [],
     this.notStarted = const [],
     this.outOfOrder = const [],
+    this.loading = false,
+    this.unavailable = 0,
+    this.retry,
   });
+
+  /// Series are still being fetched and none have arrived yet.
+  final bool loading;
+
+  /// Series in the library that couldn't be loaded, even after retrying.
+  final int unavailable;
+
+  /// Fetches the series again.
+  final VoidCallback? retry;
 
   final List<SeriesProgress> inProgress;
   final List<SeriesProgress> completed;
@@ -46,7 +91,11 @@ class SeriesOverview {
   final List<SeriesProgress> outOfOrder;
 
   bool get isEmpty =>
-      inProgress.isEmpty && completed.isEmpty && notStarted.isEmpty && outOfOrder.isEmpty;
+      inProgress.isEmpty &&
+      completed.isEmpty &&
+      notStarted.isEmpty &&
+      outOfOrder.isEmpty &&
+      unavailable == 0;
 
   /// What Home shows: in progress first, then not started, then completed.
   List<SeriesProgress> top(int n) => [...inProgress, ...notStarted, ...completed].take(n).toList();
@@ -62,7 +111,9 @@ class SeriesOverview {
 SeriesOverview watchSeriesOverview(WidgetRef ref) {
   final items = watchShelf(ref).value ?? const <ShelfItem>[];
   final ids = {for (final i in items) ?i.entry.book.seriesId}.toList()..sort();
-  final catalog = ref.watch(seriesCatalogProvider(ids.join('\n'))).value ?? const {};
+  final key = ids.join('\n');
+  final fetch = ref.watch(seriesCatalogProvider(key));
+  final catalog = fetch.value?.series ?? const {};
   final mine = [for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction)];
   final all = [
     for (final id in ids)
@@ -94,6 +145,9 @@ SeriesOverview watchSeriesOverview(WidgetRef ref) {
     completed: pick(SeriesKind.completed),
     notStarted: pick(SeriesKind.notStarted),
     outOfOrder: pick(SeriesKind.outOfOrder),
+    loading: ids.isNotEmpty && !fetch.hasValue,
+    unavailable: fetch.value?.failed.length ?? 0,
+    retry: () => ref.invalidate(seriesCatalogProvider(key)),
   );
 }
 
@@ -127,6 +181,7 @@ class SeriesProgressSection extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
             child: SeriesProgressCard(series: s),
           ),
+        if (overview.unavailable > 0) SeriesUnavailableNote(overview: overview),
         const Divider(),
         if (overview.inProgress.length > shown)
           count(l10n.seriesProgressInProgress(overview.inProgress.length)),
@@ -297,6 +352,34 @@ class _Segment extends StatelessWidget {
   }
 }
 
+/// Series that couldn't be loaded, with a way to try again, so none of them
+/// silently disappear.
+class SeriesUnavailableNote extends StatelessWidget {
+  const SeriesUnavailableNote({required this.overview, super.key});
+
+  final SeriesOverview overview;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      key: const Key('series-unavailable'),
+      padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.seriesProgressCouldNotLoad(overview.unavailable),
+              style: context.textTheme.bodyMedium,
+            ),
+          ),
+          TextButton(onPressed: overview.retry, child: Text(l10n.retry)),
+        ],
+      ),
+    );
+  }
+}
+
 /// View all: every series in the library, grouped. With [kind], just that
 /// group.
 class SeriesProgressListScreen extends ConsumerWidget {
@@ -328,7 +411,9 @@ class SeriesProgressListScreen extends ConsumerWidget {
     ];
     return Scaffold(
       appBar: AppBar(title: Text(kind == null ? l10n.seriesProgressAllTitle : title(kind!))),
-      body: groups.isEmpty
+      body: overview.loading
+          ? LoadingState(label: l10n.loading)
+          : groups.isEmpty && overview.unavailable == 0
           ? Center(child: Text(l10n.seriesProgressEmpty))
           : ListView(
               padding: const EdgeInsets.fromLTRB(
@@ -338,6 +423,7 @@ class SeriesProgressListScreen extends ConsumerWidget {
                 ChapterSpacing.xxxl,
               ),
               children: [
+                if (overview.unavailable > 0) SeriesUnavailableNote(overview: overview),
                 for (final (k, list) in groups) ...[
                   if (kind == null)
                     ChapterSectionHeader(
