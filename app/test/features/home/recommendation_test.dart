@@ -77,6 +77,16 @@ void main() {
       expect((pick?.reason, pick?.basis), (RecommendationReason.genre, 'Mystery'));
     });
 
+    test('names the genre when its matches together outweigh the author', () {
+      // Author taste 1 (counts 2); two genres at 2 each (count 4).
+      final pick = recommendFromLibrary([
+        _entry('1', authors: ['Ann'], genres: ['Fantasy', 'Romance']),
+        _entry('2', genres: ['Fantasy', 'Romance']),
+        _entry('w', status: _want, authors: ['Ann'], genres: ['Fantasy', 'Romance']),
+      ], year: 2026);
+      expect(pick?.reason, RecommendationReason.genre);
+    });
+
     test('skips excluded books and books past the first of a series', () {
       final pick = recommendFromLibrary(
         [

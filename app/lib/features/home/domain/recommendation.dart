@@ -83,7 +83,9 @@ Recommendation? recommendFromLibrary(
     if (position != null && position > 1) continue;
     final released = e.book.firstPublishedYear;
     if (released != null && released > year) continue;
-    final score = 2 * sum(e.book.authorNames, authors) + sum(e.book.genres, genres);
+    final byAuthor = 2 * sum(e.book.authorNames, authors);
+    final byGenre = sum(e.book.genres, genres);
+    final score = byAuthor + byGenre;
     if (score == 0) continue;
     if (score < bestScore || (score == bestScore && !e.addedAt.isAfter(best!.entry.addedAt))) {
       continue;
@@ -91,8 +93,8 @@ Recommendation? recommendFromLibrary(
     bestScore = score;
     final author = top(e.book.authorNames, authors);
     final genre = top(e.book.genres, genres);
-    // Name whichever counted for more.
-    best = author != null && 2 * author.$2 >= (genre?.$2 ?? 0)
+    // Name whichever side added more to the score, all its matches counted.
+    best = author != null && byAuthor >= byGenre
         ? Recommendation(entry: e, reason: RecommendationReason.author, basis: author.$1)
         : Recommendation(entry: e, reason: RecommendationReason.genre, basis: genre!.$1);
   }
