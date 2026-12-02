@@ -5,6 +5,7 @@ import 'package:chapter/core/utils/id_generator.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
+import 'package:chapter/features/series_progress/presentation/series_progress_section.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,12 @@ SeriesEntry book(String id, int n) => SeriesEntry(
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  Future<void> launch(WidgetTester tester, Map<String, ReadingStatus> books) async {
+  Future<void> launch(
+    WidgetTester tester,
+    Map<String, ReadingStatus> books, {
+    int total = 4,
+    int seriesFailures = 0,
+  }) async {
     tester.view
       ..physicalSize = const Size(1080, 4000)
       ..devicePixelRatio = 2.625;
@@ -60,12 +66,16 @@ void main() {
     await pumpChapterApp(
       tester,
       auth: FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
+      extraOverrides: [
+        seriesRetryDelaysProvider.overrideWithValue(const [Duration.zero, Duration.zero]),
+      ],
       catalog: FakeCatalogRepository()
+        ..seriesFailures = seriesFailures
         ..series = CatalogSeries(
           id: 's',
           name: 'Saga',
-          entries: [for (var i = 1; i <= 4; i++) book('b$i', i)],
-          primaryCount: 4,
+          entries: [for (var i = 1; i <= total; i++) book('b$i', i)],
+          primaryCount: total,
         ),
       clock: clock,
       database: db,
@@ -110,6 +120,61 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('series-group-outOfOrder')), findsOneWidget);
     expect(find.text('Saga'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('4 of 7 read with nothing being read is in progress under View all', (tester) async {
+    await launch(tester, {
+      'b1': ReadingStatus.read,
+      'b2': ReadingStatus.read,
+      'b3': ReadingStatus.read,
+      'b4': ReadingStatus.read,
+    }, total: 7);
+    expect(find.text('4 of 7 read · 0 more in your library'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('series-progress')),
+        matching: find.text('View all'),
+      ),
+    );
+    await settle(tester);
+    expect(find.byKey(const ValueKey('series-group-inProgress')), findsOneWidget);
+    expect(find.text('In progress (1)'), findsOneWidget);
+    expect(find.text('Next: 5 · Saga 5'), findsWidgets);
+    await unmountApp(tester);
+  });
+
+  testWidgets('a series that fails to load at first is retried and still shows', (tester) async {
+    await launch(
+      tester,
+      {'b1': ReadingStatus.read, 'b2': ReadingStatus.read},
+      total: 7,
+      seriesFailures: 2,
+    );
+    expect(find.text('2 of 7 read · 0 more in your library'), findsOneWidget);
+    expect(find.byKey(const Key('series-unavailable')), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('a series that keeps failing is reported with Try again, not dropped', (
+    tester,
+  ) async {
+    await launch(
+      tester,
+      {'b1': ReadingStatus.read, 'b2': ReadingStatus.read},
+      total: 7,
+      seriesFailures: 3,
+    );
+    expect(find.text("Couldn't load 1 series."), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('series-unavailable')),
+        matching: find.text('Try again'),
+      ),
+    );
+    await settle(tester);
+    expect(find.byKey(const Key('series-unavailable')), findsNothing);
+    expect(find.text('2 of 7 read · 0 more in your library'), findsOneWidget);
     await unmountApp(tester);
   });
 

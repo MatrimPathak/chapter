@@ -9,9 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Choose a cover, part 2 (all covers): COMPLETED WITH WARNINGS, in review** (2026-12-01, on branch `cover-choice`, PR #15). Part 1 is in review on #15. Series progress loading is PR #16. Functions not deployed. Release is BLOCKED on owner items: docs/07 |
-| Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
-| Git publishing authorization | NOT GRANTED for this phase. (2026-12-01: you approved pushing `hardcover-budget-fix` and `series-progress-all`; you merged #13 and #14 yourself.) |
+| Active phase | **Choose a cover (parts 1 and 2): COMPLETED WITH WARNINGS, in review** on `cover-choice` (PR #15). Merged 2026-12-02: Series progress loading (#16, `37405c4`). Functions not deployed. Release is BLOCKED on owner items: docs/07 |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
 
 ---
@@ -150,6 +148,16 @@ _Started 2026-12-01 on local branch `cover-choice` from `main` at `5292e70`. Sta
 - **Acceptance criteria:** the sheet lists each distinct cover once, yours first and the current one marked (widget test); choosing one updates the book page and the library entry (widget test); it survives reopening the book (repository test); books not in the library don't offer it; `flutter analyze`, `dart format` and `flutter test` pass.
 - **Dependencies:** none. App only.
 - **Risks:** switching to a different edition later replaces the cover with that edition's (the cover follows the copy you're reading); external cover links can break if Hardcover moves an image.
+
+## Series progress loading plan (pre-phase record)
+
+_Started 2026-12-01 on local branch `series-progress-all` from `main` at `b008660`. Status: **COMPLETED WITH WARNINGS** (see history). This record was written after the code, not before: a process miss._
+
+- **Your report:** Series progress lists only 3 series. *A Court of Thorns and Roses*, 4 of 7 read with nothing being read, is missing, and only appears after starting book 5. Your rule: every started series shows, whether or not a book in it is being read.
+- **Findings:** the rule is already what the code does: a new widget test with your exact case (7 books, 1 to 4 read, nothing being read) puts the series under "In progress" in View all. Hardcover numbers ACOTAR 1 to 7 cleanly (checked live). What hides series: they're fetched one at a time and any that fails (busy Hardcover, rate limit, offline) is silently dropped, with no retry until the set of series changes or the screen is reopened. On production, the 6-per-minute per-instance Hardcover budget (see the Hardcover reliability plan) makes such failures likely for a library with many series. A series whose books carry no series link (added by hand, or an ISBN on a Hardcover record without the series) can't show either; not addressed here.
+- **Scope:** retry failed series twice (after 3 s and 10 s); report any still missing as "Couldn't load N series." with Try again on Home and View all; show Loading on View all while series load instead of "Nothing here yet."; a series the catalog doesn't know isn't retried.
+- **Acceptance criteria:** your case shows under In progress (test); a series that fails twice then loads still shows (test); one that keeps failing shows the note and Try again loads it (test); analyze, format and all tests pass.
+- **Dependencies / risks:** none new; app only. Each retry pass costs one request per failed series.
 
 ## Hardcover reliability plan (pre-phase record)
 
@@ -669,6 +677,14 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Tests:** `dart format` (no changes), `flutter analyze` (no issues), `flutter test` 666 passed (6 new: 2 for the cover list, 2 for the repository, 2 widget tests).
 - **Warnings:** not tried on the phone; only covers of editions Chapter has stored (the 25 most-read per book, plus ones you scanned); switching to another edition later replaces the cover with that edition's.
 - **Git:** unstaged on local branch `cover-choice`. Git publishing authorization: NOT GRANTED.
+
+### 2026-12-01 — Series progress loading (COMPLETED WITH WARNINGS)
+
+- **Built:** `seriesCatalogProvider` returns the series and the ids that failed; failures (other than "not found") are retried after 3 s and 10 s; Home and View all show "Couldn't load N series." with Try again when any are still missing; View all shows Loading while series load.
+- **Files:** `series_progress_section.dart`, `app_en.arb` (+ generated), `test/features/series_progress/series_progress_flow_test.dart` (3 new tests), `test/helpers/fake_catalog.dart` (`seriesFailures`).
+- **Tests:** `dart format` (no changes), `flutter analyze` (no issues), `flutter test` 659 passed.
+- **Warnings:** not tried on the phone; not confirmed that loading failures are what hid ACOTAR for you. If its books 1 to 4 have no series link (added by hand, or via an ISBN Hardcover files under a different book), it still won't show; that needs your data to check. Pre-phase record written late.
+- **Git:** unstaged on local branch `series-progress-all`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-01 — Hardcover reliability for scans and imports (COMPLETED WITH WARNINGS)
 
