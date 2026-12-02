@@ -117,13 +117,17 @@ class FakeCatalogRepository implements CatalogRepository {
   /// How many getSeries calls fail (as if offline) before they succeed.
   int seriesFailures = 0;
 
+  /// Series by id, for tests with more than one; falls back to [series].
+  final seriesById = <String, CatalogSeries>{};
+
   @override
   Future<Result<CatalogSeries>> getSeries(String seriesId) async {
     if (seriesFailures > 0) {
       seriesFailures--;
       return const Result.err(NetworkFailure('busy'));
     }
-    return series == null ? const Result.err(NotFoundFailure('no series')) : Result.ok(series!);
+    final found = seriesById[seriesId] ?? series;
+    return found == null ? const Result.err(NotFoundFailure('no series')) : Result.ok(found);
   }
 
   @override
