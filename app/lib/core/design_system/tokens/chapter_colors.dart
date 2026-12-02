@@ -61,7 +61,9 @@ class ChapterColors {
       line: scheme.outlineVariant,
       accent: scheme.primary,
       onAccent: scheme.onPrimary,
-      accentSoft: scheme.primaryContainer,
+      // The fidelity container sits close to the cover colour, too strong
+      // for ink to read on (pills, chips): a light accent wash instead.
+      accentSoft: Color.alphaBlend(scheme.primary.withValues(alpha: 0.22), card),
       highlight: scheme.tertiary,
       onHighlight: scheme.onTertiary,
       highlightSoft: scheme.tertiaryContainer,

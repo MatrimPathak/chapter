@@ -45,6 +45,28 @@ const _reading = SeriesBookState.reading;
 const _owned = SeriesBookState.inLibrary;
 
 void main() {
+  group('release year', () {
+    test("falls back to the reader's own copy when the catalog has none", () {
+      final p = SeriesProgress.from(
+        CatalogSeries(id: 's', name: 's', entries: [_book('s', 1), _book('s', 2)], primaryCount: 2),
+        const [
+          SeriesShelfBook(workId: 's1', seriesId: 's', position: 1, state: _read),
+          SeriesShelfBook(
+            workId: 's2',
+            seriesId: 's',
+            position: 2,
+            state: _owned,
+            releaseYear: 2027,
+          ),
+        ],
+        asOfYear: 2026,
+      )!;
+      expect(p.books[1].releaseYear, 2027);
+      expect(p.released, 1);
+      expect(p.upcoming(2026), isNull);
+    });
+  });
+
   group('completion', () {
     test('counts read books plus the share of the one being read', () {
       final p = _progress('a', 4, {1: (_read, null), 2: (_read, null), 3: (_reading, 0.5)});

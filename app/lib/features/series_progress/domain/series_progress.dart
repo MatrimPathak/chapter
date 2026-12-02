@@ -188,7 +188,8 @@ class SeriesProgress {
           state: mineHere?.state ?? SeriesBookState.notInLibrary,
           progress: mineHere?.progress,
           coverUrl: mineHere?.coverUrl ?? e.work.coverUrl,
-          releaseYear: e.work.firstPublishedYear,
+          // The catalog's year, else the one the reader's own copy carries.
+          releaseYear: e.work.firstPublishedYear ?? mineHere?.releaseYear,
           workKey: mineHere != null
               ? 'id:${mineHere.workId}'
               : e.work.id != null
@@ -217,6 +218,7 @@ class SeriesShelfBook {
     required this.state,
     this.progress,
     this.coverUrl,
+    this.releaseYear,
   });
 
   /// Read, reading or in the library (want to read, did not finish).
@@ -231,6 +233,7 @@ class SeriesShelfBook {
     },
     progress: progress,
     coverUrl: entry.book.coverUrl,
+    releaseYear: entry.book.firstPublishedYear,
   );
 
   final String workId;
@@ -239,6 +242,7 @@ class SeriesShelfBook {
   final SeriesBookState state;
   final double? progress;
   final String? coverUrl;
+  final int? releaseYear;
 }
 
 /// Home's Continue your series: the next released book of each series in

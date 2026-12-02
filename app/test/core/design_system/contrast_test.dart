@@ -87,6 +87,8 @@ void main() {
               'onHighlight on highlight': (c.onHighlight, c.highlight, 4.5),
               'onHighlightSoft on highlightSoft': (c.onHighlightSoft, c.highlightSoft, 4.5),
               'ink on muted fill': (c.ink, c.surfaceMuted, 4.5),
+              'ink on accentSoft': (c.ink, c.accentSoft, 4.5),
+              'accent text on accentSoft': (c.accent, c.accentSoft, 3.0),
               // Progress bars: the filled part against the empty track (WCAG
               // non-text 3:1), and the empty track still visible on the card.
               'progress fill on track': (c.accent, c.surfaceMuted, 3.0),
