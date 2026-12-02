@@ -108,7 +108,8 @@ lib/
 │   └── utils/                     Clock, IdGenerator(uuid v7), Isbn, Debouncer, logger
 └── features/
     ├── auth/        {data, domain, presentation}   sign-in, auth state, reauth
-    ├── home/        presentation only (composes other features' providers)
+    ├── home/        {domain, presentation}   composes other features' providers;
+    │                                                recommendation scoring
     ├── catalog/     {data, domain, presentation}   search, book detail, author,
     │                                                series, editions browser
     ├── scanner/     {domain, presentation}          camera, ISBN parse, confirm

@@ -8,20 +8,24 @@ import '../../../app/router/routes.dart';
 import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/presentation/cover_palette.dart';
 import '../../goals/domain/goal.dart';
 import '../../goals/presentation/goals_screen.dart';
 import '../../insights/domain/stats_engine.dart';
 import '../../insights/presentation/insights_providers.dart';
-import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_screen.dart' show cardData;
 import '../../library/presentation/library_sheets.dart';
 import '../../notes/domain/note.dart';
 import '../../reading/presentation/session_flow.dart';
+import '../../series_progress/domain/series_progress.dart';
 import '../../series_progress/presentation/series_progress_section.dart';
+import '../domain/recommendation.dart';
+import 'continue_series_section.dart';
+import 'recommendation_section.dart';
 
-/// Home: what you're reading now, then goals, this week, what's next and your
-/// latest note. Every section comes from the reader's own data and is left out
+/// Home: goals, what you're reading now, the next book in each series, a
+/// recommendation, series progress, this week and your latest note. Every section comes from the reader's own data and is left out
 /// when there is nothing to show.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -62,8 +66,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : l10n.greetingEvening(name);
     final shelf = watchShelf(ref).value ?? const <ShelfItem>[];
     final reading = continueReading(shelf);
-    final upNext = shelf.where((i) => i.entry.status == ReadingStatus.wantToRead).toList()
-      ..sort((a, b) => b.lastActivity.compareTo(a.lastActivity));
     final stats = watchStats(ref);
     final today = stats?.dayOf(now);
     final goals = [
@@ -78,6 +80,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     void openBook(String workId) => context.push(AppRoutes.book('id:$workId'));
 
     final series = watchSeriesOverview(ref);
+    // Books not out yet aren't offered as the next read.
+    final nextInSeries = continueYourSeries(series.inProgress, year: now.year);
+    // From the reader's own Want to Read books, never one already shown above.
+    final recommendation = recommendFromLibrary(
+      [for (final i in shelf) i.entry],
+      year: now.year,
+      exclude: {for (final (_, b) in nextInSeries) b.workId},
+    );
     final sections = <Widget>[
       if (shownGoals.isNotEmpty && stats != null)
         Column(
@@ -95,13 +105,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       if (reading.isNotEmpty) ...[
         ChapterSectionHeader(title: l10n.homeContinueReading),
-        ContinueReadingCard(
-          data: cardData(l10n, reading.first),
-          resumeLabel: l10n.homeRead,
-          secondaryLabel: l10n.homeResume,
-          onSecondary: () => showProgressSheet(context, ref, reading.first.entry.workId),
-          onTap: () => openBook(reading.first.entry.workId),
-          onResume: () => startReadingSession(context, ref, reading.first.entry.workId),
+        // The featured book wears its cover's colours.
+        CoverThemed(
+          key: const Key('featured-cover-theme'),
+          coverUrl: reading.first.entry.book.coverUrl,
+          tinted: true,
+          child: ContinueReadingCard(
+            data: cardData(l10n, reading.first),
+            resumeLabel: l10n.homeRead,
+            secondaryLabel: l10n.homeResume,
+            onSecondary: () => showProgressSheet(context, ref, reading.first.entry.workId),
+            onTap: () => openBook(reading.first.entry.workId),
+            onResume: () => startReadingSession(context, ref, reading.first.entry.workId),
+          ),
         ),
       ],
       if (reading.length > 1) ...[
@@ -124,24 +140,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
       ],
+      // What to read next, straight after what's being read.
+      if (nextInSeries.isNotEmpty) ContinueSeriesSection(next: nextInSeries),
+      if (recommendation != null) RecommendationSection(recommendation: recommendation),
       if (!series.isEmpty) SeriesProgressSection(overview: series),
       if (hasActivity) _WeekCard(stats: stats, now: now),
-      if (upNext.isNotEmpty) ...[
-        ChapterSectionHeader(title: l10n.homeUpNext),
-        SizedBox(
-          height: bookRowHeight(context),
-          child: ListView.separated(
-            key: const Key('up-next'),
-            scrollDirection: Axis.horizontal,
-            itemCount: upNext.length,
-            separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.lg),
-            itemBuilder: (context, i) => BookGridCard(
-              data: cardData(l10n, upNext[i]),
-              onTap: () => openBook(upNext[i].entry.workId),
-            ),
-          ),
-        ),
-      ],
       if (note != null) ...[
         ChapterSectionHeader(
           title: l10n.homeRecentNote,
@@ -315,6 +318,17 @@ class _WeekCard extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+          ),
+          const SizedBox(height: ChapterSpacing.sm),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ChapterButton(
+              key: const Key('see-stats'),
+              label: l10n.homeSeeStats,
+              variant: ChapterButtonVariant.text,
+              icon: const Icon(Icons.insights_rounded),
+              onPressed: () => context.push(AppRoutes.insights),
             ),
           ),
         ],

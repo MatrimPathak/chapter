@@ -115,9 +115,11 @@ SeriesOverview watchSeriesOverview(WidgetRef ref) {
   final fetch = ref.watch(seriesCatalogProvider(key));
   final catalog = fetch.value?.series ?? const {};
   final mine = [for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction)];
+  // Books not out yet stay on the bars but don't count toward completion.
+  final year = ref.watch(clockProvider).now().year;
   final all = [
     for (final id in ids)
-      if (catalog[id] case final series?) ?SeriesProgress.from(series, mine),
+      if (catalog[id] case final series?) ?SeriesProgress.from(series, mine, asOfYear: year),
   ];
   // Most recently added or touched first, so the series on your mind lead.
   final latest = <String, DateTime>{};
@@ -136,10 +138,13 @@ SeriesOverview watchSeriesOverview(WidgetRef ref) {
   List<SeriesProgress> pick(SeriesKind kind) =>
       all.where((s) => s.kind == kind).toList()..sort(byLatest);
   return SeriesOverview(
-    // Series with a book being read first.
+    // Furthest through first; ties go to the most recently touched. Series
+    // waiting for their next release go below those still partway through.
     inProgress: pick(SeriesKind.inProgress)
       ..sort((a, b) {
-        final c = (a.current == null ? 1 : 0).compareTo(b.current == null ? 1 : 0);
+        final waiting = (a.caughtUp ? 1 : 0).compareTo(b.caughtUp ? 1 : 0);
+        if (waiting != 0) return waiting;
+        final c = b.completion.compareTo(a.completion);
         return c != 0 ? c : byLatest(a, b);
       }),
     completed: pick(SeriesKind.completed),
@@ -210,9 +215,11 @@ class SeriesProgressCard extends StatelessWidget {
     final next = series.next;
     final where = current != null
         ? l10n.seriesProgressReading(current.position, current.title)
-        : next != null
-        ? l10n.seriesProgressNext(next.position, next.title)
-        : null;
+        : next == null
+        ? null
+        : series.isUnreleased(next)
+        ? l10n.seriesProgressComesOut(next.releaseYear!, next.position, next.title)
+        : l10n.seriesProgressNext(next.position, next.title);
     return ChapterCard(
       key: ValueKey('series-${series.seriesId}'),
       onTap: () => unawaited(context.push(AppRoutes.series(series.seriesId))),
@@ -243,7 +250,8 @@ class SeriesProgressCard extends StatelessWidget {
 
 /// One segment per book, numbered underneath. Read is solid, reading is the
 /// accent colour filled to its progress, in the library is outlined, not in
-/// the library is faint, and the next book to read has an accent outline.
+/// the library is faint, and not out yet is an empty slot. The next book to
+/// read has a bold number.
 class SeriesProgressBar extends StatelessWidget {
   const SeriesProgressBar({required this.series, super.key});
 
@@ -252,7 +260,6 @@ class SeriesProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final next = series.next;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 3.0;
@@ -272,7 +279,7 @@ class SeriesProgressBar extends StatelessWidget {
                 for (final (i, b) in series.books.indexed) ...[
                   if (i > 0) const SizedBox(width: gap),
                   Expanded(
-                    child: _Segment(book: b, isNext: identical(b, next), scheme: scheme),
+                    child: _Segment(book: b, unreleased: series.isUnreleased(b), scheme: scheme),
                   ),
                 ],
               ],
@@ -304,11 +311,15 @@ class SeriesProgressBar extends StatelessWidget {
   }
 }
 
+/// One book's segment. Only a book being read is in the accent colour; the
+/// next book to read is marked by its bold number, not its colour.
 class _Segment extends StatelessWidget {
-  const _Segment({required this.book, required this.isNext, required this.scheme});
+  const _Segment({required this.book, required this.unreleased, required this.scheme});
 
   final SeriesBook book;
-  final bool isNext;
+
+  /// Not out yet: an empty slot.
+  final bool unreleased;
   final ColorScheme scheme;
 
   @override
@@ -316,40 +327,53 @@ class _Segment extends StatelessWidget {
     const height = 10.0;
     final radius = BorderRadius.circular(height / 2);
     final accent = scheme.tertiary;
-    return switch (book.state) {
-      SeriesBookState.read => Container(
-        height: height,
-        decoration: BoxDecoration(color: scheme.primary, borderRadius: radius),
-      ),
-      SeriesBookState.reading => ClipRRect(
-        borderRadius: radius,
-        child: Container(
-          height: height,
-          color: accent.withValues(alpha: 0.3),
-          alignment: AlignmentDirectional.centerStart,
-          child: FractionallySizedBox(
-            widthFactor: (book.progress ?? 0).clamp(0.08, 1.0),
-            child: Container(color: accent),
-          ),
-        ),
-      ),
-      SeriesBookState.inLibrary => Container(
-        height: height,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: isNext ? accent : scheme.primary, width: isNext ? 2.5 : 1.5),
-        ),
-      ),
-      SeriesBookState.notInLibrary => Container(
-        height: height,
-        decoration: BoxDecoration(
-          color: scheme.outlineVariant.withValues(alpha: 0.5),
-          borderRadius: radius,
-          border: isNext ? Border.all(color: accent, width: 2.5) : null,
-        ),
-      ),
-    };
+    final style = unreleased ? 'unreleased' : book.state.name;
+    return KeyedSubtree(
+      key: ValueKey('segment-${book.position}-$style'),
+      child: unreleased
+          ? Container(
+              height: height,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+            )
+          : _byState(height, radius, accent),
+    );
   }
+
+  Widget _byState(double height, BorderRadius radius, Color accent) => switch (book.state) {
+    SeriesBookState.read => Container(
+      height: height,
+      decoration: BoxDecoration(color: scheme.primary, borderRadius: radius),
+    ),
+    SeriesBookState.reading => ClipRRect(
+      borderRadius: radius,
+      child: Container(
+        height: height,
+        color: accent.withValues(alpha: 0.3),
+        alignment: AlignmentDirectional.centerStart,
+        child: FractionallySizedBox(
+          widthFactor: (book.progress ?? 0).clamp(0.08, 1.0),
+          child: Container(color: accent),
+        ),
+      ),
+    ),
+    SeriesBookState.inLibrary => Container(
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: scheme.primary, width: 1.5),
+      ),
+    ),
+    SeriesBookState.notInLibrary => Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: scheme.outlineVariant.withValues(alpha: 0.5),
+        borderRadius: radius,
+      ),
+    ),
+  };
 }
 
 /// Series that couldn't be loaded, with a way to try again, so none of them

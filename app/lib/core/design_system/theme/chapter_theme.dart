@@ -31,6 +31,10 @@ abstract final class ChapterTheme {
   static ThemeData light() => _build(ChapterColors.light, Brightness.light);
   static ThemeData dark() => _build(ChapterColors.dark, Brightness.dark);
 
+  /// The same theme over other colours, such as ones taken from a cover.
+  static ThemeData fromColors(ChapterColors colors, Brightness brightness) =>
+      _build(colors, brightness);
+
   static ThemeData _build(ChapterColors c, Brightness brightness) {
     final scheme = ColorScheme(
       brightness: brightness,

@@ -29,6 +29,51 @@ class ChapterColors {
     required this.coverPlaceholders,
   });
 
+  /// Chapter's roles filled from a Material [scheme], e.g. one generated from
+  /// a book cover. Every text pair keeps the tonal distance Material's
+  /// generator guarantees, so they meet WCAG AA like the base palette
+  /// (checked in `contrast_test.dart`). [tinted] washes cards with a little of
+  /// the accent, for a card that should carry the cover's colour; text stays
+  /// the scheme's neutral ink, which keeps its contrast on that light wash.
+  /// What the scheme has no role for (warning, cover placeholders) comes from
+  /// [base].
+  factory ChapterColors.fromScheme(
+    ColorScheme scheme, {
+    required ChapterColors base,
+    bool tinted = false,
+  }) {
+    Color wash(Color under) => Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), under);
+    final surface = tinted ? wash(scheme.surfaceContainerLow) : scheme.surfaceContainerLow;
+    final raised = tinted ? wash(scheme.surfaceContainerLowest) : scheme.surfaceContainerLowest;
+    // Cards sit on surface in dark mode and on the raised surface in light.
+    final card = scheme.brightness == Brightness.dark ? surface : raised;
+    return ChapterColors(
+      paper: scheme.surface,
+      surface: surface,
+      surfaceRaised: raised,
+      // On a washed card the scheme's muted fill all but disappears, and with
+      // it the empty part of progress bars: shade the card with ink instead.
+      surfaceMuted: tinted
+          ? Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.20), card)
+          : scheme.surfaceContainerHighest,
+      ink: scheme.onSurface,
+      inkMuted: scheme.onSurfaceVariant,
+      line: scheme.outlineVariant,
+      accent: scheme.primary,
+      onAccent: scheme.onPrimary,
+      accentSoft: scheme.primaryContainer,
+      highlight: scheme.tertiary,
+      onHighlight: scheme.onTertiary,
+      highlightSoft: scheme.tertiaryContainer,
+      onHighlightSoft: scheme.onTertiaryContainer,
+      success: scheme.primary,
+      warning: base.warning,
+      error: scheme.error,
+      onError: scheme.onError,
+      coverPlaceholders: base.coverPlaceholders,
+    );
+  }
+
   /// App background.
   final Color paper;
 

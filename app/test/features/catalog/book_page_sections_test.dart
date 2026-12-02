@@ -2,6 +2,7 @@ import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/presentation/book_detail_screen.dart';
 import 'package:chapter/features/catalog/presentation/catalog_detail_providers.dart';
+import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:chapter/features/library/presentation/library_providers.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -47,6 +48,7 @@ Future<void> _pump(
   CatalogWork work = _work,
   String? editionId,
   bool tall = true,
+  CoverSchemeLoader? coverLoader,
 }) async {
   tester.view.physicalSize = tall ? const Size(1080, 6000) : const Size(1080, 1800);
   addTearDown(tester.view.reset);
@@ -64,6 +66,7 @@ Future<void> _pump(
         libraryEntryProvider('w1').overrideWith((ref) => Stream.value(null)),
         libraryEntryProvider('w2').overrideWith((ref) => Stream.value(null)),
         userEditionsProvider('w1').overrideWith((ref) => Stream.value(const [])),
+        coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
       ],
       child: MaterialApp(
         theme: ChapterTheme.light(),
@@ -106,6 +109,30 @@ void main() {
     await _pump(tester, work: _workWithCovers, editionId: 'e2');
     final cover = tester.widget<BookCover>(find.byType(BookCover).first);
     expect(cover.imageUrl, 'https://covers.test/e2');
+  });
+
+  testWidgets('the whole page takes the colours of the cover it shows', (tester) async {
+    final red = ColorScheme.fromSeed(seedColor: const Color(0xFFB3261E));
+    final asked = <String>[];
+    await _pump(
+      tester,
+      work: _workWithCovers,
+      editionId: 'e2',
+      coverLoader: (url, _) async {
+        asked.add(url);
+        return red;
+      },
+    );
+    expect(asked, ['https://covers.test/e2']);
+    final page = tester.element(find.byType(Scaffold).first);
+    expect(Theme.of(page).colorScheme.primary, red.primary);
+    expect(Theme.of(page).scaffoldBackgroundColor, red.surface);
+  });
+
+  testWidgets('without cover colours the page keeps the app theme', (tester) async {
+    await _pump(tester, work: _workWithCovers);
+    final page = tester.element(find.byType(Scaffold).first);
+    expect(Theme.of(page).colorScheme.primary, ChapterColors.light.accent);
   });
 
   testWidgets('the app bar shows the title only once it has scrolled away', (tester) async {
