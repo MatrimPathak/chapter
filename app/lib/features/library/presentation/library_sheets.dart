@@ -19,6 +19,7 @@ import '../../progress/domain/progress_mapper.dart';
 import '../../progress/domain/reading_position.dart';
 import '../../reading/presentation/read_screen.dart' show SessionHistoryTile;
 import '../../reading/presentation/session_flow.dart';
+import '../../scanner/domain/isbn.dart';
 import '../../scanner/presentation/scan_screen.dart' show askTypedIsbn, scanIsbn;
 import '../../shelves/presentation/shelf_sheets.dart';
 import '../domain/cover_choices.dart';
@@ -404,18 +405,21 @@ class _AddFormState extends ConsumerState<_AddForm> {
   }
 }
 
-/// Adds a book no catalog knows, under its [isbn]: the reader types what
-/// the cover says. Returns its work id, or `null` if they back out.
-Future<String?> showManualBookSheet(BuildContext context, WidgetRef ref, String isbn) async {
+/// Adds a book by hand: the reader types what the cover and copyright page
+/// say. With an [isbn] (an unknown scan or ISBN search) it's filled in and
+/// fixed. Returns the new work id, or `null` if they back out.
+Future<String?> showManualBookSheet(BuildContext context, WidgetRef ref, {String? isbn}) async {
   final l10n = AppLocalizations.of(context);
   final repo = ref.read(libraryRepositoryProvider);
-  final workId = manualWorkId(isbn);
-  final book = await showChapterSheet<_ManualBook>(
+  final book = await showChapterSheet<ManualBook>(
     context: context,
     title: l10n.manualBookTitle,
     builder: (_) => _ManualBookForm(isbn: isbn),
   );
   if (book == null || !context.mounted) return null;
+  // An ISBN keeps one copy per ISBN; without one, every book is its own.
+  final id = book.isbn13 ?? ref.read(idGeneratorProvider).newId();
+  final workId = manualWorkId(id);
   var finish = const ReadFinish.now();
   if (book.status == ReadingStatus.read && !await repo.restoresFinishedRead(workId)) {
     if (!context.mounted) return null;
@@ -427,23 +431,32 @@ Future<String?> showManualBookSheet(BuildContext context, WidgetRef ref, String 
     workId: workId,
     book: BookSummary(
       title: book.title,
-      authorNames: [?book.author],
+      subtitle: book.subtitle,
+      authorNames: book.authors,
       coverUrl: book.coverUrl,
       pageCount: book.pages,
+      seriesName: book.seriesName,
+      seriesPosition: book.seriesNumber,
+      genres: book.genres,
+      firstPublishedYear: book.year,
     ),
     status: book.status,
     finish: finish,
     edition: UserEdition(
-      editionId: isbnEditionId(isbn),
+      editionId: book.isbn13 != null ? isbnEditionId(book.isbn13!) : 'own-$id',
       workId: workId,
       format: book.format,
-      owned: true,
-      isbn13: isbn,
+      owned: book.owned,
+      isbn13: book.isbn13,
+      publisher: book.publisher,
       coverUrl: book.coverUrl,
       pageCount: book.pages,
+      audioDurationSec: book.audioSeconds,
     ),
   );
-  if (result == AddResult.added) ref.read(analyticsProvider)(AppEvent.scanAdded);
+  if (result == AddResult.added) {
+    ref.read(analyticsProvider)(isbn != null ? AppEvent.scanAdded : AppEvent.bookAdded);
+  }
   if (!context.mounted) return workId;
   _snack(
     context,
@@ -454,27 +467,58 @@ Future<String?> showManualBookSheet(BuildContext context, WidgetRef ref, String 
   return workId;
 }
 
-class _ManualBook {
-  const _ManualBook({
+/// What the reader typed for a book they add themselves.
+@immutable
+class ManualBook {
+  const ManualBook({
     required this.title,
     required this.status,
     required this.format,
-    this.author,
+    this.subtitle,
+    this.authors = const [],
+    this.isbn13,
     this.pages,
+    this.audioSeconds,
+    this.publisher,
+    this.year,
+    this.seriesName,
+    this.seriesNumber,
+    this.genres = const [],
     this.coverUrl,
+    this.owned = true,
   });
+
   final String title;
-  final String? author;
-  final int? pages;
-  final String? coverUrl;
+  final String? subtitle;
+  final List<String> authors;
+  final String? isbn13;
   final String format;
+
+  /// Print and ebook editions.
+  final int? pages;
+
+  /// Audiobooks.
+  final int? audioSeconds;
+  final String? publisher;
+  final int? year;
+  final String? seriesName;
+  final double? seriesNumber;
+  final List<String> genres;
+  final String? coverUrl;
   final ReadingStatus status;
+  final bool owned;
 }
 
-class _ManualBookForm extends StatefulWidget {
-  const _ManualBookForm({required this.isbn});
+/// "A, B ,, C" → ["A", "B", "C"], at most [max].
+List<String> splitNames(String text, {int max = 12}) => [
+  for (final part in text.split(RegExp('[,;]')))
+    if (part.trim().isNotEmpty) part.trim(),
+].take(max).toList();
 
-  final String isbn;
+class _ManualBookForm extends StatefulWidget {
+  const _ManualBookForm({this.isbn});
+
+  final String? isbn;
 
   @override
   State<_ManualBookForm> createState() => _ManualBookFormState();
@@ -482,20 +526,48 @@ class _ManualBookForm extends StatefulWidget {
 
 class _ManualBookFormState extends State<_ManualBookForm> {
   final _title = TextEditingController();
-  final _author = TextEditingController();
+  final _subtitle = TextEditingController();
+  final _authors = TextEditingController();
+  late final _isbn = TextEditingController(text: widget.isbn ?? '');
   final _pages = TextEditingController();
+  final _hours = TextEditingController();
+  final _minutes = TextEditingController();
+  final _publisher = TextEditingController();
+  final _year = TextEditingController();
+  final _series = TextEditingController();
+  final _seriesNumber = TextEditingController();
+  final _genres = TextEditingController();
   final _cover = TextEditingController();
   ReadingStatus _status = ReadingStatus.wantToRead;
   String _format = _ownFormats.first;
+  bool _owned = true;
   bool _tried = false;
+
+  List<TextEditingController> get _all => [
+    _title,
+    _subtitle,
+    _authors,
+    _isbn,
+    _pages,
+    _hours,
+    _minutes,
+    _publisher,
+    _year,
+    _series,
+    _seriesNumber,
+    _genres,
+    _cover,
+  ];
 
   @override
   void dispose() {
-    for (final c in [_title, _author, _pages, _cover]) {
+    for (final c in _all) {
       c.dispose();
     }
     super.dispose();
   }
+
+  bool get _audio => _format == 'audiobook';
 
   String? get _coverError {
     final link = _cover.text.trim();
@@ -506,21 +578,74 @@ class _ManualBookFormState extends State<_ManualBookForm> {
         : AppLocalizations.of(context).manualBookCoverInvalid;
   }
 
+  String? get _isbnError {
+    final text = _isbn.text.trim();
+    if (text.isEmpty) return null;
+    return Isbn.normalize(text) == null ? AppLocalizations.of(context).manualBookIsbnInvalid : null;
+  }
+
+  String? get _yearError {
+    final text = _year.text.trim();
+    if (text.isEmpty) return null;
+    final year = int.tryParse(text);
+    return year != null && year >= 1450 && year <= DateTime.now().year + 5
+        ? null
+        : AppLocalizations.of(context).manualBookYearInvalid;
+  }
+
+  String? get _seriesNumberError {
+    final text = _seriesNumber.text.trim();
+    if (text.isEmpty) return null;
+    final n = double.tryParse(text.replaceAll(',', '.'));
+    return n != null && n >= 0 && n <= 10000
+        ? null
+        : AppLocalizations.of(context).manualBookNumberInvalid;
+  }
+
+  int? _positive(TextEditingController c) {
+    final n = int.tryParse(c.text.trim());
+    return n != null && n > 0 ? n : null;
+  }
+
+  String? _text(TextEditingController c) {
+    final t = c.text.trim();
+    return t.isEmpty ? null : t;
+  }
+
   void _save() {
     setState(() => _tried = true);
     final title = _title.text.trim();
-    if (title.isEmpty || _coverError != null) return;
-    final author = _author.text.trim();
-    final pages = int.tryParse(_pages.text.trim());
-    final cover = _cover.text.trim();
+    if (title.isEmpty ||
+        _coverError != null ||
+        _isbnError != null ||
+        _yearError != null ||
+        _seriesNumberError != null) {
+      return;
+    }
+    final hours = int.tryParse(_hours.text.trim()) ?? 0;
+    final minutes = int.tryParse(_minutes.text.trim()) ?? 0;
+    final seconds = (hours * 60 + minutes) * 60;
+    final isbn = _text(_isbn);
+    final seriesName = _text(_series);
     Navigator.of(context).pop(
-      _ManualBook(
+      ManualBook(
         title: title,
-        author: author.isEmpty ? null : author,
-        pages: pages != null && pages > 0 ? pages : null,
-        coverUrl: cover.isEmpty ? null : cover,
+        subtitle: _text(_subtitle),
+        authors: splitNames(_authors.text, max: 20),
+        isbn13: isbn == null ? null : Isbn.normalize(isbn),
         format: _format,
+        pages: _audio ? null : _positive(_pages),
+        audioSeconds: _audio && seconds > 0 ? seconds : null,
+        publisher: _text(_publisher),
+        year: int.tryParse(_year.text.trim()),
+        seriesName: seriesName,
+        seriesNumber: seriesName == null
+            ? null
+            : double.tryParse(_seriesNumber.text.trim().replaceAll(',', '.')),
+        genres: splitNames(_genres.text),
+        coverUrl: _text(_cover),
         status: _status,
+        owned: _owned,
       ),
     );
   }
@@ -528,10 +653,32 @@ class _ManualBookFormState extends State<_ManualBookForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    const gap = SizedBox(height: ChapterSpacing.md);
+    Widget field(
+      String key,
+      TextEditingController controller,
+      String label, {
+      String? hint,
+      String? error,
+      TextInputType? keyboard,
+      bool enabled = true,
+    }) => ChapterTextField(
+      key: Key('manual-$key'),
+      controller: controller,
+      label: label,
+      hint: hint,
+      errorText: error,
+      enabled: enabled,
+      keyboardType: keyboard,
+      textInputAction: TextInputAction.next,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(l10n.manualBookBody(widget.isbn), style: context.textTheme.bodyMedium),
+        Text(
+          widget.isbn != null ? l10n.manualBookBody(widget.isbn!) : l10n.manualBookBodyAny,
+          style: context.textTheme.bodyMedium,
+        ),
         const SizedBox(height: ChapterSpacing.lg),
         ChapterTextField(
           key: const Key('manual-title'),
@@ -541,22 +688,86 @@ class _ManualBookFormState extends State<_ManualBookForm> {
           errorText: _tried && _title.text.trim().isEmpty ? l10n.manualBookTitleMissing : null,
           textInputAction: TextInputAction.next,
         ),
-        const SizedBox(height: ChapterSpacing.md),
-        ChapterTextField(
-          key: const Key('manual-author'),
-          controller: _author,
-          label: l10n.manualBookAuthor,
-          textInputAction: TextInputAction.next,
+        gap,
+        field('subtitle', _subtitle, l10n.manualBookSubtitle),
+        gap,
+        field('author', _authors, l10n.manualBookAuthors, hint: l10n.manualBookAuthorsHint),
+        gap,
+        field(
+          'isbn',
+          _isbn,
+          l10n.manualBookIsbn,
+          error: _tried ? _isbnError : null,
+          keyboard: TextInputType.number,
+          enabled: widget.isbn == null,
         ),
-        const SizedBox(height: ChapterSpacing.md),
-        ChapterTextField(
-          key: const Key('manual-pages'),
-          controller: _pages,
-          label: l10n.manualBookPages,
-          keyboardType: TextInputType.number,
-          textInputAction: TextInputAction.next,
+        const SizedBox(height: ChapterSpacing.lg),
+        Text(l10n.manualBookFormat, style: context.textTheme.titleSmall),
+        const SizedBox(height: ChapterSpacing.sm),
+        Wrap(
+          spacing: ChapterSpacing.sm,
+          runSpacing: ChapterSpacing.sm,
+          children: [
+            for (final f in _ownFormats)
+              ChoiceChip(
+                key: ValueKey('manual-format-$f'),
+                label: Text(_formatName(f)),
+                selected: _format == f,
+                onSelected: (_) => setState(() => _format = f),
+              ),
+          ],
         ),
-        const SizedBox(height: ChapterSpacing.md),
+        const SizedBox(height: ChapterSpacing.lg),
+        if (_audio)
+          Row(
+            children: [
+              Expanded(
+                child: field('hours', _hours, l10n.manualBookHours, keyboard: TextInputType.number),
+              ),
+              const SizedBox(width: ChapterSpacing.md),
+              Expanded(
+                child: field(
+                  'minutes',
+                  _minutes,
+                  l10n.manualBookMinutes,
+                  keyboard: TextInputType.number,
+                ),
+              ),
+            ],
+          )
+        else
+          field('pages', _pages, l10n.manualBookPages, keyboard: TextInputType.number),
+        gap,
+        field('publisher', _publisher, l10n.manualBookPublisher),
+        gap,
+        field(
+          'year',
+          _year,
+          l10n.manualBookYear,
+          error: _tried ? _yearError : null,
+          keyboard: TextInputType.number,
+        ),
+        gap,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 3, child: field('series', _series, l10n.manualBookSeries)),
+            const SizedBox(width: ChapterSpacing.md),
+            Expanded(
+              flex: 2,
+              child: field(
+                'series-number',
+                _seriesNumber,
+                l10n.manualBookSeriesNumber,
+                error: _tried ? _seriesNumberError : null,
+                keyboard: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+          ],
+        ),
+        gap,
+        field('genres', _genres, l10n.manualBookGenres, hint: l10n.manualBookGenresHint),
+        gap,
         ChapterTextField(
           key: const Key('manual-cover'),
           controller: _cover,
@@ -564,19 +775,6 @@ class _ManualBookFormState extends State<_ManualBookForm> {
           hint: 'https://…',
           errorText: _tried ? _coverError : null,
           keyboardType: TextInputType.url,
-        ),
-        const SizedBox(height: ChapterSpacing.lg),
-        Wrap(
-          spacing: ChapterSpacing.sm,
-          runSpacing: ChapterSpacing.sm,
-          children: [
-            for (final f in _ownFormats)
-              ChoiceChip(
-                label: Text(_formatName(f)),
-                selected: _format == f,
-                onSelected: (_) => setState(() => _format = f),
-              ),
-          ],
         ),
         const SizedBox(height: ChapterSpacing.lg),
         Text(l10n.libraryAddShelf, style: context.textTheme.titleSmall),
@@ -597,7 +795,14 @@ class _ManualBookFormState extends State<_ManualBookForm> {
               ),
           ],
         ),
-        const SizedBox(height: ChapterSpacing.lg),
+        SwitchListTile(
+          key: const Key('manual-owned'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.manualBookOwned),
+          value: _owned,
+          onChanged: (v) => setState(() => _owned = v),
+        ),
+        const SizedBox(height: ChapterSpacing.md),
         ChapterButton(
           key: const Key('manual-save'),
           label: l10n.libraryAddTitle,

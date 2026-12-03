@@ -137,6 +137,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   body: l10n.searchNoResultsBody,
                   actionLabel: l10n.searchScan,
                   onAction: () => context.push(AppRoutes.scan),
+                  extraActions: [
+                    TextButton(
+                      key: const Key('search-add-yourself'),
+                      onPressed: () => unawaited(_addByHand(context, ref)),
+                      child: Text(l10n.manualBookAdd),
+                    ),
+                  ],
                 ),
               },
               _ => _Results(state: state, scroll: _scroll),
@@ -148,8 +155,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 }
 
-Future<void> _addByHand(BuildContext context, WidgetRef ref, String isbn) async {
-  final workId = await showManualBookSheet(context, ref, isbn);
+Future<void> _addByHand(BuildContext context, WidgetRef ref, [String? isbn]) async {
+  final workId = await showManualBookSheet(context, ref, isbn: isbn);
   if (workId != null && context.mounted) unawaited(context.push(AppRoutes.book('id:$workId')));
 }
 
@@ -204,16 +211,25 @@ class _IdleView extends ConsumerWidget {
     final trending = ref.watch(trendingProvider);
     final trendingBooks = trending.value?.results ?? const <WorkSummary>[];
 
+    // Always within reach: a book no catalog has can still be added.
+    final addYourself = TextButton.icon(
+      key: const Key('search-add-yourself'),
+      icon: const Icon(Icons.edit_note_rounded),
+      onPressed: () => unawaited(_addByHand(context, ref)),
+      label: Text(l10n.searchAddYourself),
+    );
     if (recents.isEmpty && trendingBooks.isEmpty && !trending.isLoading) {
       return EmptyState(
         icon: Icons.menu_book_outlined,
         title: l10n.searchIdleTitle,
         body: l10n.searchIdleBody,
+        extraActions: [addYourself],
       );
     }
     return ListView(
       padding: const EdgeInsets.only(bottom: ChapterSpacing.xxl),
       children: [
+        Align(alignment: AlignmentDirectional.centerStart, child: addYourself),
         if (recents.isNotEmpty) ...[
           _SectionHeader(
             title: l10n.searchRecent,

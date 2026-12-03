@@ -242,7 +242,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     );
     if (!mounted) return;
     if (add ?? false) {
-      final workId = await showManualBookSheet(context, ref, isbn);
+      final workId = await showManualBookSheet(context, ref, isbn: isbn);
       if (!mounted) return;
       if (workId != null) {
         context.pushReplacement(AppRoutes.book('id:$workId'));
