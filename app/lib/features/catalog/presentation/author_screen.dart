@@ -10,8 +10,10 @@ import '../../library/presentation/library_providers.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
+import 'cover_palette.dart';
 
-/// Author details: photo (with credit), dates, biography and known works.
+/// Author details: photo (with credit), dates, biography and known works,
+/// in the colours of the author's photo.
 /// "Books in your library" is added with the library in Phase 4.
 class AuthorScreen extends ConsumerWidget {
   const AuthorScreen({required this.authorKey, super.key});
@@ -22,15 +24,20 @@ class AuthorScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final author = ref.watch(authorDetailProvider(authorKey));
-    return Scaffold(
-      appBar: AppBar(),
-      body: author.when(
-        data: (a) => _AuthorView(author: a),
-        loading: () => LoadingState(label: l10n.loading),
-        error: (error, _) => ErrorState(
-          message: catalogErrorMessage(l10n, error),
-          retryLabel: l10n.retry,
-          onRetry: () => ref.invalidate(authorDetailProvider(authorKey)),
+    // The author's photo sets the colours of the whole page, as a book's
+    // cover does on its page; without one the app's colours stay.
+    return CoverThemed(
+      coverUrl: author.value?.photoUrl,
+      child: Scaffold(
+        appBar: AppBar(),
+        body: author.when(
+          data: (a) => _AuthorView(author: a),
+          loading: () => LoadingState(label: l10n.loading),
+          error: (error, _) => ErrorState(
+            message: catalogErrorMessage(l10n, error),
+            retryLabel: l10n.retry,
+            onRetry: () => ref.invalidate(authorDetailProvider(authorKey)),
+          ),
         ),
       ),
     );
@@ -69,6 +76,8 @@ class _AuthorView extends ConsumerWidget {
                     foregroundImage: author.photoUrl == null
                         ? null
                         : CachedNetworkImageProvider(author.photoUrl!),
+                    // A photo that won't load leaves the initial, quietly.
+                    onForegroundImageError: author.photoUrl == null ? null : (_, _) {},
                     child: Text(initial, style: context.textTheme.headlineLarge),
                   ),
                 ),

@@ -10,12 +10,13 @@ import { z } from "zod";
 import { parseInput } from "../catalog/callables";
 import { requireUid } from "../shared/auth";
 import { REGION } from "../shared/region";
+import { chapterCatalog } from "../chapterCatalog/instance";
 import { FirestoreAdminStore } from "./firestoreStore";
 import { AdminError, AdminService } from "./service";
 
 const isEmulator = process.env.FUNCTIONS_EMULATOR === "true";
 
-const options = {
+export const options = {
   region: REGION,
   enforceAppCheck: !isEmulator,
   maxInstances: 3,
@@ -51,7 +52,7 @@ const internalId = z.string().uuid();
 const text = (max: number) => z.string().max(max);
 const optionalText = (max: number) => text(max).nullable().optional();
 
-const WorkFields = z.object({
+export const WorkFields = z.object({
   title: z.string().trim().min(1).max(500).optional(),
   subtitle: optionalText(500),
   authors: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
@@ -121,13 +122,13 @@ const ResolveInput = z.object({
 });
 
 /** Maps admin errors to callable codes; hides unexpected internals. */
-async function handle<T>(run: () => Promise<T>): Promise<T> {
+export async function handle<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof HttpsError) throw error;
     if (error instanceof AdminError)
-      throw new HttpsError(error.code, error.message);
+      throw new HttpsError(error.code, error.message, error.details);
     logger.error("admin callable failed", {
       error: error instanceof Error ? error.stack : String(error),
     });
@@ -175,7 +176,14 @@ export const adminResolveReport = onCall(options, (request: CallableRequest) =>
 export const adminStats = onCall(options, (request: CallableRequest) =>
   handle(async () => {
     requireAdmin(request);
-    return admin().stats();
+    const [stats, chapterBooks, chapterAuthors, chapterSeries] =
+      await Promise.all([
+        admin().stats(),
+        chapterCatalog().count("books"),
+        chapterCatalog().count("authors"),
+        chapterCatalog().count("series"),
+      ]);
+    return { ...stats, chapterBooks, chapterAuthors, chapterSeries };
   }),
 );
 

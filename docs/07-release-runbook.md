@@ -1,5 +1,7 @@
 # Chapter — Release runbook
 
+Every change is deployed to staging and tried there before production: see [08-staging.md](08-staging.md).
+
 Everything a v1.0 release needs that can't be done from the repository, in order. Each step says who does it and how you know it worked.
 
 ## 1. Firebase production (blocker B1)

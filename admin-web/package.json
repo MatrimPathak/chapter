@@ -9,7 +9,10 @@
   "scripts": {
     "dev": "vite",
     "dev:emulators": "vite --mode emulators",
+    "dev:staging": "vite --mode staging",
     "build": "tsc --noEmit && vite build",
+    "build:staging": "tsc --noEmit && vite build --mode staging",
+    "build:deploy": "node scripts/build-for-deploy.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

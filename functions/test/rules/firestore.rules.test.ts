@@ -920,6 +920,10 @@ describe("catalog", () => {
         "catalog_reports/r1",
         "catalog_overrides/w1",
         "ops_stats/2026-12-04",
+        "chapter_works/w1",
+        "chapter_authors/a1",
+        "chapter_series/s1",
+        "chapter_isbn/9780306406157",
       ]) {
         // assertFails returns the permission error.
         expect(await assertFails(getDoc(doc(db, path)))).toBeDefined();

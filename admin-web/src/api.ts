@@ -2,11 +2,24 @@ import type {
   AdminStats,
   CatalogReport,
   CatalogWork,
+  ChapterAuthor,
+  ChapterAuthorPage,
+  ChapterBook,
+  ChapterKind,
+  ChapterSeries,
+  ChapterSeriesPage,
   ProviderRef,
   ReportStatus,
   SearchField,
   SearchResponse,
 } from "./types";
+
+/** What `chapterFind` returns for each kind. */
+export interface ChapterResults {
+  books: ChapterBook;
+  authors: ChapterAuthor;
+  series: ChapterSeries;
+}
 
 /** Calls the callable [name] with [data] and returns its result. */
 export type Caller = (name: string, data: unknown) => Promise<unknown>;
@@ -16,6 +29,8 @@ export class ApiError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** What the server sent with the error, e.g. choices to pick from. */
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -31,9 +46,9 @@ export function describeError(error: unknown): string {
     case "unauthenticated":
       return "Sign in again to continue.";
     case "already-exists":
-      return "Another book already has this ISBN. Merge the two instead.";
+      return error.message || "Another book already has this ISBN.";
     case "not-found":
-      return "That book isn't in Chapter's catalog.";
+      return error.message || "That book isn't in Chapter's catalog.";
     case "resource-exhausted":
       return "Too many requests for now. Wait a minute and try again.";
     case "unavailable":
@@ -83,6 +98,101 @@ export class AdminApi {
       fields,
     })) as { work: CatalogWork };
     return res.work;
+  }
+
+  // ─── Chapter's own catalogue ───
+
+  /** Adds a book (no [workId]) or edits one. Returns the saved book. */
+  async saveChapterBook(
+    fields: Record<string, unknown>,
+    workId?: string,
+  ): Promise<ChapterBook> {
+    const res = (await this.call("chapterUpsertBook", {
+      ...(workId ? { workId } : {}),
+      fields,
+    })) as { work: ChapterBook };
+    return res.work;
+  }
+
+  /** Adds an edition (no [editionId]) or edits one. Returns the book. */
+  async saveEdition(
+    workId: string,
+    fields: Record<string, unknown>,
+    editionId?: string,
+  ): Promise<ChapterBook> {
+    const res = (await this.call("chapterSaveEdition", {
+      workId,
+      ...(editionId ? { editionId } : {}),
+      fields,
+    })) as { work: ChapterBook };
+    return res.work;
+  }
+
+  async removeEdition(workId: string, editionId: string): Promise<ChapterBook> {
+    const res = (await this.call("chapterRemoveEdition", {
+      workId,
+      editionId,
+    })) as { work: ChapterBook };
+    return res.work;
+  }
+
+  async saveAuthor(
+    fields: Record<string, unknown>,
+    id?: string,
+  ): Promise<ChapterAuthor> {
+    const res = (await this.call("chapterUpsertAuthor", {
+      ...(id ? { id } : {}),
+      fields,
+    })) as { author: ChapterAuthor };
+    return res.author;
+  }
+
+  async saveSeries(
+    fields: Record<string, unknown>,
+    id?: string,
+  ): Promise<ChapterSeries> {
+    const res = (await this.call("chapterUpsertSeries", {
+      ...(id ? { id } : {}),
+      fields,
+    })) as { series: ChapterSeries };
+    return res.series;
+  }
+
+  async getChapterBook(id: string): Promise<ChapterBook> {
+    const res = (await this.call("chapterGet", { kind: "books", id })) as {
+      work: ChapterBook;
+    };
+    return res.work;
+  }
+
+  getAuthorPage(id: string): Promise<ChapterAuthorPage> {
+    return this.call("chapterGet", {
+      kind: "authors",
+      id,
+    }) as Promise<ChapterAuthorPage>;
+  }
+
+  getSeriesPage(id: string): Promise<ChapterSeriesPage> {
+    return this.call("chapterGet", {
+      kind: "series",
+      id,
+    }) as Promise<ChapterSeriesPage>;
+  }
+
+  /** Books, authors or series matching [text]; the newest when it's empty. */
+  async findChapter<K extends ChapterKind>(
+    kind: K,
+    text: string,
+  ): Promise<ChapterResults[K][]> {
+    const res = (await this.call("chapterFind", { kind, text })) as {
+      results?: ChapterResults[K][];
+    };
+    return res.results ?? [];
+  }
+
+  /** Deletes a book, or an author or series no book names. Permanent. */
+  async deleteChapter(kind: ChapterKind, id: string): Promise<void> {
+    await this.call("chapterDelete", { kind, id });
   }
 
   /** Folds [duplicateId] into [keepId]. Returns the kept book. */

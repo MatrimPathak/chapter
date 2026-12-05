@@ -72,15 +72,21 @@ export function startFirebase(): Firebase {
   return { app, auth, functions };
 }
 
-/** Turns `functions/permission-denied` into `permission-denied`. */
+/**
+ * Turns `functions/permission-denied` into `permission-denied`, and drops the
+ * HTTP status the SDK adds to the server's message.
+ */
 export function toApiError(error: unknown): ApiError {
   const e = error as { code?: unknown; message?: unknown };
   const code =
     typeof e?.code === "string"
       ? e.code.replace(/^functions\//, "")
       : "unknown";
-  const message = typeof e?.message === "string" ? e.message : "";
-  return new ApiError(code, message);
+  // The SDK appends the HTTP status, e.g. "… instead. [409]".
+  const message =
+    typeof e?.message === "string" ? e.message.replace(/\s\[\d{3}\]$/, "") : "";
+  const details = (error as { details?: unknown } | null)?.details;
+  return new ApiError(code, message, details);
 }
 
 export function callerFor(functions: Functions): Caller {

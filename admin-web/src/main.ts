@@ -16,7 +16,16 @@ import {
 } from "./firebase";
 import { accessFor } from "./gate";
 import { hrefFor, navKey, parseRoute, type Route } from "./routes";
-import { addView, editView } from "./views/bookForm";
+import { initTheme, themeToggle } from "./theme";
+import { editView } from "./views/bookForm";
+import { catalogueView } from "./views/catalogue";
+import { chapterAddView, chapterBookView } from "./views/chapterBook";
+import {
+  authorView,
+  authorsView,
+  seriesListView,
+  seriesView,
+} from "./views/chapterPeople";
 import type { ViewContext } from "./views/context";
 import { findView } from "./views/find";
 import { mergeView } from "./views/merge";
@@ -28,7 +37,26 @@ const root = document.getElementById("app")!;
 const NAV: { key: string; label: string; route: Route }[] = [
   { key: "overview", label: "At a glance", route: { name: "overview" } },
   { key: "add", label: "Add a book", route: { name: "add" } },
-  { key: "find", label: "Find and edit", route: { name: "find", query: "" } },
+  {
+    key: "catalogue",
+    label: "Your books",
+    route: { name: "catalogue", query: "" },
+  },
+  {
+    key: "authors",
+    label: "Authors",
+    route: { name: "authors", query: "" },
+  },
+  {
+    key: "seriesList",
+    label: "Series",
+    route: { name: "seriesList", query: "" },
+  },
+  {
+    key: "find",
+    label: "Hardcover catalog",
+    route: { name: "find", query: "" },
+  },
   {
     key: "reports",
     label: "Reported issues",
@@ -204,6 +232,7 @@ function shell(
           },
           "Sign out",
         ),
+        themeToggle(),
       ),
     ),
     content,
@@ -227,7 +256,19 @@ function viewFor(ctx: ViewContext, route: Route): HTMLElement {
     case "overview":
       return overviewView(ctx);
     case "add":
-      return addView(ctx);
+      return chapterAddView(ctx);
+    case "catalogue":
+      return catalogueView(ctx, route.query);
+    case "book":
+      return chapterBookView(ctx, route.id);
+    case "authors":
+      return authorsView(ctx, route.query);
+    case "author":
+      return authorView(ctx, route.id);
+    case "seriesList":
+      return seriesListView(ctx, route.query);
+    case "series":
+      return seriesView(ctx, route.id);
     case "edit":
       return editView(ctx, route.id);
     case "find":
@@ -296,4 +337,5 @@ function start(): void {
   });
 }
 
+initTheme();
 start();

@@ -1,14 +1,32 @@
 # Chapter Admin (website)
 
 The catalog tools from the app's **Profile → Admin** page, as a standalone
-website: at-a-glance stats, add a book, find and edit any catalog book, merge
+website: at-a-glance stats, Chapter's own catalogue (books with their
+editions, authors with bios and photos, series in reading order), corrections to any book in the Hardcover catalog, merging
 duplicates, and the reported-issues queue.
 
-It has no backend of its own. Every action calls the same Cloud Functions as
-the app (`adminStats`, `adminUpsertWork`, `adminMergeWorks`,
-`adminListReports`, `adminResolveReport`, plus `catalogSearch` and
-`catalogGetWork`), and they check the Firebase `admin` custom claim on every
-call. The site only decides what to show.
+Books you add go into Chapter's own catalogue (`chapter_works`), kept apart
+from the catalog cached from Hardcover (`catalog_works`), so an ISBN Hardcover
+already has is no conflict. Readers don't see your catalogue yet.
+
+The book form picks authors and series as you type (with "Add … as a new
+author/series" opening their form in a dialog), takes genres, tropes and moods
+as pills (type ";"), lets you add several editions at once, each with its own
+title, subtitle, description and cover (Edition 1 shows the book's details as
+placeholder text, later editions show Edition 1's; audiobook length and
+narrators are asked only for audio formats), and shows a phone-sized preview of the
+book's page beside it, laid out like the app's book page (colours from the
+cover, light or dark). A sidebar button switches the site between light and
+dark mode. Descriptions and bios use a rich-text editor; they're
+stored as a checked document (`descriptionRich`, `bioRich`), never HTML.
+
+It has no backend of its own. Every action calls Cloud Functions
+(`adminStats`, `chapterUpsertBook`, `chapterSaveEdition`,
+`chapterRemoveEdition`, `chapterUpsertAuthor`, `chapterUpsertSeries`,
+`chapterGet`, `chapterFind`, `chapterDelete`, `adminUpsertWork`, `adminMergeWorks`, `adminListReports`,
+`adminResolveReport`, plus `catalogSearch` and `catalogGetWork`), and they
+check the Firebase `admin` custom claim on every call. The site only decides
+what to show.
 
 Stack: Vite + TypeScript + the Firebase JS SDK, no UI framework. Colours and
 type follow the app's design system, light and dark.
@@ -22,6 +40,12 @@ firebase emulators:start --only auth,firestore,functions --project demo-chapter
 npm ci
 npm run dev:emulators   # http://localhost:5175
 ```
+
+Against the staging project instead (fill in `.env.staging` first; see
+`docs/08-staging.md`): `npm run dev:staging`. `firebase deploy --only hosting
+--project staging` builds with `.env.staging`, and `--project prod` with
+`.env.local` (`scripts/build-for-deploy.mjs`); any other project, or an empty
+setting, stops the deploy.
 
 In the Auth emulator, create a user and give it the claim
 (`customAttributes: {"admin": true}`), then sign in. App Check is skipped in

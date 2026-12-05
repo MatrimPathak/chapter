@@ -3,6 +3,13 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**", "coverage/**"] },
+  {
+    // Node scripts run by the Hosting deploy.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { process: "readonly", console: "readonly" },
+    },
+  },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {

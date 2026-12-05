@@ -1,0 +1,541 @@
+import { isValidPublishedDate } from "./bookForm";
+import { formatSeriesNumber } from "./ids";
+import { ApiError } from "./api";
+import type {
+  Ambiguity,
+  ChapterAuthor,
+  ChapterBook,
+  ChapterEdition,
+  ChapterSeries,
+  Contributor,
+  ContributorRole,
+  RichDocument,
+} from "./types";
+import { isEmptyDoc } from "./rich";
+
+/**
+ * The forms for Chapter's own catalogue (books, editions, authors, series),
+ * as plain data. Adding sends every filled field; editing sends only what
+ * changed, with emptied fields set to null (lists to []), the same rule as
+ * the Hardcover-catalog form in bookForm.ts.
+ */
+
+export type FieldKind =
+  "text" | "longtext" | "list" | "int" | "date" | "url" | "select";
+
+export interface FieldSpec {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  required?: boolean;
+  hint?: string;
+  /** For `select`: value → label. */
+  options?: [string, string][];
+  /** Name in the callable's fields, when it differs from [key]. */
+  sendAs?: string;
+}
+
+export type Values = Record<string, string>;
+
+export type Result =
+  | { ok: true; fields: Record<string, unknown> }
+  | { ok: false; error: string; field: string };
+
+export const FORM_MESSAGES = {
+  required: (label: string) => `${label} is needed.`,
+  int: (label: string) => `${label} must be a whole number above 0.`,
+  date: "Write the date as YYYY, YYYY-MM or YYYY-MM-DD.",
+  url: "Links must start with https://",
+  seriesNumber: "The series number must be a number, like 3 or 2.5.",
+  seriesName: "Choose a series for that number, or empty the number.",
+  audio: "Hours and minutes must be whole numbers.",
+} as const;
+
+// ─── Field lists ───
+
+export const FORMAT_OPTIONS: [string, string][] = [
+  ["paperback", "Paperback"],
+  ["hardcover", "Hardcover"],
+  ["massMarket", "Mass market paperback"],
+  ["ebook", "Ebook"],
+  ["kindle", "Kindle"],
+  ["epub", "EPUB"],
+  ["audiobook", "Audiobook"],
+  ["audible", "Audible"],
+  ["other", "Other"],
+];
+
+export const BOOK_FIELDS: FieldSpec[] = [
+  { key: "title", label: "Title", kind: "text", required: true },
+  { key: "subtitle", label: "Subtitle", kind: "text" },
+  {
+    key: "firstPublishedDate",
+    label: "First published",
+    kind: "date",
+    hint: "YYYY, YYYY-MM or YYYY-MM-DD",
+  },
+  {
+    key: "coverUrl",
+    label: "Cover image link",
+    kind: "url",
+    hint: "https://… Editions without their own cover use this one.",
+  },
+];
+
+/**
+ * Languages an edition can be in, as the ISO 639-1 codes the catalogue
+ * stores. English first, then by name. An edition saved with another code
+ * keeps it (the form adds it to the list).
+ */
+export const LANGUAGE_OPTIONS: [string, string][] = [
+  ["", "Not set"],
+  ["en", "English"],
+  ...(
+    [
+      ["ar", "Arabic"],
+      ["bn", "Bengali"],
+      ["ca", "Catalan"],
+      ["zh", "Chinese"],
+      ["cs", "Czech"],
+      ["da", "Danish"],
+      ["nl", "Dutch"],
+      ["fi", "Finnish"],
+      ["fr", "French"],
+      ["de", "German"],
+      ["el", "Greek"],
+      ["gu", "Gujarati"],
+      ["he", "Hebrew"],
+      ["hi", "Hindi"],
+      ["hu", "Hungarian"],
+      ["id", "Indonesian"],
+      ["it", "Italian"],
+      ["ja", "Japanese"],
+      ["kn", "Kannada"],
+      ["ko", "Korean"],
+      ["ms", "Malay"],
+      ["ml", "Malayalam"],
+      ["mr", "Marathi"],
+      ["no", "Norwegian"],
+      ["fa", "Persian"],
+      ["pl", "Polish"],
+      ["pt", "Portuguese"],
+      ["pa", "Punjabi"],
+      ["ro", "Romanian"],
+      ["ru", "Russian"],
+      ["es", "Spanish"],
+      ["sw", "Swahili"],
+      ["sv", "Swedish"],
+      ["ta", "Tamil"],
+      ["te", "Telugu"],
+      ["th", "Thai"],
+      ["tr", "Turkish"],
+      ["uk", "Ukrainian"],
+      ["ur", "Urdu"],
+      ["vi", "Vietnamese"],
+    ] as [string, string][]
+  ).sort((a, b) => a[1].localeCompare(b[1])),
+];
+
+/** "English" for "en"; other codes as they are. */
+export function languageLabel(code: string): string {
+  return LANGUAGE_OPTIONS.find(([v]) => v === code)?.[1] ?? code;
+}
+
+export const EDITION_FIELDS: FieldSpec[] = [
+  { key: "title", label: "Edition title", kind: "text" },
+  { key: "subtitle", label: "Edition subtitle", kind: "text" },
+  { key: "format", label: "Format", kind: "select", options: FORMAT_OPTIONS },
+  { key: "isbn", label: "ISBN", kind: "text", hint: "ISBN-10 or ISBN-13" },
+  { key: "publisher", label: "Publisher", kind: "text" },
+  {
+    key: "publishedDate",
+    label: "Published",
+    kind: "date",
+    hint: "YYYY, YYYY-MM or YYYY-MM-DD",
+  },
+  { key: "pageCount", label: "Pages", kind: "int" },
+  {
+    key: "language",
+    label: "Language",
+    kind: "select",
+    options: LANGUAGE_OPTIONS,
+  },
+  {
+    key: "coverUrl",
+    label: "Cover image link",
+    kind: "url",
+    hint: "https://…",
+  },
+];
+
+/** People besides the author, per edition; each list becomes `contributors`. */
+export const CONTRIBUTOR_FIELDS: (FieldSpec & { role: ContributorRole })[] = [
+  {
+    key: "narrators",
+    label: "Narrators",
+    kind: "list",
+    role: "narrator",
+    hint: "Separate with commas.",
+  },
+  {
+    key: "illustrators",
+    label: "Illustrators",
+    kind: "list",
+    role: "illustrator",
+  },
+  {
+    key: "translators",
+    label: "Translators",
+    kind: "list",
+    role: "translator",
+  },
+];
+
+export const AUTHOR_FIELDS: FieldSpec[] = [
+  { key: "name", label: "Name", kind: "text", required: true },
+  {
+    key: "disambiguation",
+    label: "Tells them apart",
+    kind: "text",
+    hint: "Only needed when two authors share a name, e.g. the historian.",
+  },
+  { key: "photoUrl", label: "Photo link", kind: "url", hint: "https://…" },
+  {
+    key: "photoCredit",
+    label: "Photo credit",
+    kind: "text",
+    hint: "Who took or owns the photo",
+  },
+  {
+    key: "birthDate",
+    label: "Born",
+    kind: "date",
+    hint: "YYYY, YYYY-MM or YYYY-MM-DD",
+  },
+  {
+    key: "deathDate",
+    label: "Died",
+    kind: "date",
+    hint: "YYYY, YYYY-MM or YYYY-MM-DD",
+  },
+];
+
+export const SERIES_FIELDS: FieldSpec[] = [
+  { key: "name", label: "Name", kind: "text", required: true },
+  {
+    key: "isCompleted",
+    label: "Every book is out",
+    kind: "select",
+    options: [
+      ["", "Don't know"],
+      ["yes", "Yes, it's complete"],
+      ["no", "No, more to come"],
+    ],
+  },
+  {
+    key: "plannedCount",
+    label: "Main books planned",
+    kind: "int",
+    hint: "In all, counting those not out yet",
+  },
+];
+
+// ─── Opening values ───
+
+const s = (v: string | number | null | undefined) =>
+  v === null || v === undefined ? "" : String(v);
+
+export function bookValues(book: ChapterBook | null): Values {
+  return {
+    title: s(book?.title),
+    subtitle: s(book?.subtitle),
+    firstPublishedDate: s(book?.firstPublishedDate),
+    coverUrl: s(book?.coverUrl),
+    defaultEditionId: s(book?.defaultEditionId),
+  };
+}
+
+export function editionValues(e: ChapterEdition | null): Values {
+  const secs = e?.audioDurationSec ?? null;
+  return {
+    title: s(e?.title),
+    subtitle: s(e?.subtitle),
+    format: e?.format ?? "paperback",
+    isbn: s(e?.isbn13 ?? e?.isbn10),
+    publisher: s(e?.publisher),
+    publishedDate: s(e?.publishedDate),
+    pageCount: s(e?.pageCount),
+    language: s(e?.language),
+    coverUrl: s(e?.coverUrl),
+    audioHours: secs === null ? "" : String(Math.floor(secs / 3600)),
+    audioMinutes: secs === null ? "" : String(Math.round((secs % 3600) / 60)),
+    ...Object.fromEntries(
+      CONTRIBUTOR_FIELDS.map((f) => [
+        f.key,
+        (e?.contributors ?? [])
+          .filter((c) => c.role === f.role)
+          .map((c) => c.name)
+          .join(", "),
+      ]),
+    ),
+  };
+}
+
+export function authorValues(a: ChapterAuthor | null): Values {
+  return {
+    name: s(a?.name),
+    disambiguation: s(a?.disambiguation),
+    photoUrl: s(a?.photoUrl),
+    photoCredit: s(a?.photoCredit),
+    birthDate: s(a?.birthDate),
+    deathDate: s(a?.deathDate),
+  };
+}
+
+export function seriesValues(x: ChapterSeries | null): Values {
+  const completed =
+    x?.isCompleted === true ? "yes" : x?.isCompleted === false ? "no" : "";
+  return {
+    name: s(x?.name),
+    isCompleted: completed,
+    plannedCount: s(x?.plannedCount),
+  };
+}
+
+// ─── Building the callable's fields ───
+
+function list(v: string): string[] {
+  return v
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+}
+
+/** The value a field sends, or an error message. */
+function parse(
+  spec: FieldSpec,
+  text: string,
+): { value: unknown } | { error: string } {
+  const v = text.trim();
+  if (spec.required && !v) return { error: FORM_MESSAGES.required(spec.label) };
+  switch (spec.kind) {
+    case "list":
+      return { value: list(v) };
+    case "int":
+      if (!v) return { value: null };
+      if (!/^\d+$/.test(v) || Number(v) < 1)
+        return { error: FORM_MESSAGES.int(spec.label) };
+      return { value: Number(v) };
+    case "date":
+      if (v && !isValidPublishedDate(v)) return { error: FORM_MESSAGES.date };
+      return { value: v || null };
+    case "url":
+      if (v && !v.startsWith("https://")) return { error: FORM_MESSAGES.url };
+      return { value: v || null };
+    default:
+      return { value: v || null };
+  }
+}
+
+const isEmpty = (v: unknown) =>
+  v === null || (Array.isArray(v) && v.length === 0);
+
+/**
+ * The fields to send for [specs]: every filled one when adding ([isNew]),
+ * otherwise those that changed from [initial] (emptied ones as null or []).
+ */
+export function buildFields(
+  specs: FieldSpec[],
+  values: Values,
+  initial: Values,
+  isNew: boolean,
+): Result {
+  const fields: Record<string, unknown> = {};
+  for (const spec of specs) {
+    const parsed = parse(spec, values[spec.key] ?? "");
+    if ("error" in parsed)
+      return { ok: false, error: parsed.error, field: spec.key };
+    const changed =
+      (values[spec.key] ?? "").trim() !== (initial[spec.key] ?? "").trim();
+    if (isNew ? isEmpty(parsed.value) : !changed) continue;
+    fields[spec.sendAs ?? spec.key] = parsed.value;
+  }
+  return { ok: true, fields };
+}
+
+/** One series a book is in, as the form holds it. */
+export interface SeriesRow {
+  /** The series picked; absent until one is. */
+  seriesId?: string;
+  name: string;
+  position: string;
+  /** "auto": whole numbers are main books; "main"; "extra" (novella, companion). */
+  role: "auto" | "main" | "extra";
+}
+
+export function seriesRows(book: ChapterBook | null): SeriesRow[] {
+  return (book?.series ?? []).map((x) => ({
+    ...(x.seriesId ? { seriesId: x.seriesId } : {}),
+    name: x.name,
+    position: formatSeriesNumber(x.position),
+    role: x.isPrimary ? "main" : "extra",
+  }));
+}
+
+/** The `series` field, or null when it didn't change (or, adding, is empty). */
+export function buildSeries(
+  rows: SeriesRow[],
+  initial: SeriesRow[],
+  isNew: boolean,
+):
+  | { ok: true; series: Record<string, unknown>[] | null }
+  | { ok: false; error: string; index: number } {
+  const out: Record<string, unknown>[] = [];
+  for (const [index, row] of rows.entries()) {
+    const pos = row.position.trim();
+    if (!row.seriesId) {
+      if (pos) return { ok: false, error: FORM_MESSAGES.seriesName, index };
+      continue;
+    }
+    const position = pos ? Number(pos) : null;
+    if (position !== null && (!Number.isFinite(position) || position < 0))
+      return { ok: false, error: FORM_MESSAGES.seriesNumber, index };
+    const link: Record<string, unknown> = {
+      name: row.name.trim(),
+      seriesId: row.seriesId,
+      position,
+    };
+    if (row.role !== "auto") link.isPrimary = row.role === "main";
+    out.push(link);
+  }
+  const key = (r: SeriesRow[]) =>
+    JSON.stringify(
+      r
+        .filter((x) => x.seriesId)
+        .map((x) => [x.seriesId, x.position.trim(), x.role]),
+    );
+  if (isNew) return { ok: true, series: out.length ? out : null };
+  return { ok: true, series: key(rows) === key(initial) ? null : out };
+}
+
+/** The `authors` field: each picked author by id. */
+export function buildAuthors(
+  picked: { id: string; name: string }[],
+): { name: string; id: string }[] {
+  return picked.map((p) => ({ name: p.name, id: p.id }));
+}
+
+/** Whether two lists hold the same things in the same order. */
+export function sameList<T>(a: readonly T[], b: readonly T[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * A rich-text field to send: [doc] (null when it has no text) when adding
+ * and it has text, or when editing and it differs from [before]; otherwise
+ * undefined (leave it).
+ */
+export function richField(
+  doc: RichDocument,
+  before: RichDocument,
+  isNew: boolean,
+): RichDocument | null | undefined {
+  const value = isEmptyDoc(doc) ? null : doc;
+  if (isNew) return value ?? undefined;
+  const was = isEmptyDoc(before) ? null : before;
+  return JSON.stringify(value) === JSON.stringify(was) ? undefined : value;
+}
+
+/** The audiobook length in seconds from hours and minutes; null when both empty. */
+export function audioSeconds(
+  hours: string,
+  minutes: string,
+): { ok: true; value: number | null } | { ok: false } {
+  const h = hours.trim();
+  const m = minutes.trim();
+  if (!h && !m) return { ok: true, value: null };
+  if ((h && !/^\d+$/.test(h)) || (m && !/^\d+$/.test(m))) return { ok: false };
+  const total = Number(h || 0) * 3600 + Number(m || 0) * 60;
+  return { ok: true, value: total > 0 ? total : null };
+}
+
+/**
+ * An edition's fields: the spec'd ones plus its audiobook length. For a new
+ * edition every filled field; for an edit only what changed.
+ */
+export function buildEdition(
+  values: Values,
+  initial: Values,
+  isNew: boolean,
+): Result {
+  const base = buildFields(EDITION_FIELDS, values, initial, isNew);
+  if (!base.ok) return base;
+  const audio = audioSeconds(
+    values.audioHours ?? "",
+    values.audioMinutes ?? "",
+  );
+  if (!audio.ok)
+    return { ok: false, error: FORM_MESSAGES.audio, field: "audioHours" };
+  const before = audioSeconds(
+    initial.audioHours ?? "",
+    initial.audioMinutes ?? "",
+  );
+  const was = before.ok ? before.value : null;
+  if (isNew ? audio.value !== null : audio.value !== was)
+    base.fields.audioDurationSec = audio.value;
+  const people = (v: Values): Contributor[] =>
+    CONTRIBUTOR_FIELDS.flatMap((f) =>
+      list(v[f.key] ?? "").map((name) => ({ name, role: f.role })),
+    );
+  const now = people(values);
+  if (
+    isNew
+      ? now.length > 0
+      : JSON.stringify(now) !== JSON.stringify(people(initial))
+  )
+    base.fields.contributors = now;
+  // A new edition always says its format.
+  if (isNew) base.fields.format = values.format || "paperback";
+  return base;
+}
+
+/** Lower-case and single-spaced, to match a typed name to a pick. */
+export function nameKey(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** The choices in [error], when the server asks which author or series was meant. */
+export function ambiguityOf(error: unknown): Ambiguity | null {
+  if (!(error instanceof ApiError)) return null;
+  const a = (error.details as { ambiguous?: Ambiguity } | null | undefined)
+    ?.ambiguous;
+  return a && Array.isArray(a.choices) && a.choices.length > 0 ? a : null;
+}
+
+/** The series form's fields, with "yes"/"no"/"" as true/false/null. */
+export function buildSeriesFields(
+  values: Values,
+  initial: Values,
+  isNew: boolean,
+): Result {
+  const r = buildFields(SERIES_FIELDS, values, initial, isNew);
+  if (!r.ok) return r;
+  if ("isCompleted" in r.fields) {
+    const v = r.fields.isCompleted;
+    r.fields.isCompleted = v === "yes" ? true : v === "no" ? false : null;
+  }
+  return r;
+}
+
+/** "10 h 5 min", "45 min", or "" for an audiobook length in seconds. */
+export function formatDuration(secs: number | null | undefined): string {
+  if (!secs) return "";
+  const h = Math.floor(secs / 3600);
+  const m = Math.round((secs % 3600) / 60);
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+export function formatLabel(format: string): string {
+  return FORMAT_OPTIONS.find(([v]) => v === format)?.[1] ?? format;
+}

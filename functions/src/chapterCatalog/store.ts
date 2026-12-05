@@ -1,0 +1,251 @@
+/**
+ * Chapter's own catalogue: books, authors and series an admin adds, kept
+ * apart from the catalog cached from Hardcover and the other providers
+ * (`catalog_*`). No provider reads or writes it, and readers don't see it
+ * yet: it is built up in the admin tools until the app switches over to it.
+ */
+import type { CatalogEdition, CatalogWork } from "../catalog/types";
+import type { RichDocument } from "./rich";
+
+interface Stamped {
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  /** Word prefixes for search (see service.ts `searchKeysOf`). */
+  searchKeys: string[];
+}
+
+export const CONTRIBUTOR_ROLES = [
+  "narrator",
+  "illustrator",
+  "translator",
+] as const;
+export type ContributorRole = (typeof CONTRIBUTOR_ROLES)[number];
+
+/** Someone besides the author who made an edition: a narrator, illustrator or translator. */
+export interface Contributor {
+  name: string;
+  role: ContributorRole;
+}
+
+export interface ChapterEdition extends CatalogEdition {
+  /** This edition's own title, subtitle and description; null = the book's. */
+  title: string | null;
+  subtitle: string | null;
+  description: string | null;
+  descriptionRich: RichDocument | null;
+  contributors: Contributor[];
+}
+
+/** A book: a catalog work plus its links, tags and who made it. */
+export interface ChapterBook extends Omit<CatalogWork, "editions">, Stamped {
+  editions: ChapterEdition[];
+  /** The description as rich text; `description` holds its plain text. */
+  descriptionRich: RichDocument | null;
+  /** "Enemies to lovers", "Found family"; genres and moods are pills too. */
+  tropes: string[];
+  /** "Cosy", "Dark", "Hopeful". */
+  moods: string[];
+  /** Every author's id, for an author's books. */
+  authorIds: string[];
+  /** Every series' id, for a series' books. */
+  seriesIds: string[];
+}
+
+export interface ChapterAuthor extends Stamped {
+  id: string;
+  name: string;
+  /** The name lower-cased without accents, to link a typed name to it. */
+  nameKey: string;
+  /** Tells two authors of the same name apart, e.g. "the historian". */
+  disambiguation: string | null;
+  bio: string | null;
+  /** The bio as rich text; `bio` holds its plain text. */
+  bioRich: RichDocument | null;
+  photoUrl: string | null;
+  photoCredit: string | null;
+  /** YYYY, YYYY-MM or YYYY-MM-DD. */
+  birthDate: string | null;
+  deathDate: string | null;
+}
+
+export interface ChapterSeries extends Stamped {
+  id: string;
+  name: string;
+  nameKey: string;
+  description: string | null;
+  descriptionRich: RichDocument | null;
+  /** Every book is out; null when unknown. */
+  isCompleted: boolean | null;
+  /** Main books planned in all, when known. */
+  plannedCount: number | null;
+}
+
+export type ChapterKind = "books" | "authors" | "series";
+export type ChapterRecord = ChapterBook | ChapterAuthor | ChapterSeries;
+export type RecordOf<K extends ChapterKind> = K extends "books"
+  ? ChapterBook
+  : K extends "authors"
+    ? ChapterAuthor
+    : ChapterSeries;
+
+export interface ChapterIsbnHit {
+  workId: string;
+  editionId: string;
+}
+
+/** Another book of Chapter's catalogue already has [isbn13]. */
+export class ChapterIsbnTaken extends Error {
+  constructor(
+    readonly isbn13: string,
+    readonly workId: string,
+  ) {
+    super(`ISBN ${isbn13} already belongs to ${workId}`);
+  }
+}
+
+/** Persistence for Chapter's catalogue: Firestore in production, memory in tests. */
+export interface ChapterStore {
+  get<K extends ChapterKind>(kind: K, id: string): Promise<RecordOf<K> | null>;
+  /**
+   * Writes [book] and keeps the ISBN index in step with its editions (new
+   * ISBNs claimed, removed ones freed), in one transaction. Throws
+   * [ChapterIsbnTaken] when another book already has one of them.
+   */
+  saveBook(book: ChapterBook): Promise<void>;
+  saveAuthor(author: ChapterAuthor): Promise<void>;
+  saveSeries(series: ChapterSeries): Promise<void>;
+  /** Removes a book and frees its ISBNs, in one transaction. */
+  deleteBook(id: string): Promise<void>;
+  deleteRecord(kind: "authors" | "series", id: string): Promise<void>;
+  findByIsbn(isbn13: string): Promise<ChapterIsbnHit | null>;
+  /** Authors or series whose `nameKey` is exactly [nameKey]. */
+  findByName(
+    kind: "authors" | "series",
+    nameKey: string,
+  ): Promise<ChapterAuthor[] | ChapterSeries[]>;
+  /** Books linked to an author (`authorIds`) or a series (`seriesIds`). */
+  booksLinkedTo(
+    field: "authorIds" | "seriesIds",
+    id: string,
+    limit: number,
+  ): Promise<ChapterBook[]>;
+  /** Newest first. */
+  listNewest<K extends ChapterKind>(
+    kind: K,
+    limit: number,
+  ): Promise<RecordOf<K>[]>;
+  /** Records whose `searchKeys` contain [key]. */
+  findByKey<K extends ChapterKind>(
+    kind: K,
+    key: string,
+    limit: number,
+  ): Promise<RecordOf<K>[]>;
+  count(kind: ChapterKind): Promise<number>;
+}
+
+export class MemoryChapterStore implements ChapterStore {
+  readonly books = new Map<string, ChapterBook>();
+  readonly authors = new Map<string, ChapterAuthor>();
+  readonly series = new Map<string, ChapterSeries>();
+  readonly isbns = new Map<string, ChapterIsbnHit>();
+
+  private table<K extends ChapterKind>(kind: K): Map<string, RecordOf<K>> {
+    return (
+      kind === "books"
+        ? this.books
+        : kind === "authors"
+          ? this.authors
+          : this.series
+    ) as Map<string, RecordOf<K>>;
+  }
+
+  async get<K extends ChapterKind>(kind: K, id: string) {
+    const r = this.table(kind).get(id);
+    return r ? structuredClone(r) : null;
+  }
+
+  async saveBook(book: ChapterBook) {
+    const hits = isbnHitsOf(book);
+    for (const isbn of hits.keys()) {
+      const owner = this.isbns.get(isbn);
+      if (owner && owner.workId !== book.id)
+        throw new ChapterIsbnTaken(isbn, owner.workId);
+    }
+    const previous = this.books.get(book.id);
+    if (previous)
+      for (const isbn of isbnHitsOf(previous).keys())
+        if (!hits.has(isbn)) this.isbns.delete(isbn);
+    for (const [isbn, hit] of hits) this.isbns.set(isbn, hit);
+    this.books.set(book.id, structuredClone(book));
+  }
+
+  async saveAuthor(author: ChapterAuthor) {
+    this.authors.set(author.id, structuredClone(author));
+  }
+
+  async saveSeries(series: ChapterSeries) {
+    this.series.set(series.id, structuredClone(series));
+  }
+
+  async deleteBook(id: string) {
+    const book = this.books.get(id);
+    if (!book) return;
+    for (const isbn of isbnHitsOf(book).keys())
+      if (this.isbns.get(isbn)?.workId === id) this.isbns.delete(isbn);
+    this.books.delete(id);
+  }
+
+  async deleteRecord(kind: "authors" | "series", id: string) {
+    this.table(kind).delete(id);
+  }
+
+  async findByIsbn(isbn13: string) {
+    return this.isbns.get(isbn13) ?? null;
+  }
+
+  async findByName(kind: "authors" | "series", nameKey: string) {
+    return [...this.table(kind).values()]
+      .filter((r) => r.nameKey === nameKey)
+      .map((r) => structuredClone(r)) as ChapterAuthor[] | ChapterSeries[];
+  }
+
+  async booksLinkedTo(
+    field: "authorIds" | "seriesIds",
+    id: string,
+    limit: number,
+  ) {
+    return [...this.books.values()]
+      .filter((b) => b[field].includes(id))
+      .slice(0, limit)
+      .map((b) => structuredClone(b));
+  }
+
+  async listNewest<K extends ChapterKind>(kind: K, limit: number) {
+    return [...this.table(kind).values()]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit)
+      .map((r) => structuredClone(r));
+  }
+
+  async findByKey<K extends ChapterKind>(kind: K, key: string, limit: number) {
+    return [...this.table(kind).values()]
+      .filter((r) => r.searchKeys.includes(key))
+      .slice(0, limit)
+      .map((r) => structuredClone(r));
+  }
+
+  async count(kind: ChapterKind) {
+    return this.table(kind).size;
+  }
+}
+
+/** Each ISBN-13 of [book]'s editions with the edition that has it. */
+export function isbnHitsOf(book: ChapterBook): Map<string, ChapterIsbnHit> {
+  const out = new Map<string, ChapterIsbnHit>();
+  for (const e of book.editions)
+    if (e.isbn13 && !out.has(e.isbn13))
+      out.set(e.isbn13, { workId: book.id, editionId: e.id });
+  return out;
+}

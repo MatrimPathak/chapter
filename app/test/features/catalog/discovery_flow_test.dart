@@ -1,18 +1,28 @@
+import 'dart:io';
+
+import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/core/error/result.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
+import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import '../../helpers/fake_auth_repository.dart';
 import '../../helpers/fake_catalog.dart';
 import '../../helpers/test_app.dart';
 
-Future<FakeCatalogRepository> openSearch(WidgetTester tester, {FakeCatalogRepository? repo}) async {
+Future<FakeCatalogRepository> openSearch(
+  WidgetTester tester, {
+  FakeCatalogRepository? repo,
+  CoverSchemeLoader? coverLoader,
+}) async {
   final catalog = repo ?? FakeCatalogRepository();
   await pumpChapterApp(
     tester,
     auth: FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
     catalog: catalog,
+    coverLoader: coverLoader,
   );
   await tester.tap(find.text('Start reading'));
   await settle(tester);
@@ -57,7 +67,8 @@ void main() {
 
     await tester.tap(find.text('The Deal').last);
     await settle(tester);
-    expect(find.text('The international sensation'), findsNothing);
+    // An English subtitle on an English book is shown.
+    expect(find.text('The international sensation'), findsOneWidget);
     expect(find.text('Book 1 of Off-Campus'), findsOneWidget);
     expect(find.text('374 pages · 2015'), findsOneWidget);
     expect(find.text('Add to library'), findsOneWidget);
@@ -66,6 +77,74 @@ void main() {
     await tester.tap(find.widgetWithText(InkWell, 'Elle Kennedy').last);
     await settle(tester);
     expect(find.textContaining('New York Times bestselling'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets("the author page takes its colours from the author's photo", (tester) async {
+    // The photo is cached on disk; give the cache a temporary folder.
+    final dir = Directory.systemTemp.createTempSync('photos');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    PathProviderPlatform.instance = _Paths(dir.path);
+    final red = ColorScheme.fromSeed(
+      seedColor: const Color(0xFFB3261E),
+      dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+    );
+    final asked = <String>[];
+    final repo = FakeCatalogRepository()
+      ..onSearch = ((q, _, page) => Result.ok(
+        SearchPage(
+          results: [summary('The Deal', ext: 'OL42430111W', year: 2015)],
+          page: page,
+        ),
+      ))
+      ..author = const CatalogAuthor(
+        id: '01a1a6e7-0000-7000-8000-000000000001',
+        name: 'Elle Kennedy',
+        photoUrl: 'https://photos.example/elle.jpg',
+      );
+    await openSearch(
+      tester,
+      repo: repo,
+      coverLoader: (url, _) async {
+        asked.add(url);
+        return url == 'https://photos.example/elle.jpg' ? red : null;
+      },
+    );
+    await tester.enterText(find.byType(TextField), 'the deal');
+    await settle(tester);
+    await tester.tap(find.text('The Deal').last);
+    await settle(tester);
+    await tester.tap(find.widgetWithText(InkWell, 'Elle Kennedy').last);
+    await settle(tester);
+
+    expect(asked, contains('https://photos.example/elle.jpg'));
+    final name = find.text('Elle Kennedy').last;
+    expect(Theme.of(tester.element(name)).colorScheme.primary, red.primary);
+    await unmountApp(tester);
+  });
+
+  testWidgets('an author without a photo keeps the app colours', (tester) async {
+    final repo = FakeCatalogRepository()
+      ..onSearch = ((q, _, page) => Result.ok(
+        SearchPage(
+          results: [summary('The Deal', ext: 'OL42430111W', year: 2015)],
+          page: page,
+        ),
+      ))
+      ..author = const CatalogAuthor(
+        id: '01a1a6e7-0000-7000-8000-000000000001',
+        name: 'Elle Kennedy',
+        bio: 'Writes romance.',
+      );
+    await openSearch(tester, repo: repo);
+    await tester.enterText(find.byType(TextField), 'the deal');
+    await settle(tester);
+    await tester.tap(find.text('The Deal').last);
+    await settle(tester);
+    await tester.tap(find.widgetWithText(InkWell, 'Elle Kennedy').last);
+    await settle(tester);
+    final bio = find.text('Writes romance.');
+    expect(Theme.of(tester.element(bio)).colorScheme.primary, ChapterColors.light.accent);
     await unmountApp(tester);
   });
 
@@ -103,7 +182,11 @@ void main() {
     await unmountApp(tester);
   });
 
-  Future<void> openSeries(WidgetTester tester, CatalogSeries series) async {
+  Future<void> openSeries(
+    WidgetTester tester,
+    CatalogSeries series, {
+    CoverSchemeLoader? coverLoader,
+  }) async {
     // Tall enough for the whole series list to be built at once.
     tester.view
       ..physicalSize = const Size(1080, 8000)
@@ -113,7 +196,7 @@ void main() {
       ..onSearch = ((_, _, page) =>
           Result.ok(SearchPage(results: [summary('The Deal')], page: page)))
       ..series = series;
-    await openSearch(tester, repo: repo);
+    await openSearch(tester, repo: repo, coverLoader: coverLoader);
     await tester.enterText(find.byType(TextField), 'deal');
     await settle(tester);
     await tester.tap(find.text('The Deal').last);
@@ -125,6 +208,55 @@ void main() {
   // The book page underneath has its own series strip: the series page's
   // labels are the last built.
   double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text).last).dy;
+
+  testWidgets("series screen takes its colours from book 1's cover", (tester) async {
+    // Covers are cached on disk; give the cache a temporary folder.
+    final dir = Directory.systemTemp.createTempSync('covers');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    PathProviderPlatform.instance = _Paths(dir.path);
+    final red = ColorScheme.fromSeed(
+      seedColor: const Color(0xFFB3261E),
+      dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+    );
+    WorkSummary book(String title, String ext, String cover) => WorkSummary(
+      ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: ext),
+      title: title,
+      authors: const ['Elle Kennedy'],
+      coverUrl: cover,
+    );
+    await openSeries(
+      tester,
+      CatalogSeries(
+        id: '01a1a6e7-0000-7000-8000-000000000009',
+        name: 'Off-Campus',
+        primaryCount: 2,
+        entries: [
+          // A novella listed first doesn't set the colours: book 1 does.
+          SeriesEntry(
+            work: book('The Prequel', 'p', 'https://covers.test/prequel.jpg'),
+            position: 0.5,
+            positionLabel: '0.5',
+          ),
+          SeriesEntry(
+            work: book('The Deal', 'a', 'https://covers.test/deal.jpg'),
+            position: 1,
+            positionLabel: '1',
+            isPrimary: true,
+          ),
+          SeriesEntry(
+            work: book('The Mistake', 'c', 'https://covers.test/mistake.jpg'),
+            position: 2,
+            positionLabel: '2',
+            isPrimary: true,
+          ),
+        ],
+      ),
+      coverLoader: (url, _) async => url == 'https://covers.test/deal.jpg' ? red : null,
+    );
+    final heading = find.text('Reading order').last;
+    expect(Theme.of(tester.element(heading)).colorScheme.primary, red.primary);
+    await unmountApp(tester);
+  });
 
   testWidgets('series screen lists books in reading order, extras after', (tester) async {
     await openSeries(
@@ -225,4 +357,16 @@ void main() {
     expect(find.text('Coming 2099'), findsOneWidget);
     await unmountApp(tester);
   });
+}
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.dir);
+
+  final String dir;
+
+  @override
+  Future<String?> getTemporaryPath() async => dir;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => dir;
 }

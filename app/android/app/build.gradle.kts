@@ -56,6 +56,15 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             resValue("string", "app_name", "Chapter Dev")
         }
+        create("staging") {
+            dimension = "environment"
+            // Installs beside the real app; register this id (and the debug
+            // key's SHA-1) as an Android app in chapter-reads-staging.
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            signingConfig = signingConfigs.getByName("debug")
+            resValue("string", "app_name", "Chapter Staging")
+        }
         create("prod") {
             dimension = "environment"
             // Google sign-in and App Check's debug flow against the real project need

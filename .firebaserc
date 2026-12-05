@@ -1,6 +1,7 @@
 {
   "projects": {
     "default": "demo-chapter",
-    "prod": "chapter-reads-prod"
+    "prod": "chapter-reads-prod",
+    "staging": "chapter-reads-staging"
   }
 }

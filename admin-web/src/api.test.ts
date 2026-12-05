@@ -51,6 +51,74 @@ describe("AdminApi calls the functions the server exports, with their inputs", (
     ]);
   });
 
+  it("Chapter's catalogue: books, editions, authors and series", async () => {
+    const { calls, api } = recorder({
+      work: { id: ID_A },
+      author: { id: ID_B },
+      series: { id: ID_B },
+    });
+    await api.saveChapterBook({ title: "T" });
+    await api.saveChapterBook({ subtitle: null }, ID_A);
+    await api.saveEdition(ID_A, { format: "ebook" });
+    await api.saveEdition(ID_A, { isbn: null }, ID_B);
+    await api.removeEdition(ID_A, ID_B);
+    await api.saveAuthor({ name: "A" });
+    await api.saveAuthor({ bio: null }, ID_B);
+    await api.saveSeries({ name: "S" });
+    await api.saveSeries({ isCompleted: true }, ID_B);
+    expect(calls).toEqual([
+      { name: "chapterUpsertBook", data: { fields: { title: "T" } } },
+      {
+        name: "chapterUpsertBook",
+        data: { workId: ID_A, fields: { subtitle: null } },
+      },
+      {
+        name: "chapterSaveEdition",
+        data: { workId: ID_A, fields: { format: "ebook" } },
+      },
+      {
+        name: "chapterSaveEdition",
+        data: { workId: ID_A, editionId: ID_B, fields: { isbn: null } },
+      },
+      {
+        name: "chapterRemoveEdition",
+        data: { workId: ID_A, editionId: ID_B },
+      },
+      { name: "chapterUpsertAuthor", data: { fields: { name: "A" } } },
+      {
+        name: "chapterUpsertAuthor",
+        data: { id: ID_B, fields: { bio: null } },
+      },
+      { name: "chapterUpsertSeries", data: { fields: { name: "S" } } },
+      {
+        name: "chapterUpsertSeries",
+        data: { id: ID_B, fields: { isCompleted: true } },
+      },
+    ]);
+  });
+
+  it("chapterGet and chapterFind, defaulting to an empty list", async () => {
+    const { calls, api } = recorder({ work: { id: ID_A } });
+    expect((await api.getChapterBook(ID_A)).id).toBe(ID_A);
+    await api.getAuthorPage(ID_B);
+    await api.getSeriesPage(ID_B);
+    expect(await api.findChapter("authors", "elle")).toEqual([]);
+    expect(calls).toEqual([
+      { name: "chapterGet", data: { kind: "books", id: ID_A } },
+      { name: "chapterGet", data: { kind: "authors", id: ID_B } },
+      { name: "chapterGet", data: { kind: "series", id: ID_B } },
+      { name: "chapterFind", data: { kind: "authors", text: "elle" } },
+    ]);
+  });
+
+  it("chapterDelete", async () => {
+    const { calls, api } = recorder({ deleted: ID_A });
+    await api.deleteChapter("authors", ID_A);
+    expect(calls).toEqual([
+      { name: "chapterDelete", data: { kind: "authors", id: ID_A } },
+    ]);
+  });
+
   it("adminMergeWorks, refusing the same book twice without calling", async () => {
     const { calls, api } = recorder({ work: { id: ID_A } });
     await api.mergeBooks(ID_A, ID_B);
@@ -90,13 +158,42 @@ describe("errors", () => {
     expect(toApiError(new Error("x")).code).toBe("unknown");
   });
 
+  it("drops the HTTP status the SDK appends to the message", () => {
+    expect(
+      toApiError({
+        code: "functions/already-exists",
+        message: "“A” already has ISBN 1. [409]",
+      }).message,
+    ).toBe("“A” already has ISBN 1.");
+  });
+
+  it("keeps the details the server sent", () => {
+    const details = { ambiguous: { field: "authors", name: "X", choices: [] } };
+    expect(
+      toApiError({
+        code: "functions/failed-precondition",
+        message: "m",
+        details,
+      }).details,
+    ).toEqual(details);
+  });
+
   it("describes the codes an admin can act on", () => {
     expect(describeError(new ApiError("permission-denied", ""))).toMatch(
       /isn't a Chapter admin/,
     );
-    expect(describeError(new ApiError("already-exists", ""))).toMatch(
-      /Merge the two/,
+    expect(describeError(new ApiError("already-exists", ""))).toBe(
+      "Another book already has this ISBN.",
     );
+    // The server says which catalogue and which book.
+    expect(
+      describeError(
+        new ApiError(
+          "already-exists",
+          "“The Deal” in your catalogue already has ISBN 9780306406157.",
+        ),
+      ),
+    ).toMatch(/“The Deal” in your catalogue/);
     expect(describeError(new ApiError("invalid-argument", "Bad ISBN"))).toBe(
       "Bad ISBN",
     );

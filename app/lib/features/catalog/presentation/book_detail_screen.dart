@@ -20,6 +20,7 @@ import '../../library/presentation/library_sheets.dart';
 import '../../library/presentation/progress_format.dart';
 import '../../notes/presentation/book_notes_section.dart';
 import '../../wishlist/presentation/wishlist_widgets.dart';
+import '../domain/book_language.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
@@ -198,6 +199,12 @@ class _WorkView extends ConsumerWidget {
       published,
     ].map(publishedStart).nonNulls.firstOrNull?.year;
     final releaseStart = publishedStart(published);
+    // Only in the book's language: providers sometimes store a translation's.
+    final subtitle = work.subtitle?.trim();
+    final showSubtitle =
+        subtitle != null &&
+        subtitle.isNotEmpty &&
+        subtitleMatchesLanguage(subtitle, edition?.language ?? work.language);
     final unreleased = releaseStart != null && releaseStart.isAfter(ref.watch(clockProvider).now());
 
     return ListView(
@@ -244,6 +251,20 @@ class _WorkView extends ConsumerWidget {
             style: context.textTheme.displayMedium,
           ),
         ),
+        if (showSubtitle)
+          Padding(
+            padding: const EdgeInsets.only(top: ChapterSpacing.xs),
+            child: Text(
+              key: const Key('book-subtitle'),
+              subtitle,
+              textAlign: TextAlign.center,
+              style: context.textTheme.headlineSmall?.copyWith(
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w400,
+                color: context.chapterColors.inkMuted,
+              ),
+            ),
+          ),
         Wrap(
           alignment: WrapAlignment.center,
           spacing: ChapterSpacing.sm,
@@ -364,7 +385,10 @@ class _WorkView extends ConsumerWidget {
                     ? null
                     : _format(edition.format),
               ),
-              _Fact(label: l10n.bookLanguage, value: _language(edition?.language ?? work.language)),
+              _Fact(
+                label: l10n.bookLanguage,
+                value: languageName(edition?.language ?? work.language),
+              ),
             ],
           ),
         ),
@@ -432,8 +456,6 @@ class _WorkView extends ConsumerWidget {
       ],
     );
   }
-
-  static String? _language(String? code) => const {'eng': 'English', 'en': 'English'}[code] ?? code;
 
   static String _format(String format) => switch (format) {
     'paperback' => 'Paperback',

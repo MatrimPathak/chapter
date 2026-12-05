@@ -1,0 +1,377 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  AUTHOR_FIELDS,
+  BOOK_FIELDS,
+  FORM_MESSAGES,
+  ambiguityOf,
+  audioSeconds,
+  buildAuthors,
+  authorValues,
+  bookValues,
+  buildEdition,
+  buildFields,
+  buildSeries,
+  buildSeriesFields,
+  editionValues,
+  formatDuration,
+  seriesRows,
+  richField,
+  sameList,
+  seriesValues,
+} from "./chapterForms";
+import { ApiError } from "./api";
+import type { ChapterBook, ChapterEdition } from "./types";
+
+const edition: ChapterEdition = {
+  id: "e1",
+  format: "audiobook",
+  isbn13: "9780306406157",
+  isbn10: "0306406152",
+  publisher: "Orbit",
+  pageCount: null,
+  publishedDate: "2015",
+  audioDurationSec: 36_300,
+  language: "en",
+  coverUrl: null,
+};
+
+const book = {
+  id: "b1",
+  title: "The Deal",
+  subtitle: null,
+  authors: [{ id: "a1", name: "Elle Kennedy" }],
+  description: null,
+  firstPublishedDate: "2015",
+  language: "en",
+  genres: ["Romance"],
+  tropes: ["Fake dating"],
+  moods: [],
+  series: [
+    {
+      seriesId: "s1",
+      name: "Off-Campus",
+      position: 1,
+      positionLabel: "1",
+      isPrimary: true,
+    },
+    {
+      seriesId: "s2",
+      name: "Box set",
+      position: 1,
+      positionLabel: "1-3",
+      isPrimary: false,
+    },
+  ],
+  coverUrl: null,
+  pageCount: 400,
+  defaultEditionId: "e1",
+  editions: [edition],
+} as unknown as ChapterBook;
+
+describe("book fields", () => {
+  it("adding sends every filled field", () => {
+    const values = {
+      ...bookValues(null),
+      title: " The Deal ",
+      firstPublishedDate: "2015",
+      coverUrl: "https://x/c.jpg",
+    };
+    expect(buildFields(BOOK_FIELDS, values, bookValues(null), true)).toEqual({
+      ok: true,
+      fields: {
+        title: "The Deal",
+        firstPublishedDate: "2015",
+        coverUrl: "https://x/c.jpg",
+      },
+    });
+  });
+
+  it("editing sends what changed, emptied fields as null", () => {
+    const initial = bookValues(book);
+    const values = { ...initial, firstPublishedDate: "", subtitle: "A novel" };
+    expect(buildFields(BOOK_FIELDS, values, initial, false)).toEqual({
+      ok: true,
+      fields: { firstPublishedDate: null, subtitle: "A novel" },
+    });
+    expect(buildFields(BOOK_FIELDS, initial, initial, false)).toEqual({
+      ok: true,
+      fields: {},
+    });
+  });
+
+  it("refuses a missing title, a bad date or link", () => {
+    const base = bookValues(null);
+    const check = (patch: Record<string, string>) =>
+      buildFields(BOOK_FIELDS, { ...base, title: "T", ...patch }, base, true);
+    expect(buildFields(BOOK_FIELDS, base, base, true)).toMatchObject({
+      ok: false,
+      field: "title",
+      error: FORM_MESSAGES.required("Title"),
+    });
+    expect(check({ firstPublishedDate: "2015-13" })).toMatchObject({
+      error: FORM_MESSAGES.date,
+    });
+    expect(check({ coverUrl: "http://x" })).toMatchObject({
+      error: FORM_MESSAGES.url,
+    });
+  });
+
+  it("lists compare in order; rich text sends only a real change", () => {
+    expect(sameList(["a", "b"], ["a", "b"])).toBe(true);
+    expect(sameList(["b", "a"], ["a", "b"])).toBe(false);
+    const doc = [{ type: "paragraph" as const, content: [{ text: "Hi" }] }];
+    const blank = [{ type: "rule" as const }];
+    expect(richField(doc, [], true)).toEqual(doc);
+    expect(richField([], [], true)).toBeUndefined();
+    expect(richField(doc, doc, false)).toBeUndefined();
+    expect(richField([], doc, false)).toBeNull();
+    expect(richField(blank, [], false)).toBeUndefined();
+  });
+});
+
+describe("series rows", () => {
+  it("open with each series, its number and main or extra (no box-set labels)", () => {
+    expect(seriesRows(book)).toEqual([
+      { seriesId: "s1", name: "Off-Campus", position: "1", role: "main" },
+      { seriesId: "s2", name: "Box set", position: "1", role: "extra" },
+    ]);
+  });
+
+  it("send each picked series by id with its number; auto leaves the role out", () => {
+    const rows = [
+      {
+        seriesId: "s1",
+        name: "Universe",
+        position: "0.5",
+        role: "auto" as const,
+      },
+      { seriesId: "s2", name: "Saga", position: "1", role: "extra" as const },
+      { name: "", position: "", role: "auto" as const },
+    ];
+    expect(buildSeries(rows, [], true)).toEqual({
+      ok: true,
+      series: [
+        { name: "Universe", seriesId: "s1", position: 0.5 },
+        { name: "Saga", seriesId: "s2", position: 1, isPrimary: false },
+      ],
+    });
+  });
+
+  it("send nothing when unchanged, and [] when all removed", () => {
+    const initial = seriesRows(book);
+    expect(buildSeries(initial, initial, false)).toEqual({
+      ok: true,
+      series: null,
+    });
+    expect(buildSeries([], initial, false)).toEqual({ ok: true, series: [] });
+    expect(buildSeries([], [], true)).toEqual({ ok: true, series: null });
+  });
+
+  it("refuse a number without a series, or a bad number", () => {
+    expect(
+      buildSeries([{ name: "", position: "2", role: "auto" }], [], true),
+    ).toMatchObject({ ok: false, index: 0, error: FORM_MESSAGES.seriesName });
+    expect(
+      buildSeries(
+        [{ seriesId: "s1", name: "S", position: "two", role: "auto" }],
+        [],
+        true,
+      ),
+    ).toMatchObject({ ok: false, error: FORM_MESSAGES.seriesNumber });
+  });
+});
+
+describe("editions", () => {
+  it("open with the ISBN-13 and the audiobook length in hours and minutes", () => {
+    expect(editionValues(edition)).toMatchObject({
+      isbn: "9780306406157",
+      audioHours: "10",
+      audioMinutes: "5",
+      format: "audiobook",
+    });
+  });
+
+  it("opens with its own title and subtitle", () => {
+    expect(
+      editionValues({ ...edition, title: "Deluxe", subtitle: "Unabridged" }),
+    ).toMatchObject({ title: "Deluxe", subtitle: "Unabridged" });
+    expect(
+      buildEdition(
+        { ...editionValues(null), title: "Deluxe" },
+        editionValues(null),
+        true,
+      ),
+    ).toEqual({ ok: true, fields: { title: "Deluxe", format: "paperback" } });
+  });
+
+  it("a new edition sends its format, filled fields and length", () => {
+    const values = {
+      ...editionValues(null),
+      format: "audiobook",
+      isbn: "0306406152",
+      audioHours: "10",
+      audioMinutes: "30",
+    };
+    expect(buildEdition(values, editionValues(null), true)).toEqual({
+      ok: true,
+      fields: {
+        format: "audiobook",
+        isbn: "0306406152",
+        audioDurationSec: 37_800,
+      },
+    });
+  });
+
+  it("an edit sends what changed, clearing the ISBN and length", () => {
+    const initial = editionValues(edition);
+    const values = { ...initial, isbn: "", audioHours: "", audioMinutes: "" };
+    expect(buildEdition(values, initial, false)).toEqual({
+      ok: true,
+      fields: { isbn: null, audioDurationSec: null },
+    });
+    expect(buildEdition(initial, initial, false)).toEqual({
+      ok: true,
+      fields: {},
+    });
+  });
+
+  it("refuses a length that isn't whole numbers", () => {
+    expect(audioSeconds("1.5", "")).toEqual({ ok: false });
+    expect(audioSeconds("", "")).toEqual({ ok: true, value: null });
+    expect(audioSeconds("0", "45")).toEqual({ ok: true, value: 2700 });
+    expect(formatDuration(36_300)).toBe("10 h 5 min");
+    expect(formatDuration(2700)).toBe("45 min");
+    expect(formatDuration(7200)).toBe("2 h");
+  });
+});
+
+describe("narrators, illustrators and translators", () => {
+  const voiced: ChapterEdition = {
+    ...edition,
+    contributors: [
+      { name: "Scott Brick", role: "narrator" },
+      { name: "Ann Reader", role: "narrator" },
+      { name: "Ivy Ink", role: "illustrator" },
+    ],
+  };
+
+  it("open as one comma list per role", () => {
+    expect(editionValues(voiced)).toMatchObject({
+      narrators: "Scott Brick, Ann Reader",
+      illustrators: "Ivy Ink",
+      translators: "",
+    });
+    expect(editionValues(edition).narrators).toBe("");
+  });
+
+  it("are sent as contributors when added or changed, [] when emptied", () => {
+    const fresh = editionValues(null);
+    expect(
+      buildEdition({ ...fresh, translators: "T. One" }, fresh, true),
+    ).toMatchObject({
+      fields: { contributors: [{ name: "T. One", role: "translator" }] },
+    });
+    expect(buildEdition(fresh, fresh, true)).toEqual({
+      ok: true,
+      fields: { format: "paperback" },
+    });
+    const initial = editionValues(voiced);
+    expect(buildEdition(initial, initial, false)).toEqual({
+      ok: true,
+      fields: {},
+    });
+    expect(
+      buildEdition(
+        { ...initial, narrators: "", illustrators: "" },
+        initial,
+        false,
+      ),
+    ).toEqual({ ok: true, fields: { contributors: [] } });
+  });
+});
+
+describe("picked authors and series", () => {
+  it("authors go by id", () => {
+    expect(
+      buildAuthors([
+        { id: "a1", name: "John Smith" },
+        { id: "a2", name: "Ann" },
+      ]),
+    ).toEqual([
+      { name: "John Smith", id: "a1" },
+      { name: "Ann", id: "a2" },
+    ]);
+  });
+
+  it("another series picked counts as a change", () => {
+    const rows = [
+      { seriesId: "s1", name: "Saga", position: "2", role: "auto" as const },
+    ];
+    const picked = [{ ...rows[0]!, seriesId: "s9" }];
+    expect(buildSeries(picked, rows, false)).toEqual({
+      ok: true,
+      series: [{ name: "Saga", seriesId: "s9", position: 2 }],
+    });
+  });
+
+  it("reads the choices from the server's error", () => {
+    const ambiguous = {
+      field: "authors",
+      name: "John Smith",
+      choices: [{ id: "a1", name: "John Smith", detail: null, bookCount: 2 }],
+    };
+    expect(
+      ambiguityOf(new ApiError("failed-precondition", "m", { ambiguous })),
+    ).toEqual(ambiguous);
+    expect(ambiguityOf(new ApiError("failed-precondition", "m"))).toBeNull();
+    expect(ambiguityOf(new Error("x"))).toBeNull();
+  });
+});
+
+describe("authors and series", () => {
+  it("an author's photo and dates, edited field by field", () => {
+    const author = {
+      id: "a1",
+      name: "Elle Kennedy",
+      bio: "Writes romance.",
+      photoUrl: null,
+      photoCredit: null,
+      birthDate: null,
+      deathDate: null,
+    } as never;
+    const initial = authorValues(author);
+    expect(
+      buildFields(
+        AUTHOR_FIELDS,
+        { ...initial, photoUrl: "https://x/p.jpg", birthDate: "1980" },
+        initial,
+        false,
+      ),
+    ).toEqual({
+      ok: true,
+      fields: { photoUrl: "https://x/p.jpg", birthDate: "1980" },
+    });
+  });
+
+  it("a series' completeness as true, false or null", () => {
+    const initial = seriesValues({
+      isCompleted: null,
+      name: "Saga",
+    } as never);
+    expect(
+      buildSeriesFields({ ...initial, isCompleted: "yes" }, initial, false),
+    ).toEqual({ ok: true, fields: { isCompleted: true } });
+    const done = seriesValues({ isCompleted: true, name: "Saga" } as never);
+    expect(
+      buildSeriesFields({ ...done, isCompleted: "" }, done, false),
+    ).toEqual({ ok: true, fields: { isCompleted: null } });
+    expect(
+      buildSeriesFields(
+        { ...seriesValues(null), name: "Saga", plannedCount: "7" },
+        seriesValues(null),
+        true,
+      ),
+    ).toEqual({ ok: true, fields: { name: "Saga", plannedCount: 7 } });
+  });
+});
