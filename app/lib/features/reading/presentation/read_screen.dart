@@ -36,7 +36,8 @@ class _ReadScreenState extends ConsumerState<ReadScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final active = ref.watch(sessionControllerProvider).value;
-    final shelf = watchShelf(ref).value ?? const <ShelfItem>[];
+    final shelfAsync = watchShelf(ref);
+    final shelf = shelfAsync.value ?? const <ShelfItem>[];
     final candidates = continueReading(shelf);
     final recent = ref.watch(recentSessionsProvider).value ?? const <ReadingSession>[];
     final titles = {for (final i in shelf) i.entry.workId: i.entry.book.title};
@@ -64,6 +65,8 @@ class _ReadScreenState extends ConsumerState<ReadScreen> {
                 ),
               ),
             )
+          else if (!shelfAsync.hasValue)
+            const SkeletonCardRow(key: Key('read-loading'), header: false, height: 160)
           else if (candidates.isEmpty)
             EmptyState(
               icon: Icons.hourglass_empty_rounded,

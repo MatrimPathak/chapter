@@ -18,7 +18,8 @@ export type ProviderCapability =
   | "author"
   | "series"
   | "trending"
-  | "editions";
+  | "editions"
+  | "similar";
 
 /**
  * One external metadata source (docs/04 §1.1). Implementations map provider
@@ -63,6 +64,17 @@ export interface BookMetadataProvider {
     externalId: string,
     signal: AbortSignal,
   ): Promise<ProviderResult<RawEdition[]>>;
+  /** Books readers liked alongside a book, and its tropes and genres. */
+  similar?(
+    externalId: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<ProviderResult<SimilarBooks>>;
+}
+
+export interface SimilarBooks {
+  hits: RawWorkHit[];
+  themes: string[];
 }
 
 export const unsupported = <T>(): Promise<ProviderResult<T>> =>

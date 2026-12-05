@@ -155,6 +155,18 @@ BookMark? bookMarkOf(ReadingStatus? status) => switch (status) {
   _ => null,
 };
 
+/// The cover the reader has for each book in their library (the one they
+/// chose, or the one their edition came with), by work id. Call from `build`.
+Map<String, String> watchLibraryCovers(WidgetRef ref) => {
+  for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
+    if (e.book.coverUrl case final url? when url.isNotEmpty) e.workId: url,
+};
+
+/// [work]'s cover as the reader knows it: theirs when it's in their library,
+/// else the catalog's.
+String? coverOf(WorkSummary work, Map<String, String> covers) =>
+    (work.id == null ? null : covers[work.id]) ?? work.coverUrl;
+
 /// Badges for catalog books (search, series, authors), by work id, from
 /// what's in the library. Call from `build`.
 Map<String, (BookMark, String)> watchLibraryMarks(WidgetRef ref, AppLocalizations l10n) => {

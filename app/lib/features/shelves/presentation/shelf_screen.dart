@@ -145,8 +145,11 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
     final isFavorites = widget.shelfId == favoritesShelfId;
     final shelves = ref.watch(shelvesProvider).value ?? const <Shelf>[];
     final shelf = shelves.where((s) => s.id == widget.shelfId).firstOrNull;
-    final links = ref.watch(shelfBooksProvider).value ?? const <ShelfBook>[];
-    final all = watchShelf(ref).value ?? const <ShelfItem>[];
+    final linksAsync = ref.watch(shelfBooksProvider);
+    final allAsync = watchShelf(ref);
+    final loading = !linksAsync.hasValue || !allAsync.hasValue;
+    final links = linksAsync.value ?? const <ShelfBook>[];
+    final all = allAsync.value ?? const <ShelfItem>[];
     final onShelf = booksOnShelf(widget.shelfId, all, links);
     _hidden.removeWhere((id) => !onShelf.any((b) => b.entry.workId == id));
     final books = onShelf.where((b) => !_hidden.contains(b.entry.workId)).toList();
@@ -230,14 +233,16 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
             ),
           ),
           Expanded(
-            child: LibraryBookList(
-              items: shown,
-              grid: grid,
-              onReorder: canDrag ? (from, to) => _move(shown, links, from, to) : null,
-              onRemove: (item) => _remove(item, name),
-              removeLabel: isFavorites ? l10n.shelfRemoveFavourite : l10n.shelfRemove,
-              emptyText: _query.isEmpty ? l10n.shelfEmpty : l10n.libraryNoMatches,
-            ),
+            child: loading
+                ? LoadingState(label: l10n.loading)
+                : LibraryBookList(
+                    items: shown,
+                    grid: grid,
+                    onReorder: canDrag ? (from, to) => _move(shown, links, from, to) : null,
+                    onRemove: (item) => _remove(item, name),
+                    removeLabel: isFavorites ? l10n.shelfRemoveFavourite : l10n.shelfRemove,
+                    emptyText: _query.isEmpty ? l10n.shelfEmpty : l10n.libraryNoMatches,
+                  ),
           ),
         ],
       ),

@@ -5,10 +5,22 @@ import 'package:meta/meta.dart';
 
 import '../../../core/database/app_database.dart';
 
+/// The files an export can hold, in the order they're offered.
+enum ExportKind {
+  /// Everything, as JSON: the complete copy.
+  everything,
+  library,
+  sessions,
+  notes;
+
+  String get mimeType => this == everything ? 'application/json' : 'text/csv';
+}
+
 @immutable
 class ExportFile {
-  const ExportFile(this.name, this.content);
+  const ExportFile(this.kind, this.name, this.content);
 
+  final ExportKind kind;
   final String name;
   final String content;
 }
@@ -41,7 +53,10 @@ class DataExporter {
 
   static const _dates = ValueSerializer.defaults(serializeDateTimeValuesAsString: true);
 
-  Future<List<ExportFile>> build() async {
+  /// Builds the files of [kinds] (all of them by default), in [ExportKind]
+  /// order.
+  Future<List<ExportFile>> build([Set<ExportKind>? kinds]) async {
+    final chosen = kinds ?? ExportKind.values.toSet();
     final docs = await _db.select(_db.lwwDocuments).get();
     final collections = <String, List<Map<String, Object?>>>{};
     Map<String, Object?> profile = const {};
@@ -94,10 +109,26 @@ class DataExporter {
 
     final day = _now.toIso8601String().substring(0, 10);
     return [
-      ExportFile('chapter-export-$day.json', const JsonEncoder.withIndent('  ').convert(json)),
-      ExportFile('chapter-library-$day.csv', _libraryCsv(collections, events)),
-      ExportFile('chapter-sessions-$day.csv', _sessionsCsv(collections, sessions)),
-      ExportFile('chapter-notes-$day.csv', _notesCsv(collections)),
+      for (final kind in ExportKind.values)
+        if (chosen.contains(kind))
+          switch (kind) {
+            ExportKind.everything => ExportFile(
+              kind,
+              'chapter-export-$day.json',
+              const JsonEncoder.withIndent('  ').convert(json),
+            ),
+            ExportKind.library => ExportFile(
+              kind,
+              'chapter-library-$day.csv',
+              _libraryCsv(collections, events),
+            ),
+            ExportKind.sessions => ExportFile(
+              kind,
+              'chapter-sessions-$day.csv',
+              _sessionsCsv(collections, sessions),
+            ),
+            ExportKind.notes => ExportFile(kind, 'chapter-notes-$day.csv', _notesCsv(collections)),
+          },
     ];
   }
 

@@ -18,6 +18,12 @@ class FakeAuthRepository implements AuthRepository {
   int signOutCalls = 0;
   int reauthCalls = 0;
   bool accountExists = true;
+
+  /// The `admin` custom claim.
+  bool admin = false;
+
+  @override
+  Future<bool> isAdmin({bool refresh = false}) async => _user != null && admin;
   Failure? nextPrepareFailure;
   int prepareCalls = 0;
 

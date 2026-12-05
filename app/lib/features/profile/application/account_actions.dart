@@ -19,16 +19,36 @@ class AccountActions {
 
   final Ref _ref;
 
-  /// Builds and shares the export. Offline-safe. Throws on failure.
-  Future<void> exportData() async {
+  /// Builds the chosen export files. Offline-safe. Throws on failure.
+  Future<List<ExportFile>> buildExport(Set<ExportKind> kinds) async {
     final uid = _ref.read(currentUserIdProvider);
-    if (uid == null) return;
+    if (uid == null) return const [];
     final exporter = DataExporter(
       _ref.read(appDatabaseProvider),
       uid,
       _ref.read(clockProvider).now(),
     );
-    await _ref.read(exportSharerProvider).share(await exporter.build());
+    return exporter.build(kinds);
+  }
+
+  /// Sends the chosen files to the share sheet. Throws on failure.
+  Future<void> shareExport(Set<ExportKind> kinds) async {
+    final files = await buildExport(kinds);
+    if (files.isEmpty) return;
+    await _ref.read(exportSharerProvider).share(files);
+  }
+
+  /// Saves the chosen files one at a time, each through the system save
+  /// dialog, and stops if the reader backs out. Returns how many were saved.
+  /// Throws on failure.
+  Future<int> saveExport(Set<ExportKind> kinds) async {
+    final sharer = _ref.read(exportSharerProvider);
+    var saved = 0;
+    for (final file in await buildExport(kinds)) {
+      if (!await sharer.save(file)) break;
+      saved++;
+    }
+    return saved;
   }
 
   /// Deletes the account on the server, then everything on this device.

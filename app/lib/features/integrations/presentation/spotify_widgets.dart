@@ -390,7 +390,7 @@ class _PlaylistListState extends ConsumerState<SpotifyPlaylistList> {
         if (snapshot.hasError) return Text(l10n.spotifyPlaylistsFailed);
         final playlists = snapshot.data;
         if (playlists == null) {
-          return const Center(child: CircularProgressIndicator());
+          return const SkeletonList(count: 3);
         }
         if (playlists.isEmpty) return Text(l10n.spotifyPlaylistsEmpty);
         return ConstrainedBox(

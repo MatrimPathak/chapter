@@ -48,13 +48,26 @@ class FakeWiper implements LocalDataWiper {
 
 class FakeSharer implements ExportSharer {
   List<ExportFile>? shared;
+  final saved = <ExportFile>[];
   Object? throwing;
+
+  /// Backs out of the save dialog after this many files.
+  int? cancelAfter;
 
   @override
   Future<void> share(List<ExportFile> files) async {
     final t = throwing;
     if (t != null) throw t;
     shared = files;
+  }
+
+  @override
+  Future<bool> save(ExportFile file) async {
+    final t = throwing;
+    if (t != null) throw t;
+    if (cancelAfter case final n? when saved.length >= n) return false;
+    saved.add(file);
+    return true;
   }
 }
 
@@ -145,6 +158,15 @@ void main() {
       }
     });
 
+    test('only the chosen files are built, in order', () async {
+      final files = await DataExporter(db, uid, now).build({ExportKind.notes, ExportKind.library});
+      expect(files.map((f) => f.kind), [ExportKind.library, ExportKind.notes]);
+      expect(files.map((f) => f.name), [
+        'chapter-library-2026-11-05.csv',
+        'chapter-notes-2026-11-05.csv',
+      ]);
+    });
+
     test('CSV: readable library with quoting, and removed books left out', () async {
       await repo.add(
         workId: 'w1',
@@ -221,18 +243,73 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('export reaches the share sheet; a failure says so', (tester) async {
+    Future<void> openExport(WidgetTester tester) async {
       await openProfile(tester);
       await tester.tap(find.byKey(const Key('export-data')));
       await settle(tester);
+    }
+
+    Future<void> press(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await settle(tester);
-      expect(sharer.shared, hasLength(4));
+    }
+
+    testWidgets('export opens a page to choose files; nothing is made until asked', (tester) async {
+      await openExport(tester);
+      expect(find.text('Full backup'), findsOneWidget);
+      expect(find.text('Library'), findsWidgets);
+      expect(find.text('Reading sessions'), findsOneWidget);
+      expect(find.text('Notes and highlights'), findsOneWidget);
+      expect(sharer.shared, isNull);
+      expect(sharer.saved, isEmpty);
+
+      // Untick everything: both buttons are off.
+      for (final kind in ExportKind.values) {
+        await tester.tap(find.byKey(Key('export-${kind.name}')));
+        await settle(tester);
+      }
+      expect(find.byKey(const Key('export-pick-one')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('export-save')), warnIfMissed: false);
+      await settle(tester);
+      expect(sharer.saved, isEmpty);
+      await unmountApp(tester);
+    });
+
+    testWidgets('saves only the chosen files; backing out is not an error', (tester) async {
+      await openExport(tester);
+      await tester.tap(find.byKey(const Key('export-everything')));
+      await tester.tap(find.byKey(const Key('export-sessions')));
+      await settle(tester);
+      await press(tester, 'export-save');
+      expect(sharer.saved.map((f) => f.kind), [ExportKind.library, ExportKind.notes]);
+      expect(find.text('Saved 2 files'), findsOneWidget);
+      expect(sharer.shared, isNull);
+
+      // Backing out of the first dialog stops quietly.
+      sharer
+        ..saved.clear()
+        ..cancelAfter = 0;
+      await press(tester, 'export-save');
+      expect(sharer.saved, isEmpty);
+      expect(find.textContaining('Couldn’t create the export'), findsNothing);
+      await unmountApp(tester);
+    });
+
+    testWidgets('shares the chosen files; a failure says so', (tester) async {
+      await openExport(tester);
+      await tester.tap(find.byKey(const Key('export-notes')));
+      await settle(tester);
+      await press(tester, 'export-share');
+      expect(sharer.shared!.map((f) => f.kind), [
+        ExportKind.everything,
+        ExportKind.library,
+        ExportKind.sessions,
+      ]);
 
       sharer.throwing = StateError('no share sheet');
-      await tester.tap(find.byKey(const Key('export-data')));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-      await settle(tester);
+      await press(tester, 'export-share');
       expect(find.textContaining('Couldn’t create the export'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await unmountApp(tester);

@@ -201,4 +201,12 @@ void main() {
     final picks = continueYourSeries([done, ...others], year: 2026);
     expect([for (final (s, b) in picks) '${s.seriesId}${b.position}'], ['w2', 'x2', 'y2']);
   });
+
+  test('continueYourSeries only continues series with a book read', () {
+    final started = _progress('s', 4, {1: (_reading, 0.4)});
+    final owned = _progress('o', 4, {1: (_owned, null)});
+    final going = _progress('g', 4, {1: (_read, null), 2: (_reading, 0.2)});
+    final picks = continueYourSeries([started, owned, going], year: 2026);
+    expect([for (final (s, b) in picks) '${s.seriesId}${b.position}'], ['g3']);
+  });
 }

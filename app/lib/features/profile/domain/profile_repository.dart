@@ -20,6 +20,9 @@ abstract interface class ProfileRepository {
     bool? addBooksGrid,
   });
 
+  /// Country whose bookstores Buy offers; `null` follows the phone.
+  Future<void> setStoreCountry(String? country);
+
   Future<void> setConsents({bool? analytics, bool? crash});
 
   Future<void> completeOnboarding({required bool analytics, required bool crash});

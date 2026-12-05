@@ -47,8 +47,18 @@ Future<void> bootstrap(AppConfig config, FirebaseOptions options) async {
       region: functionsRegion,
     ).useFunctionsEmulator(config.emulatorHost, 5001);
   } else {
+    // Play Integrity only vouches for copies installed from the Play Store.
+    // A release build installed by hand for testing (`--dart-define=
+    // APP_CHECK_DEBUG=true`) uses the device's registered debug token instead,
+    // or every catalog call is refused once the old token expires (TD-66).
+    const appCheckDebug = bool.fromEnvironment('APP_CHECK_DEBUG');
+    // Which provider this copy uses, so a hand-installed build missing the
+    // flag shows up in the device log at once (the name only, never a token).
+    debugPrint(
+      'chapter.appcheck: ${kDebugMode || appCheckDebug ? 'debug' : 'play integrity'} provider',
+    );
     await FirebaseAppCheck.instance.activate(
-      providerAndroid: kDebugMode
+      providerAndroid: kDebugMode || appCheckDebug
           ? const AndroidDebugProvider()
           : const AndroidPlayIntegrityProvider(),
       providerApple: kDebugMode

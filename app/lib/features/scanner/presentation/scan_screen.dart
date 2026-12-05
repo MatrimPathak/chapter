@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../../app/providers.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
-import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
+import '../../catalog/presentation/catalog_error.dart';
+import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
+import '../../library/presentation/progress_format.dart';
 import '../domain/isbn.dart';
 import 'scan_controller.dart';
 
@@ -94,11 +97,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         case ScanFailed(:final failure):
           // Busy or unreachable is not "no such book": say so, so the
           // reader tries again instead of adding the book by hand.
-          _snack(
-            failure is NetworkFailure || failure is RateLimitedFailure
-                ? l10n.catalogUnavailable
-                : l10n.genericError,
-          );
+          _snack(catalogErrorMessage(l10n, failure));
         case ScanIdle() || ScanLookingUp():
           break;
       }
@@ -172,7 +171,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                         ),
                         if (state is ScanLookingUp) ...[
                           const SizedBox(height: ChapterSpacing.md),
-                          const Center(child: CircularProgressIndicator()),
+                          // The book is on its way: a book-shaped placeholder.
+                          const SkeletonPulse(
+                            key: Key('scan-looking-up'),
+                            child: SkeletonBookTile(coverWidth: 56),
+                          ),
                         ],
                         const SizedBox(height: ChapterSpacing.lg),
                         ChapterButton(
@@ -257,6 +260,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final l10n = AppLocalizations.of(context);
     final work = lookup.work;
     final edition = work.editions.where((e) => e.id == lookup.editionId).firstOrNull;
+    // Already on the shelves: there's nothing to add, only the book to open.
+    // Signed out (only during sign-out), there is no library to look in.
+    final signedIn = ref.read(currentUserIdProvider) != null;
+    final repo = signedIn ? ref.read(libraryRepositoryProvider) : null;
+    final entry = await repo?.watchEntry(work.id).first;
+    final wished = (await repo?.watchWishlist().first)?.any((e) => e.workId == work.id) ?? false;
+    if (!mounted) return;
     final action = await showChapterSheet<_FoundAction>(
       context: context,
       title: l10n.scanFound,
@@ -295,18 +305,45 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
               ),
             ],
           ),
+          if (entry != null) ...[
+            const SizedBox(height: ChapterSpacing.md),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ChapterPill(
+                key: const Key('scan-in-library'),
+                label: l10n.scanInLibrary(statusLabel(l10n, entry.status)),
+                icon: Icons.check_circle_outline_rounded,
+                tone: ChapterPillTone.highlight,
+              ),
+            ),
+          ],
           const SizedBox(height: ChapterSpacing.xl),
+          if (entry == null) ...[
+            ChapterButton(
+              key: const Key('scan-add'),
+              label: l10n.scanAddToLibrary,
+              expand: true,
+              icon: const Icon(Icons.add),
+              onPressed: () => Navigator.of(sheetContext).pop(_FoundAction.add),
+            ),
+            const SizedBox(height: ChapterSpacing.sm),
+            ChapterButton(
+              key: const Key('scan-wishlist'),
+              label: wished ? l10n.wishlistLabel : l10n.wishlistAdd,
+              expand: true,
+              variant: ChapterButtonVariant.secondary,
+              icon: Icon(wished ? Icons.shopping_bag_rounded : Icons.shopping_bag_outlined),
+              onPressed: wished
+                  ? null
+                  : () => Navigator.of(sheetContext).pop(_FoundAction.wishlist),
+            ),
+            const SizedBox(height: ChapterSpacing.sm),
+          ],
           ChapterButton(
-            label: l10n.scanAddToLibrary,
-            expand: true,
-            icon: const Icon(Icons.add),
-            onPressed: () => Navigator.of(sheetContext).pop(_FoundAction.add),
-          ),
-          const SizedBox(height: ChapterSpacing.sm),
-          ChapterButton(
+            key: const Key('scan-view'),
             label: l10n.scanViewBook,
             expand: true,
-            variant: ChapterButtonVariant.secondary,
+            variant: entry == null ? ChapterButtonVariant.text : ChapterButtonVariant.primary,
             onPressed: () => Navigator.of(sheetContext).pop(_FoundAction.view),
           ),
           const SizedBox(height: ChapterSpacing.sm),
@@ -320,6 +357,16 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       ),
     );
     if (!mounted) return;
+    if (action == _FoundAction.wishlist) {
+      await ref
+          .read(libraryRepositoryProvider)
+          .addToWishlist(
+            workId: work.id,
+            book: bookSummaryOf(work, edition: edition),
+          );
+      if (!mounted) return;
+      _snack(l10n.wishlistAdded);
+    }
     if (action == _FoundAction.add) {
       // A scanned copy is usually one the user holds: default to owned.
       await showAddToLibrarySheet(
@@ -344,7 +391,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 }
 
-enum _FoundAction { add, view, again }
+enum _FoundAction { add, wishlist, view, again }
 
 /// Asks for an ISBN-10 or -13; the ISBN-13, or `null` if the reader backs out.
 Future<String?> askTypedIsbn(BuildContext context) => showChapterSheet<String>(

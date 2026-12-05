@@ -11,7 +11,9 @@ import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/reading_position.dart';
+import '../../shelves/presentation/shelves_screen.dart';
 import '../domain/library_models.dart';
+import '../domain/series_number.dart';
 import 'library_providers.dart';
 import 'progress_format.dart';
 
@@ -28,7 +30,7 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
-  static const _shelves = [
+  static const _statuses = [
     null, // All
     ReadingStatus.reading,
     ReadingStatus.wantToRead,
@@ -38,6 +40,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   bool _grid = false;
   bool _wishlistOnly = false;
+
+  /// Shelves live inside the Library tab, behind this switch.
+  bool _shelves = false;
   LibrarySort _sort = LibrarySort.recent;
   String _query = '';
   String? _author;
@@ -54,10 +59,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _grid = prefs?.libraryGrid ?? false;
     final items = watchShelf(ref);
     final all = items.value ?? const <ShelfItem>[];
+    final segment = _LibrarySegment(
+      shelves: _shelves,
+      onChanged: (v) => setState(() => _shelves = v),
+    );
+
+    if (_shelves) {
+      return ShelvesScreen(
+        appBar: AppBar(title: segment, actions: const [SearchAction()]),
+      );
+    }
 
     if (items.hasValue && all.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.navLibrary)),
+        appBar: AppBar(title: segment, actions: const [SearchAction()]),
         body: EmptyState(
           icon: Icons.auto_stories_outlined,
           title: l10n.libraryEmptyTitle,
@@ -82,10 +97,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
 
     return DefaultTabController(
-      length: _shelves.length,
+      length: _statuses.length,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(l10n.navLibrary),
+          title: segment,
           actions: [
             const SearchAction(),
             IconButton(
@@ -112,7 +127,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ),
           ],
           bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(48 + 64),
+            preferredSize: const Size.fromHeight(48 + 64 + ChapterSpacing.md),
             child: Column(
               children: [
                 Padding(
@@ -134,7 +149,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   // Lines the first chip up with the search field above.
                   padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
                   tabs: [
-                    for (final s in _shelves)
+                    for (final s in _statuses)
                       Tab(
                         text:
                             '${s == null ? l10n.libraryTabAll : statusLabel(l10n, s)} '
@@ -142,6 +157,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       ),
                   ],
                 ),
+                // Breathing room between the pills and the books scrolling under them.
+                const SizedBox(height: ChapterSpacing.md),
               ],
             ),
           ),
@@ -155,7 +172,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           loading: () => LoadingState(label: l10n.loading),
           error: (_, _) => ErrorState(message: l10n.genericError),
           data: (data) =>
-              TabBarView(children: [for (final s in _shelves) _shelf(context, _filter(data, s))]),
+              TabBarView(children: [for (final s in _statuses) _shelf(context, _filter(data, s))]),
         ),
       ),
     );
@@ -670,5 +687,44 @@ BookCardData cardData(AppLocalizations l10n, ShelfItem item) {
     isApproximate: showProgress && p.isApproximate,
     mark: bookMarkOf(e.status),
     markLabel: statusLabel(l10n, e.status),
+    seriesBadge: seriesBadge(e.book.seriesPosition),
+    seriesLine: seriesLine(l10n, e.book.seriesName, e.book.seriesPosition),
   );
+}
+
+/// "#3" for a cover corner, or `null` when the book isn't numbered.
+String? seriesBadge(double? position) {
+  final n = formatSeriesNumber(position);
+  return n == null ? null : '#$n';
+}
+
+/// "Mistborn #3", "Part of Mistborn", or `null` outside a series.
+String? seriesLine(AppLocalizations l10n, String? name, double? position) {
+  if (name == null || name.trim().isEmpty) return null;
+  final n = formatSeriesNumber(position);
+  return n == null ? l10n.bookInSeries(name) : l10n.seriesNumbered(name, n);
+}
+
+/// Library books toggle between Books and Shelves.
+class _LibrarySegment extends StatelessWidget {
+  const _LibrarySegment({required this.shelves, required this.onChanged});
+
+  final bool shelves;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return SegmentedButton<bool>(
+      key: const Key('library-segment'),
+      showSelectedIcon: false,
+      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.padded),
+      segments: [
+        ButtonSegment(value: false, label: Text(l10n.libraryBooks)),
+        ButtonSegment(value: true, label: Text(l10n.navShelves)),
+      ],
+      selected: {shelves},
+      onSelectionChanged: (v) => onChanged(v.single),
+    );
+  }
 }

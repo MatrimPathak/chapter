@@ -126,6 +126,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Remove from library').last);
     await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text('Add to library'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Add to library'), findsOneWidget);
     await unmountApp(tester);
   });

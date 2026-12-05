@@ -11,8 +11,10 @@ enum AddResult { added, alreadyInLibrary }
 /// database together with its outbox rows and syncs later.
 abstract interface class LibraryRepository {
   /// Active (non-removed) entries.
+  /// Books in the library: wishlist-only books (no status) are left out.
   Stream<List<LibraryEntry>> watchEntries();
 
+  /// `null` unless the book is in the library (a wishlist-only book isn't).
   Stream<LibraryEntry?> watchEntry(String workId);
 
   Stream<List<ReadThrough>> watchReadThroughs(String workId);
@@ -51,6 +53,16 @@ abstract interface class LibraryRepository {
   Stream<List<LibraryEntry>> watchEntriesIncludingRemoved();
 
   Future<void> setWishlist(String workId, {required bool wishlist});
+
+  /// Books on the wishlist (to buy), in the library or not, newest first.
+  Stream<List<LibraryEntry>> watchWishlist();
+
+  /// Puts [workId] on the wishlist. A book not in the library is kept with
+  /// no status, so it stays out of the library, Home and statistics.
+  Future<void> addToWishlist({required String workId, required BookSummary book});
+
+  /// Takes [workId] off the wishlist; a book only on the wishlist is removed.
+  Future<void> removeFromWishlist(String workId);
 
   /// Saves the reader's corrections to an edition: page count, where the text
   /// starts and ends, audio length, and page-to-time match points.

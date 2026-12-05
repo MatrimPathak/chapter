@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { applyOverride } from "../admin/overrides";
 import { uuidv7 } from "./ids";
 import { normalizeIsbn } from "./isbn";
 import { mergeWork, type MergeCandidate } from "./merge";
@@ -18,6 +19,7 @@ import {
   type RawWorkHit,
   type SearchQuery,
   type SearchResponse,
+  type SimilarResponse,
   type WorkSummary,
 } from "./types";
 
@@ -28,9 +30,11 @@ const SERIES_LINK_RETRY = DAY;
 const AUTHOR_TTL = 30 * DAY;
 const SERIES_TTL = 14 * DAY;
 /** Bump when the series query changes, so saved series pick it up. */
-const SERIES_ENTRIES_VERSION = 2;
+const SERIES_ENTRIES_VERSION = 3;
 const SEARCH_TTL = DAY;
 const TRENDING_TTL = 6 * 3_600_000;
+/** Hardcover refreshes its similar-books lists weekly. */
+const SIMILAR_TTL = 7 * DAY;
 
 /** Per-user limits per minute (docs/05 §1.2). */
 export const RATE_LIMITS = { search: 30, isbn: 30, detail: 60 } as const;
@@ -166,6 +170,62 @@ export class CatalogService {
     return this.annotate(response);
   }
 
+  /**
+   * Books readers liked alongside [workId], most similar first, and what the
+   * book is about (tropes, genres). Empty for a book Hardcover doesn't
+   * know. Counts against the search limit: it's a list, like a search.
+   */
+  async similar(
+    uid: string,
+    workId: string,
+    limit: number,
+  ): Promise<SimilarResponse> {
+    await this.limit(uid, "search", RATE_LIMITS.search);
+    const key = cacheKey("similar", workId, limit);
+    const cached = await this.store.getCached<SimilarResponse>(key, this.now());
+    if (cached) return this.annotateSimilar(cached);
+    const work = await this.store.getWork(workId);
+    if (!work) throw new CatalogError("not-found", "Unknown work");
+    const hardcoverId = work.providerIds.hardcover;
+    if (!hardcoverId)
+      return { results: [], themes: work.genres.slice(0, 8), degraded: false };
+    const result = await this.orchestrator.similar(
+      { provider: "hardcover", externalId: hardcoverId },
+      limit,
+    );
+    if (!result.ok) {
+      if (result.error === "notFound")
+        return {
+          results: [],
+          themes: work.genres.slice(0, 8),
+          degraded: false,
+        };
+      return { results: [], themes: work.genres.slice(0, 8), degraded: true };
+    }
+    const response: SimilarResponse = {
+      results: dedupeHits(result.data.hits).map(summaryOfHit),
+      themes: result.data.themes,
+      degraded: false,
+    };
+    await this.store.putCached(
+      key,
+      response,
+      new Date(this.now().getTime() + SIMILAR_TTL),
+    );
+    return this.annotateSimilar(response);
+  }
+
+  private async annotateSimilar(r: SimilarResponse): Promise<SimilarResponse> {
+    const { results } = await this.annotate({
+      results: r.results,
+      page: 1,
+      hasMore: false,
+      provider: null,
+      degraded: false,
+    });
+    return { ...r, results };
+  }
+
   async lookupIsbn(uid: string, rawIsbn: string): Promise<WorkResult> {
     await this.limit(uid, "isbn", RATE_LIMITS.isbn);
     const isbn13 = normalizeIsbn(rawIsbn);
@@ -233,6 +293,10 @@ export class CatalogService {
         ) ?? null;
 
     const existing = workId ? await this.store.getWork(workId) : null;
+    // A duplicate an admin merged away stays as it is, for the readers who
+    // already have it: refreshing would take its ISBNs back from the kept work.
+    if (existing?.mergedInto)
+      return { work: existing, editionId: existing.defaultEditionId };
     // Also heals books saved from an ISBN lookup with a single edition.
     const relink =
       existing !== null &&
@@ -461,6 +525,8 @@ export class CatalogService {
       id: existing?.id ?? seriesId ?? uuidv7(this.now().getTime()),
       name: s.name,
       description: s.description ?? null,
+      isCompleted: s.isCompleted ?? null,
+      author: s.author ?? null,
       // Reading order is the provider's position order, not publication order.
       entries: entries.map((e, i) => ({ ...e, work: annotated.results[i]! })),
       primaryCount: entries.filter((e) => e.isPrimary).length,
@@ -594,6 +660,7 @@ export class CatalogService {
     });
     // Keep provider ids learned on earlier merges.
     work.providerIds = { ...existing?.providerIds, ...work.providerIds };
+    if (existing?.mergedInto) work.mergedInto = existing.mergedInto;
 
     const stubs = (prefix: string, names: Map<string, string>): Stub[] =>
       [...minted.entries()]
@@ -621,11 +688,16 @@ export class CatalogService {
       work.refreshedAt = new Date(
         this.now().getTime() - WORK_TTL - 1,
       ).toISOString();
-    await this.store.saveWork(work, {
+    // An admin's corrections win over every provider, on every refresh.
+    const corrected = applyOverride(
+      work,
+      await this.store.getOverride(work.id),
+    );
+    await this.store.saveWork(corrected, {
       authors: stubs("author:", authorNames),
       series: stubs("series:", seriesNames),
     });
-    return work;
+    return corrected;
   }
 }
 
@@ -700,6 +772,10 @@ function summaryOfHit(h: RawWorkHit): WorkSummary {
     seriesName: h.seriesName ?? null,
     seriesPosition: h.seriesPosition ?? null,
     pageCount: h.pageCount ?? null,
+    // Only when known, so search results stay as small as before.
+    ...(h.rating !== undefined ? { rating: h.rating } : {}),
+    ...(h.ratingsCount !== undefined ? { ratingsCount: h.ratingsCount } : {}),
+    ...(h.description !== undefined ? { description: h.description } : {}),
   };
 }
 

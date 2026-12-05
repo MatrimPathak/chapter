@@ -38,16 +38,30 @@ int tasteWeight(LibraryEntry e) {
 
 String _key(String s) => s.trim().toLowerCase();
 
-/// The Want to Read book in [entries] that best fits the reader's taste, or
-/// `null` when none matches it. A book scores twice its authors' taste plus
-/// its genres' taste; ties go to the most recently added. Books in [exclude]
-/// (already shown in Continue your series) and books past the first of a
-/// series are skipped: series are read in order. So are books not out by
-/// [year] (only the release year is known).
-Recommendation? recommendFromLibrary(
+/// A series by catalog id, else by name; `null` outside a series.
+String? _seriesKey(BookSummary b) {
+  final id = b.seriesId;
+  if (id != null && id.isNotEmpty) return 'id:$id';
+  final name = b.seriesName;
+  return name == null || _key(name).isEmpty ? null : 'name:${_key(name)}';
+}
+
+/// Up to [limit] Want to Read books in [entries] that fit the reader's
+/// taste, best first, then rotated by [day] (days since the epoch) so the row
+/// on Home changes from one day to the next while keeping the same best
+/// picks. A book scores twice its authors' taste plus its genres' taste; ties
+/// go to the most recently added. Books in [exclude] (already shown in
+/// Continue your series) are skipped. Series are read in order, so a book
+/// past the first of its series only counts once the reader has read the
+/// book before it (or a later one). Books not out by [year] are skipped too
+/// (only the release year is known). Empty when none matches the reader's
+/// taste.
+List<Recommendation> recommendFromLibrary(
   Iterable<LibraryEntry> entries, {
   required int year,
   Set<String> exclude = const {},
+  int limit = 5,
+  int day = 0,
 }) {
   final authors = <String, int>{};
   final genres = <String, int>{};
@@ -75,28 +89,89 @@ Recommendation? recommendFromLibrary(
   int sum(Iterable<String> names, Map<String, int> taste) =>
       names.fold(0, (total, n) => total + (taste[_key(n)] ?? 0));
 
-  Recommendation? best;
-  var bestScore = 0;
+  // The furthest book read in each series.
+  final furthestRead = <String, double>{};
+  for (final e in entries) {
+    final key = _seriesKey(e.book);
+    final p = e.book.seriesPosition;
+    if (e.status != ReadingStatus.read || key == null || p == null) continue;
+    if (p > (furthestRead[key] ?? double.negativeInfinity)) furthestRead[key] = p;
+  }
+
+  final scored = <(Recommendation, int)>[];
   for (final e in entries) {
     if (e.status != ReadingStatus.wantToRead || exclude.contains(e.workId)) continue;
     final position = e.book.seriesPosition;
-    if (position != null && position > 1) continue;
+    if (position != null && position > 1) {
+      final read = furthestRead[_seriesKey(e.book)];
+      // The book before it (1.5 counts for 2, as novellas sit between) is read.
+      if (read == null || read < position.ceil() - 1) continue;
+    }
     final released = e.book.firstPublishedYear;
     if (released != null && released > year) continue;
     final byAuthor = 2 * sum(e.book.authorNames, authors);
     final byGenre = sum(e.book.genres, genres);
     final score = byAuthor + byGenre;
     if (score == 0) continue;
-    if (score < bestScore || (score == bestScore && !e.addedAt.isAfter(best!.entry.addedAt))) {
-      continue;
-    }
-    bestScore = score;
     final author = top(e.book.authorNames, authors);
     final genre = top(e.book.genres, genres);
     // Name whichever side added more to the score, all its matches counted.
-    best = author != null && byAuthor >= byGenre
+    final rec = author != null && byAuthor >= byGenre
         ? Recommendation(entry: e, reason: RecommendationReason.author, basis: author.$1)
         : Recommendation(entry: e, reason: RecommendationReason.genre, basis: genre!.$1);
+    scored.add((rec, score));
   }
-  return best;
+  scored.sort((a, b) {
+    final byScore = b.$2.compareTo(a.$2);
+    if (byScore != 0) return byScore;
+    final byAdded = b.$1.entry.addedAt.compareTo(a.$1.entry.addedAt);
+    return byAdded != 0 ? byAdded : a.$1.entry.workId.compareTo(b.$1.entry.workId);
+  });
+  final picks = [for (final (r, _) in scored.take(limit)) r];
+  if (picks.length < 2) return picks;
+  final shift = day % picks.length;
+  return [...picks.skip(shift), ...picks.take(shift)];
+}
+
+/// Days since the epoch for [now]'s calendar date, for [recommendFromLibrary].
+int dayNumber(DateTime now) =>
+    DateTime.utc(now.year, now.month, now.day).millisecondsSinceEpoch ~/
+    Duration.millisecondsPerDay;
+
+/// The reader's favourite authors and genres, most liked first (at most
+/// [limit] each), from the same taste as [recommendFromLibrary]. Names keep
+/// the spelling of the first book they were seen on.
+({List<String> authors, List<String> genres}) topTastes(
+  Iterable<LibraryEntry> entries, {
+  int limit = 3,
+}) {
+  final authors = <String, (String, int)>{};
+  final genres = <String, (String, int)>{};
+  void count(Map<String, (String, int)> into, String name, int w) {
+    final k = _key(name);
+    if (k.isEmpty) return;
+    final (shown, total) = into[k] ?? (name.trim(), 0);
+    into[k] = (shown, total + w);
+  }
+
+  for (final e in entries) {
+    final w = tasteWeight(e);
+    if (w == 0) continue;
+    for (final a in e.book.authorNames) {
+      count(authors, a, w);
+    }
+    for (final g in e.book.genres) {
+      count(genres, g, w);
+    }
+  }
+  List<String> best(Map<String, (String, int)> m) {
+    final list = m.values.toList()
+      ..sort((a, b) {
+        final byTaste = b.$2.compareTo(a.$2);
+        return byTaste != 0 ? byTaste : a.$1.compareTo(b.$1);
+      });
+    return [for (final (name, _) in list.take(limit)) name];
+  }
+
+  return (authors: best(authors), genres: best(genres));
 }

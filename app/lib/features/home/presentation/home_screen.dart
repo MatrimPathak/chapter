@@ -22,10 +22,11 @@ import '../../series_progress/domain/series_progress.dart';
 import '../../series_progress/presentation/series_progress_section.dart';
 import '../domain/recommendation.dart';
 import 'continue_series_section.dart';
+import 'home_book_card.dart';
 import 'recommendation_section.dart';
 
-/// Home: goals, what you're reading now, the next book in each series, a
-/// recommendation, series progress, this week and your latest note. Every section comes from the reader's own data and is left out
+/// Home: what you're reading now, the next book in each series,
+/// recommendations, series progress, goals, this week and your latest note. Every section comes from the reader's own data and is left out
 /// when there is nothing to show.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -64,7 +65,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : now.hour < 18
         ? l10n.greetingAfternoon(name)
         : l10n.greetingEvening(name);
-    final shelf = watchShelf(ref).value ?? const <ShelfItem>[];
+    final shelfAsync = watchShelf(ref);
+    // Until the library has loaded, skeletons stand in for the sections.
+    final shelfLoading = !shelfAsync.hasValue;
+    final shelf = shelfAsync.value ?? const <ShelfItem>[];
     final reading = continueReading(shelf);
     final stats = watchStats(ref);
     final today = stats?.dayOf(now);
@@ -72,7 +76,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       for (final g in ref.watch(goalsProvider).value ?? const <Goal>[])
         if (today != null && !g.isEnded(today) && !g.isUpcoming(today)) g,
     ]..sort(dailyFirst);
-    final shownGoals = goals.take(2).toList();
+    // A swipeable row, like the suggestions above it.
+    final shownGoals = goals.take(5).toList();
     final sync = ref.watch(syncStatusProvider).value;
     final note = ref.watch(allNotesProvider).value?.firstOrNull;
     final hasActivity = stats != null && !stats.totals().isEmpty;
@@ -81,28 +86,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final series = watchSeriesOverview(ref);
     // Books not out yet aren't offered as the next read.
-    final nextInSeries = continueYourSeries(series.inProgress, year: now.year);
+    final nextInSeries = continueYourSeries(series.inProgress, year: now.year, limit: 5);
     // From the reader's own Want to Read books, never one already shown above.
-    final recommendation = recommendFromLibrary(
+    // A few picks, in an order that changes each day.
+    final recommendations = recommendFromLibrary(
       [for (final i in shelf) i.entry],
       year: now.year,
       exclude: {for (final (_, b) in nextInSeries) b.workId},
+      day: dayNumber(now),
     );
     final sections = <Widget>[
-      if (shownGoals.isNotEmpty && stats != null)
-        Column(
-          children: [
-            for (final g in shownGoals)
-              Padding(
-                padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-                child: GoalCard(
-                  goal: g,
-                  progress: stats.goalProgress(g, today: today),
-                  compact: true,
-                ),
-              ),
-          ],
-        ),
       if (reading.isNotEmpty) ...[
         ChapterSectionHeader(title: l10n.homeContinueReading),
         // The featured book wears its cover's colours.
@@ -117,6 +110,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onSecondary: () => showProgressSheet(context, ref, reading.first.entry.workId),
             onTap: () => openBook(reading.first.entry.workId),
             onResume: () => startReadingSession(context, ref, reading.first.entry.workId),
+            blurredBackdrop: true,
           ),
         ),
       ],
@@ -141,9 +135,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       ],
       // What to read next, straight after what's being read.
-      if (nextInSeries.isNotEmpty) ContinueSeriesSection(next: nextInSeries),
-      if (recommendation != null) RecommendationSection(recommendation: recommendation),
+      if (shelfLoading) ...[
+        const SkeletonCardRow(key: Key('home-loading'), height: 200),
+        const SkeletonCardRow(),
+      ],
+      // Series come from the catalog: hold their place while they load.
+      if (series.loading)
+        const SkeletonCardRow(key: Key('continue-your-series-loading'))
+      else if (nextInSeries.isNotEmpty)
+        ContinueSeriesSection(next: nextInSeries),
+      if (recommendations.isNotEmpty) RecommendationSection(recommendations: recommendations),
       if (!series.isEmpty) SeriesProgressSection(overview: series),
+      // Goals sit at the bottom, just above the week's stats.
+      if (shownGoals.isNotEmpty && stats != null)
+        HomeCardRow(
+          key: const Key('home-goals'),
+          cards: [
+            for (final g in shownGoals)
+              GoalCard(
+                key: ValueKey('home-goal-${g.id}'),
+                goal: g,
+                progress: stats.goalProgress(g, today: today),
+                compact: true,
+              ),
+          ],
+        ),
       if (hasActivity) _WeekCard(stats: stats, now: now),
       if (note != null) ...[
         ChapterSectionHeader(
@@ -203,7 +219,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   itemBuilder: (_, i) => sections[i],
                 ),
               ),
-              if (reading.isEmpty)
+              if (reading.isEmpty && !shelfLoading)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: EmptyState(

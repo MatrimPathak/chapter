@@ -77,6 +77,7 @@ export class OpenLibraryProvider implements BookMetadataProvider {
     "author",
     "isbn",
     "publisher",
+    "subject",
   ]);
 
   constructor(private readonly fetchJson: FetchJson) {}

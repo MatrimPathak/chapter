@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TokenBucket } from "../rateLimiter";
 import { fixtureFetch } from "../../../test/helpers/fixtures";
 import { GoogleBooksProvider } from "./googleBooks";
-import { HardcoverProvider } from "./hardcover";
+import { HardcoverProvider, shortBlurb } from "./hardcover";
 import { OpenLibraryProvider } from "./openLibrary";
 
 const signal = new AbortController().signal;
@@ -190,6 +190,7 @@ describe("HardcoverProvider (schema fixtures)", () => {
     ["author", "author_names", "1", "5"],
     ["isbn", "isbns", "1", "0"],
     ["series", "series_names", "1", "5"],
+    ["subject", "genres,tags,moods", "1,1,1", "1,1,1"],
   ] as const)(
     "sends one typos value per field when searching by %s",
     async (field, fields, weights, typos) => {
@@ -212,6 +213,185 @@ describe("HardcoverProvider (schema fixtures)", () => {
       expect(sent.query).toContain("typos: $typos");
     },
   );
+
+  it("maps a series' description, status, author and each book's details", async () => {
+    let query = "";
+    const hc = new HardcoverProvider(
+      async (_url, init) => {
+        query = JSON.parse(String(init.body)).query;
+        return {
+          status: 200,
+          json: {
+            data: {
+              series: [
+                {
+                  id: 9,
+                  name: "Saga",
+                  description: "  A long tale.  ",
+                  is_completed: true,
+                  author: { name: "Ann" },
+                  book_series: [
+                    {
+                      position: 1,
+                      book: {
+                        id: 1,
+                        title: "One",
+                        pages: 320,
+                        rating: "4.21",
+                        ratings_count: 900,
+                        description: "x ".repeat(400),
+                      },
+                    },
+                  ],
+                  unnumbered: [],
+                },
+              ],
+            },
+          },
+        };
+      },
+      () => "tok",
+      TokenBucket.perMinute(60),
+    );
+    const res = await hc.getSeries("9", signal);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data).toMatchObject({
+      description: "A long tale.",
+      isCompleted: true,
+      author: "Ann",
+    });
+    expect(res.data.entries[0]!.work).toMatchObject({
+      pageCount: 320,
+      rating: 4.21,
+      ratingsCount: 900,
+    });
+    const blurb = res.data.entries[0]!.work.description!;
+    expect(blurb.length).toBeLessThanOrEqual(401);
+    expect(blurb.endsWith("…")).toBe(true);
+    expect(query).toContain("is_completed");
+  });
+
+  it("keeps a short blurb as it is and cuts a long one at a word", () => {
+    expect(shortBlurb(undefined)).toBeUndefined();
+    expect(shortBlurb("  Short   one. ")).toBe("Short one.");
+    const cut = shortBlurb(`${"word ".repeat(100)}end`)!;
+    expect(cut.endsWith("word…")).toBe(true);
+  });
+
+  it("lists a book's genres from its cached tags, most used first", async () => {
+    const hc = new HardcoverProvider(
+      async () => ({
+        status: 200,
+        json: {
+          data: {
+            books: [
+              {
+                id: 7,
+                title: "A Book",
+                cached_tags: {
+                  Genre: [
+                    { tag: "Romance", count: 3 },
+                    { tag: "Fantasy", count: 9 },
+                    { tag: "fantasy", count: 1 },
+                  ],
+                  Tag: [{ tag: "Enemies to Lovers", count: 20 }],
+                },
+              },
+            ],
+          },
+        },
+      }),
+      () => "tok",
+      TokenBucket.perMinute(60),
+    );
+    const res = await hc.getWork("7", signal);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.genres).toEqual(["Fantasy", "Romance"]);
+  });
+
+  it("lists similar books in Hardcover's order with the book's themes", async () => {
+    const bodies: string[] = [];
+    const hc = new HardcoverProvider(
+      async (_url, init) => {
+        bodies.push(String(init.body));
+        if (bodies.length === 1)
+          return {
+            status: 200,
+            json: {
+              data: {
+                books: [
+                  {
+                    cached_tags: {
+                      Genre: [{ tag: "Fantasy", count: 5 }],
+                      Mood: [{ tag: "Adventurous", count: 2 }],
+                      Tag: [{ tag: "Found Family", count: 8 }],
+                      "Content Warning": [{ tag: "Violence", count: 9 }],
+                    },
+                    cached_similar_book_ids: [3, { id: 2 }, 7, 4],
+                  },
+                ],
+              },
+            },
+          };
+        return {
+          status: 200,
+          json: {
+            data: {
+              books: [
+                {
+                  id: 2,
+                  title: "Two",
+                  contributions: [{ author: { name: "B" } }],
+                },
+                {
+                  id: 3,
+                  title: "Three",
+                  book_series: [{ position: 2, series: { name: "S" } }],
+                },
+                { id: 4, title: "The Box Set" },
+              ],
+            },
+          },
+        };
+      },
+      () => "tok",
+      TokenBucket.perMinute(60),
+    );
+    const res = await hc.similar("7", 5, signal);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.themes).toEqual(["Found Family", "Fantasy"]);
+    expect(res.data.hits.map((h) => h.title)).toEqual(["Three", "Two"]);
+    expect(res.data.hits[0]).toMatchObject({
+      seriesName: "S",
+      seriesPosition: 2,
+    });
+    expect(res.data.hits[1]!.authors[0]!.name).toBe("B");
+    // The book itself is never offered as similar to itself.
+    expect(JSON.parse(bodies[1]!).variables.ids).toEqual([3, 2, 4]);
+  });
+
+  it("asks only once when a book has no similar books", async () => {
+    let calls = 0;
+    const hc = new HardcoverProvider(
+      async () => {
+        calls++;
+        return {
+          status: 200,
+          json: {
+            data: { books: [{ cached_tags: {}, cached_similar_book_ids: [] }] },
+          },
+        };
+      },
+      () => "tok",
+      TokenBucket.perMinute(60),
+    );
+    const res = await hc.similar("7", 5, signal);
+    expect(res).toMatchObject({ ok: true, data: { hits: [], themes: [] } });
+    expect(calls).toBe(1);
+  });
 
   it("treats a search with no hits list as failed, not as nothing found", async () => {
     // What Hardcover really returned when the typos count didn't match.

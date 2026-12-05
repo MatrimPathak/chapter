@@ -34,6 +34,16 @@ class FirebaseAuthRepository implements AuthRepository {
   AppUser? get currentUser => _toAppUser(_auth.currentUser);
 
   @override
+  Future<bool> isAdmin({bool refresh = false}) async {
+    try {
+      final token = await _auth.currentUser?.getIdTokenResult(refresh);
+      return token?.claims?['admin'] == true;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
   Future<Result<AppUser>> signInWithGoogle() async {
     try {
       await (_googleInit ??= _google.initialize(serverClientId: _serverClientId));

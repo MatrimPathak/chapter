@@ -32,4 +32,10 @@ abstract interface class AuthRepository {
   /// as App Store guideline 5.1.1(v) expects when an account is deleted.
   /// Elsewhere it does nothing. Fails with `CancelledFailure` if they back out.
   Future<Result<void>> prepareAccountDeletion();
+
+  /// Whether the signed-in account carries the `admin` custom claim, which
+  /// opens Chapter's catalog tools. [refresh] asks the server for a fresh
+  /// token, so a newly granted claim shows. Any failure means `false`; the
+  /// server checks the claim again on every admin call.
+  Future<bool> isAdmin({bool refresh = false});
 }

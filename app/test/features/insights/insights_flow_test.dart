@@ -232,6 +232,9 @@ void main() {
     expect(find.text('45 of 90 minutes'), findsOneWidget);
     expect(find.text('0 of 2 books'), findsNothing);
 
+    // Goals are a swipeable row: bring this one into view first.
+    await tester.ensureVisible(find.text('45 of 90 minutes'));
+    await settle(tester);
     await tester.tap(find.text('45 of 90 minutes'));
     await settle(tester);
     await tester.tap(find.text('45 of 90 minutes').last);

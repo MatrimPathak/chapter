@@ -9,6 +9,9 @@ abstract interface class CatalogRepository {
 
   Future<Result<SearchPage>> trending();
 
+  /// Books readers liked alongside [workId], and its tropes and genres.
+  Future<Result<SimilarBooks>> similar(String workId);
+
   /// Exact lookup; [isbn] may be ISBN-10 or ISBN-13.
   Future<Result<WorkLookup>> lookupIsbn(String isbn);
 

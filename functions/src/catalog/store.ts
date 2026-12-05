@@ -1,3 +1,4 @@
+import type { WorkOverride } from "../admin/overrides";
 import type { CatalogAuthor, CatalogSeries, CatalogWork } from "./types";
 
 export interface IsbnHit {
@@ -23,6 +24,9 @@ export interface CatalogStore {
   findByIsbn(isbn13s: string[]): Promise<IsbnHit | null>;
 
   getWork(id: string): Promise<CatalogWork | null>;
+
+  /** Admin corrections for [workId], applied after every merge. */
+  getOverride(workId: string): Promise<WorkOverride | null>;
   /**
    * Atomically writes the work, its editions, the ISBN index (never
    * re-pointing an ISBN that already belongs to another work), provider
@@ -99,6 +103,12 @@ export class MemoryCatalogStore implements CatalogStore {
 
   async getWork(id: string) {
     return structuredClone(this.works.get(id) ?? null);
+  }
+
+  readonly overrides = new Map<string, WorkOverride>();
+
+  async getOverride(workId: string) {
+    return structuredClone(this.overrides.get(workId) ?? null);
   }
 
   async saveWork(

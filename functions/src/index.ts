@@ -2,7 +2,7 @@
  * Chapter Cloud Functions entry point.
  *
  * Phase 3: catalog callables (search, ISBN lookup, work/author/series details,
- * trending). Phase 8: deleteAccount.
+ * trending). Phase 8: deleteAccount. 2026-12-04: admin catalog tools.
  */
 import { initializeApp } from "firebase-admin/app";
 
@@ -15,9 +15,18 @@ export {
   catalogGetWork,
   catalogLookupIsbn,
   catalogSearch,
+  catalogSimilar,
   catalogTrending,
 } from "./catalog/callables";
 export { deleteAccount, sweepDeletedAccounts } from "./account/deleteAccount";
+export {
+  adminListReports,
+  adminMergeWorks,
+  adminResolveReport,
+  adminStats,
+  adminUpsertWork,
+  reportCatalogIssue,
+} from "./admin/callables";
 export {
   spotifyBeginLink,
   spotifyDisconnect,

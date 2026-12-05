@@ -1,18 +1,31 @@
 import 'package:chapter/app/providers.dart';
+import 'package:chapter/core/database/app_database.dart';
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/core/error/failure.dart';
 import 'package:chapter/core/error/result.dart';
+import 'package:chapter/core/sync/lww_store.dart';
+import 'package:chapter/core/utils/clock.dart';
+import 'package:chapter/core/utils/id_generator.dart';
+import 'package:chapter/features/library/data/lww_library_repository.dart';
+import 'package:chapter/features/library/domain/library_models.dart';
+import 'package:chapter/features/library/domain/library_repository.dart';
 import 'package:chapter/features/scanner/presentation/scan_screen.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../helpers/fake_auth_repository.dart';
 import '../../helpers/fake_catalog.dart';
 
 /// The camera is replaced by a button that "detects" [barcode].
-Future<FakeCatalogRepository> pumpScanner(WidgetTester tester, String barcode) async {
+Future<FakeCatalogRepository> pumpScanner(
+  WidgetTester tester,
+  String barcode, {
+  LibraryRepository? library,
+}) async {
   final repo = FakeCatalogRepository();
   final router = GoRouter(
     initialLocation: '/scan',
@@ -34,7 +47,17 @@ Future<FakeCatalogRepository> pumpScanner(WidgetTester tester, String barcode) a
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        catalogRepositoryProvider.overrideWithValue(repo),
+        if (library == null)
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository())
+        else ...[
+          authRepositoryProvider.overrideWithValue(
+            FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
+          ),
+          libraryRepositoryProvider.overrideWithValue(library),
+        ],
+      ],
       child: MaterialApp.router(
         theme: ChapterTheme.light(),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -58,6 +81,46 @@ void main() {
     await tester.tap(find.text('View book'));
     await tester.pumpAndSettle();
     expect(find.text('BOOK id:${theDeal.id}'), findsOneWidget);
+  });
+
+  testWidgets('a book already in the library only offers to open it', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const clock = SystemClock();
+    final library = LwwLibraryRepository(
+      store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
+      db: db,
+      clock: clock,
+      ids: const UuidV7Generator(),
+      uid: FakeAuthRepository.testUser.uid,
+      onLocalWrite: () {},
+    );
+    await tester.runAsync(
+      () => library.add(
+        workId: theDeal.id,
+        book: const BookSummary(title: 'The Deal', authorNames: ['Elle Kennedy']),
+        status: ReadingStatus.reading,
+      ),
+    );
+    await pumpScanner(tester, '9780349440842', library: library);
+    // In the app the router has already loaded who is signed in.
+    ProviderScope.containerOf(
+      tester.element(find.byType(ScanScreen)),
+    ).listen(currentUserIdProvider, (_, _) {});
+    await tester.pump();
+    await tester.tap(find.text('fake-detect'));
+    // The library lookups are real database queries: give them real time.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('scan-in-library')), findsOneWidget);
+    expect(find.byKey(const Key('scan-view')), findsOneWidget);
+    expect(find.byKey(const Key('scan-add')), findsNothing);
+    expect(find.byKey(const Key('scan-wishlist')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a non-book barcode is rejected without a lookup', (tester) async {
@@ -154,7 +217,10 @@ void main() {
     String? picked;
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(repo),
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        ],
         child: MaterialApp(
           theme: ChapterTheme.light(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,

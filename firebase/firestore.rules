@@ -25,7 +25,8 @@ service cloud.firestore {
     function profileFields() {
       return ['displayName', 'photoUrl', 'email', 'onboardingDone', 'theme',
               'analyticsConsent', 'crashConsent', 'defaultTimerMin', 'weekStartsOn',
-              'librarySort', 'libraryGrid', 'shelfSort', 'shelfGrid', 'addBooksGrid'];
+              'librarySort', 'libraryGrid', 'shelfSort', 'shelfGrid', 'addBooksGrid',
+              'storeCountry'];
     }
 
     function optionalString(data, key, maxLen) {
@@ -69,6 +70,8 @@ service cloud.firestore {
         && optionalBool(data, 'libraryGrid')
         && optionalBool(data, 'shelfGrid')
         && optionalBool(data, 'addBooksGrid')
+        && (!('storeCountry' in data) || data.storeCountry == null
+            || (data.storeCountry is string && data.storeCountry.matches('^[A-Z]{2}$')))
         && (!('theme' in data) || data.theme in ['system', 'light', 'dark'])
         && optionalIntInRange(data, 'defaultTimerMin', 1, 600)
         && optionalIntInRange(data, 'weekStartsOn', 1, 7);
@@ -339,6 +342,8 @@ service cloud.firestore {
     match /catalog_series/{id}   { allow read: if signedIn(); allow write: if false; }
     match /catalog_isbn/{id}     { allow read: if signedIn(); allow write: if false; }
 
+    // Admin data (catalog_overrides, catalog_reports, ops_stats) is written and
+    // read only through the admin callables, which check the `admin` claim.
     // Everything else (server-only collections included) is denied.
     match /{document=**} {
       allow read, write: if false;
