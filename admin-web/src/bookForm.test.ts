@@ -4,6 +4,7 @@ import {
   buildFields,
   initialValues,
   isEmptyEdit,
+  isValidPublishedDate,
   MESSAGES,
   type FormValues,
 } from "./bookForm";
@@ -112,6 +113,13 @@ describe("buildFields for a new book", () => {
     ["seriesPosition", "two", MESSAGES.invalidSeriesNumber],
     ["firstPublishedDate", "21/09/1937", MESSAGES.invalidDate],
     ["firstPublishedDate", "1937-9", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2025-13", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2025-00-10", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2025-13-40", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2025-02-30", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2023-02-29", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2025-04-31", MESSAGES.invalidDate],
+    ["firstPublishedDate", "2025-04-00", MESSAGES.invalidDate],
     ["coverUrl", "http://insecure.example/c.jpg", MESSAGES.invalidCover],
   ] as const)("refuses %s = %s", (field, value, message) => {
     const r = buildFields(
@@ -138,6 +146,21 @@ describe("buildFields for a new book", () => {
       series: { name: "S", position: 3 },
     });
   });
+});
+
+describe("isValidPublishedDate", () => {
+  it.each([
+    "1937",
+    "1937-09",
+    "1937-09-21",
+    "2024-02-29",
+    "2000-02-29",
+    "2025-12-31",
+  ])("accepts %s", (d) => expect(isValidPublishedDate(d)).toBe(true));
+  it.each(["1900-02-29", "2025-02-29", "2025-06-31", "2025-1-01", "37", ""])(
+    "refuses %s",
+    (d) => expect(isValidPublishedDate(d)).toBe(false),
+  );
 });
 
 describe("buildFields for an edit", () => {

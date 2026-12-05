@@ -54,7 +54,7 @@ export function cover(
   title: string,
   size = "md",
 ): HTMLElement {
-  if (url && url.startsWith("https://")) {
+  if (url?.startsWith("https://")) {
     return h("img", {
       class: `cover cover-${size}`,
       src: url,

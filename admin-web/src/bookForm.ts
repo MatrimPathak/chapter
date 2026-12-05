@@ -63,7 +63,25 @@ export type FieldsResult =
   | { ok: true; fields: Record<string, unknown> }
   | { ok: false; error: string; field: TextField };
 
-const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
+const DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+/**
+ * YYYY, YYYY-MM or YYYY-MM-DD, and a real calendar date: month 1 to 12, and a
+ * day that exists in that month (29 February only in leap years).
+ */
+export function isValidPublishedDate(text: string): boolean {
+  const m = DATE.exec(text);
+  if (!m) return false;
+  if (m[2] === undefined) return true;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (month < 1 || month > 12) return false;
+  if (m[3] === undefined) return true;
+  const day = Number(m[3]);
+  // Day 0 of the next month is the last day of this one.
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return day >= 1 && day <= daysInMonth;
+}
 
 function list(v: string): string[] {
   return v
@@ -71,6 +89,61 @@ function list(v: string): string[] {
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
 }
+
+type Parsed = { pageCount: number | null; seriesPosition: number | null };
+
+/** The first invalid field, or the parsed numbers when everything is valid. */
+function validate(
+  v: (f: TextField) => string,
+): { ok: false; error: string; field: TextField } | ({ ok: true } & Parsed) {
+  if (v("title").length === 0)
+    return { ok: false, error: MESSAGES.titleNeeded, field: "title" };
+  const pages = v("pageCount");
+  const pageCount = pages.length === 0 ? null : Number(pages);
+  if (pageCount !== null && (!/^\d+$/.test(pages) || pageCount < 1))
+    return { ok: false, error: MESSAGES.invalidPages, field: "pageCount" };
+  const position = v("seriesPosition");
+  const seriesPosition = position.length === 0 ? null : Number(position);
+  if (
+    seriesPosition !== null &&
+    (!Number.isFinite(seriesPosition) || seriesPosition < 0)
+  )
+    return {
+      ok: false,
+      error: MESSAGES.invalidSeriesNumber,
+      field: "seriesPosition",
+    };
+  const date = v("firstPublishedDate");
+  if (date.length > 0 && !isValidPublishedDate(date))
+    return {
+      ok: false,
+      error: MESSAGES.invalidDate,
+      field: "firstPublishedDate",
+    };
+  const cover = v("coverUrl");
+  if (cover.length > 0 && !cover.startsWith("https://"))
+    return { ok: false, error: MESSAGES.invalidCover, field: "coverUrl" };
+  return { ok: true, pageCount, seriesPosition };
+}
+
+const CLEARABLE = [
+  "subtitle",
+  "description",
+  "firstPublishedDate",
+  "language",
+  "coverUrl",
+  "pageCount",
+] as const;
+
+/** Text fields copied as they are when used and not empty. */
+const PLAIN = [
+  "title",
+  "subtitle",
+  "description",
+  "firstPublishedDate",
+  "language",
+  "coverUrl",
+] as const;
 
 /**
  * Checks [values] and builds the callable's `fields`. [initial] is what the
@@ -84,81 +157,31 @@ export function buildFields(
   const v = (f: TextField) => values[f].trim();
   const changed = (f: TextField) => v(f) !== initial[f].trim();
   const use = (f: TextField) => (isNew ? v(f).length > 0 : changed(f));
-  const clear = new Set<string>();
-  if (!isNew) {
-    for (const f of [
-      "subtitle",
-      "description",
-      "firstPublishedDate",
-      "language",
-      "coverUrl",
-    ] as const) {
-      if (changed(f) && v(f).length === 0) clear.add(f);
-    }
-  }
 
-  if (v("title").length === 0)
-    return { ok: false, error: MESSAGES.titleNeeded, field: "title" };
-
-  const pages = v("pageCount");
-  const pageCount = pages.length === 0 ? null : Number(pages);
-  if (
-    pageCount !== null &&
-    (!/^\d+$/.test(pages) || !Number.isInteger(pageCount) || pageCount < 1)
-  )
-    return { ok: false, error: MESSAGES.invalidPages, field: "pageCount" };
-  if (!isNew && changed("pageCount") && pages.length === 0)
-    clear.add("pageCount");
-
-  const position = v("seriesPosition");
-  const seriesPosition = position.length === 0 ? null : Number(position);
-  if (
-    seriesPosition !== null &&
-    (!Number.isFinite(seriesPosition) || seriesPosition < 0)
-  )
-    return {
-      ok: false,
-      error: MESSAGES.invalidSeriesNumber,
-      field: "seriesPosition",
-    };
-
-  const date = v("firstPublishedDate");
-  if (date.length > 0 && !DATE.test(date))
-    return {
-      ok: false,
-      error: MESSAGES.invalidDate,
-      field: "firstPublishedDate",
-    };
-
-  const cover = v("coverUrl");
-  if (cover.length > 0 && !cover.startsWith("https://"))
-    return { ok: false, error: MESSAGES.invalidCover, field: "coverUrl" };
-
-  const seriesChanged = use("seriesName") || use("seriesPosition");
-  if (!isNew && seriesChanged && v("seriesName").length === 0)
-    clear.add("series");
+  const checked = validate(v);
+  if (!checked.ok) return checked;
 
   const fields: Record<string, unknown> = {};
-  const put = (f: TextField) => {
-    if (use(f) && v(f).length > 0) fields[f] = v(f);
-  };
-  if (use("title")) fields.title = v("title");
-  put("subtitle");
+  for (const f of PLAIN) if (use(f) && v(f).length > 0) fields[f] = v(f);
   if (use("authors")) fields.authors = list(v("authors"));
-  put("description");
-  put("firstPublishedDate");
-  put("language");
   if (use("genres")) fields.genres = list(v("genres"));
+  const seriesChanged = use("seriesName") || use("seriesPosition");
   if (seriesChanged && v("seriesName").length > 0)
-    fields.series = { name: v("seriesName"), position: seriesPosition };
-  put("coverUrl");
-  if (use("pageCount") && pageCount !== null) fields.pageCount = pageCount;
+    fields.series = { name: v("seriesName"), position: checked.seriesPosition };
+  if (use("pageCount") && checked.pageCount !== null)
+    fields.pageCount = checked.pageCount;
   if (v("isbn").length > 0) {
     fields.isbn = v("isbn");
     fields.format = values.format;
   }
   if (v("publisher").length > 0) fields.publisher = v("publisher");
-  for (const f of clear) fields[f] = null;
+
+  // An edit clears what was emptied.
+  if (!isNew) {
+    for (const f of CLEARABLE)
+      if (changed(f) && v(f).length === 0) fields[f] = null;
+    if (seriesChanged && v("seriesName").length === 0) fields.series = null;
+  }
   return { ok: true, fields };
 }
 

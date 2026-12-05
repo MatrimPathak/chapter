@@ -80,9 +80,12 @@ export function findView(ctx: ViewContext, query: string): HTMLElement {
     editBtn.addEventListener("click", () => void open(hit, editBtn, "edit"));
     keepBtn.addEventListener("click", () => void open(hit, keepBtn, "keep"));
     dupBtn.addEventListener("click", () => void open(hit, dupBtn, "dup"));
-    const series = hit.seriesName
-      ? `${hit.seriesName}${hit.seriesPosition != null ? ` #${hit.seriesPosition}` : ""}`
-      : null;
+    let series: string | null = null;
+    if (hit.seriesName) {
+      const number =
+        hit.seriesPosition == null ? "" : " #" + hit.seriesPosition;
+      series = hit.seriesName + number;
+    }
     return h(
       "li",
       { class: "result" },
@@ -208,10 +211,12 @@ export function findView(ctx: ViewContext, query: string): HTMLElement {
   );
 }
 
+const PROVIDER_NAMES: Record<string, string> = {
+  hardcover: "Hardcover",
+  openLibrary: "Open Library",
+  googleBooks: "Google Books",
+};
+
 function providerName(p: string): string {
-  return p === "openLibrary"
-    ? "Open Library"
-    : p === "googleBooks"
-      ? "Google Books"
-      : "Hardcover";
+  return PROVIDER_NAMES[p] ?? "Hardcover";
 }

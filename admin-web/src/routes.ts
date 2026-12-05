@@ -9,7 +9,11 @@ export type Route =
   | { name: "merge"; keep: string; duplicate: string }
   | { name: "reports"; status: ReportStatus };
 
-const STATUSES: readonly ReportStatus[] = ["open", "resolved", "dismissed"];
+const STATUSES: ReadonlySet<string> = new Set<ReportStatus>([
+  "open",
+  "resolved",
+  "dismissed",
+]);
 
 /** Reads a location hash such as `#/edit/<id>` or `#/find?q=dune`. */
 export function parseRoute(hash: string): Route {
@@ -36,7 +40,7 @@ export function parseRoute(hash: string): Route {
       const s = params.get("status") as ReportStatus | null;
       return {
         name: "reports",
-        status: s && STATUSES.includes(s) ? s : "open",
+        status: s && STATUSES.has(s) ? s : "open",
       };
     }
     default:

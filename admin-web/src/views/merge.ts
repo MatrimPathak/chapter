@@ -26,7 +26,7 @@ export function mergeView(
     const k = loaded.keep;
     const d = loaded.dup;
     let msg = "";
-    if (k && d && k.id === d.id) msg = "Pick two different books.";
+    if (k && k.id === d?.id) msg = "Pick two different books.";
     else if (d?.mergedInto)
       msg = "The duplicate was already merged into another book.";
     else if (k?.mergedInto)
@@ -140,6 +140,13 @@ export function mergeView(
   );
 }
 
+function editionsLine(count: number, isbns: unknown[]): string {
+  const editions = `${count} ${count === 1 ? "edition" : "editions"}`;
+  return isbns.length > 0
+    ? editions + " · " + isbns.slice(0, 2).join(", ")
+    : editions;
+}
+
 function workCard(w: CatalogWork): HTMLElement {
   const isbns = w.editions.map((e) => e.isbn13 ?? e.isbn10).filter(Boolean);
   return h(
@@ -156,11 +163,7 @@ function workCard(w: CatalogWork): HTMLElement {
       ),
       w.authors.length > 0 &&
         h("p", { class: "muted" }, w.authors.map((a) => a.name).join(", ")),
-      h(
-        "p",
-        { class: "muted small" },
-        `${w.editions.length} ${w.editions.length === 1 ? "edition" : "editions"}${isbns.length ? ` · ${isbns.slice(0, 2).join(", ")}` : ""}`,
-      ),
+      h("p", { class: "muted small" }, editionsLine(w.editions.length, isbns)),
       h("code", { class: "small" }, w.id),
     ),
   );
