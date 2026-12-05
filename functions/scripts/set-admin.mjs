@@ -35,7 +35,7 @@ process.env.GOOGLE_CLOUD_QUOTA_PROJECT ??= projectId;
 initializeApp({ credential: applicationDefault(), projectId });
 const auth = getAuth();
 const user = await auth.getUserByEmail(email);
-const claims = { ...(user.customClaims ?? {}) };
+const claims = { ...user.customClaims };
 if (remove) delete claims.admin;
 else claims.admin = true;
 await auth.setCustomUserClaims(user.uid, claims);

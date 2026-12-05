@@ -137,5 +137,5 @@ export function combineOverrides(
   previous: WorkOverride | null,
   next: WorkOverride,
 ): WorkOverride {
-  return { ...(previous ?? {}), ...next };
+  return { ...previous, ...next };
 }

@@ -248,8 +248,10 @@ export class AdminService {
     admin: string,
     at: string,
   ): WorkOverride {
-    const clean = (s: string | null | undefined) =>
-      s === undefined ? undefined : s === null || !s.trim() ? null : s.trim();
+    const clean = (s: string | null | undefined) => {
+      if (s === undefined) return undefined;
+      return s?.trim() || null;
+    };
     const o: WorkOverride = { updatedAt: at, updatedBy: admin };
     for (const field of OVERRIDE_FIELDS) {
       const value = input[field];

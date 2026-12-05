@@ -612,7 +612,14 @@ export function shortBlurb(text: string | undefined): string | undefined {
   if (t.length <= SERIES_BLURB_CHARS) return t;
   const cut = t.slice(0, SERIES_BLURB_CHARS);
   const space = cut.lastIndexOf(" ");
-  return `${(space > 200 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "")}…`;
+  return `${trimEndPunctuation(space > 200 ? cut.slice(0, space) : cut)}…`;
+}
+
+/** Drops trailing spaces and , . ; : without a backtracking regex. */
+function trimEndPunctuation(s: string): string {
+  let end = s.length;
+  while (end > 0 && " \t\n\r,.;:".includes(s.charAt(end - 1))) end--;
+  return s.slice(0, end);
 }
 
 /** Book ids from `cached_similar_book_ids`, as numbers or `{id}` objects. */

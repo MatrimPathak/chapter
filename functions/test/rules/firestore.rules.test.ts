@@ -121,12 +121,17 @@ describe("users/{uid}", () => {
     await assertSucceeds(
       setDoc(doc(db, "users/alice"), profile({ storeCountry: null })),
     );
-    await assertFails(
-      setDoc(doc(db, "users/alice"), profile({ storeCountry: "India" })),
-    );
-    await assertFails(
-      setDoc(doc(db, "users/alice"), profile({ storeCountry: "in" })),
-    );
+    // assertFails returns the permission error.
+    expect(
+      await assertFails(
+        setDoc(doc(db, "users/alice"), profile({ storeCountry: "India" })),
+      ),
+    ).toBeDefined();
+    expect(
+      await assertFails(
+        setDoc(doc(db, "users/alice"), profile({ storeCountry: "in" })),
+      ),
+    ).toBeDefined();
   });
 
   it("rejects wrong types and out-of-range values", async () => {
@@ -916,8 +921,11 @@ describe("catalog", () => {
         "catalog_overrides/w1",
         "ops_stats/2026-12-04",
       ]) {
-        await assertFails(getDoc(doc(db, path)));
-        await assertFails(setDoc(doc(db, path), { status: "open" }));
+        // assertFails returns the permission error.
+        expect(await assertFails(getDoc(doc(db, path)))).toBeDefined();
+        expect(
+          await assertFails(setDoc(doc(db, path), { status: "open" })),
+        ).toBeDefined();
       }
     }
   });

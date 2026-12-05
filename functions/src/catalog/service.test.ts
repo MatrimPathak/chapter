@@ -149,7 +149,7 @@ describe("CatalogService", () => {
     env.advance(31 * 24 * 60 * 60 * 1000);
     const calls = env.fetch.calls.length;
     const served = await env.service.getWork("u1", { workId: work.id });
-    expect(env.fetch.calls.length).toBe(calls);
+    expect(env.fetch.calls).toHaveLength(calls);
     expect(served.work.mergedInto).toBe("kept");
   });
 
