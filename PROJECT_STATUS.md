@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-05 (admin website Dependabot alerts completed, unstaged; Dependabot alerts phase completed; standalone admin website merged from main; both in review)_
+_Last updated: 2026-12-06 (book subtitle on the book page completed, unstaged; earlier: admin website Dependabot alerts completed, unstaged; Dependabot alerts phase completed; standalone admin website merged from main; both in review)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -133,6 +133,15 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-62 | 2026-12-04 | Home | Recommended for you shows up to 5 picks (same scoring as TD-58) as a swipeable row; the order rotates by day so the first card changes daily. Continue your series uses the same row (up to 5 series) | recommendation.dart |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
 | TD-67 | 2026-12-05 | Admin website | The catalog admin tools also run as a standalone website in `admin-web/` (Vite + TypeScript + Firebase JS SDK, no UI framework), served by Firebase Hosting. It has no backend: it calls the same callables as the app's Admin page, which check the `admin` claim; the site's own gate only decides what to show. App Check uses reCAPTCHA Enterprise on the web; emulator mode skips it. Strings are only ever inserted as text nodes, and covers load only over https | admin-web/, firebase.json |
+
+## Book subtitle on the book page (pre-phase record)
+
+_Started 2026-12-06 on branch `claude/book-subtitle-details-f95697` from `main` at `7bd7bf5`. Status: **COMPLETED** (see history)._
+
+- **Request:** show the book's subtitle on the book details page, and leave it out when there isn't one.
+- **Scope:** `book_detail_screen.dart` shows `CatalogWork.subtitle` under the title, trimmed, only when it isn't empty. Books added by hand already pass their subtitle through `manualWork`. No model, provider or backend changes.
+- **Acceptance criteria:** a subtitle shows under the title; no subtitle, or a blank one, shows nothing and leaves no gap; analyze, format and the full `flutter test` pass.
+- **Dependencies:** none. **Risks:** this reverses the 2026-11 decision to hide the subtitle, made because providers can store it in another language ("Flammen und Finsternis" on an English book). Wrong subtitles can now be fixed through the admin catalog overrides. **Blockers:** none.
 
 ## Admin website Dependabot alerts (pre-phase record)
 
@@ -769,6 +778,15 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-06 — Book subtitle on the book page (COMPLETED)
+
+- **Built:** the book page shows the subtitle under the title (centered, `titleMedium` in `onSurfaceVariant`, key `book-subtitle`). It's left out when the subtitle is missing or blank. This applies to catalog books and books added by hand.
+- **Decision:** reverses the 2026-11 choice to hide the provider subtitle, at your request. A wrong-language subtitle from a provider will now show; fix it with an admin catalog override.
+- **Files modified:** `app/lib/features/catalog/presentation/book_detail_screen.dart`; tests `app/test/features/catalog/book_page_sections_test.dart` (the old "does not show the provider subtitle" test replaced by shows / none / blank), `app/test/features/catalog/discovery_flow_test.dart` (now expects the subtitle), `app/test/features/library/library_flow_test.dart` (new `revealOnPage` helper, which scrolls "Start reading" and the owned-edition label into view because the subtitle line moves them down); this file. No files created or deleted; no dependencies changed.
+- **Tests:** `flutter analyze` no issues; `dart format --set-exit-if-changed` on tracked Dart files, 0 changed; full `flutter test`: 789 passed, 24 skipped. Not checked on a device.
+- **Next:** review, then publish when you approve.
+- **Git:** unstaged on `claude/book-subtitle-details-f95697`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-05 — Admin website Dependabot alerts (COMPLETED)
 
