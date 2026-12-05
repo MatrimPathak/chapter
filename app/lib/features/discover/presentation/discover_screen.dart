@@ -102,9 +102,10 @@ class DiscoverScreen extends ConsumerWidget {
         continue;
       }
       var books = fresh(async.value?.results ?? const []);
-      // No similar-books list (none yet, or unreachable): their author's books.
+      // No similar books to show (none known, none new, or unreachable):
+      // their author's books.
       final author = book.authorNames.firstOrNull;
-      if (async.value == null && author != null) {
+      if (books.isEmpty && author != null) {
         final byAuthor = ref.watch(discoverSearchProvider((SearchField.author, author)));
         if (byAuthor.isLoading && !byAuthor.hasValue) {
           rows.add(_Section(key: key, title: title, child: const _LoadingRow()));

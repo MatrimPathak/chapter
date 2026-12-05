@@ -151,7 +151,11 @@ async function handle<T>(
   // Counted for the admin stats page; never blocks or fails the request.
   if (stat) void bumpStat(getFirestore(), stat);
   try {
-    return await run(uid);
+    const result = await run(uid);
+    // Every provider failed, but the reader still got an (empty) answer.
+    if ((result as { degraded?: unknown } | null)?.degraded === true)
+      void bumpStat(getFirestore(), "providerFailures");
+    return result;
   } catch (error) {
     if (error instanceof HttpsError) throw error;
     if (error instanceof CatalogError) {

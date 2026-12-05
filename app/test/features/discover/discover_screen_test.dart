@@ -153,6 +153,20 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets("an empty similar-books list falls back to the author's books too", (tester) async {
+    final catalog = FakeCatalogRepository()
+      ..similarById['loved'] = const SimilarBooks()
+      ..onSearch = (query, field, page) => field == SearchField.author && query == 'Ann'
+          ? Result.ok(SearchPage(results: [_work('by-ann', author: 'Ann')]))
+          : const Result.ok(SearchPage());
+    await launch(tester, {
+      'loved': (ReadingStatus.read, const BookSummary(title: 'Favourite', authorNames: ['Ann'])),
+    }, catalog);
+    expect(find.text('Because you read Favourite'), findsOneWidget);
+    expect(inRow('discover-like-loved', 'Title by-ann'), findsWidgets);
+    await unmountApp(tester);
+  });
+
   testWidgets('a reader with nothing read yet sees no "Because you" rows', (tester) async {
     final catalog = FakeCatalogRepository();
     await launch(tester, {
@@ -246,11 +260,15 @@ void main() {
     );
     expect(catalog.seriesById['s9'], isNotNull);
     await unmountApp(tester);
+    // The reader's cover is a real URL: let the image cache's 10-second
+    // cleanup timer fire, or the test ends with it pending.
+    await tester.pump(const Duration(seconds: 11));
   });
 
   testWidgets('adds "More from" rows for the authors the reader rates highest', (tester) async {
     final catalog = FakeCatalogRepository()
-      ..similarById['fav'] = const SimilarBooks()
+      // Its own similar book, so the "Because you" row doesn't fall back to Bea.
+      ..similarById['fav'] = SimilarBooks(results: [_work('like-1')])
       ..onSearch = (query, field, page) => field == SearchField.author && query == 'Bea'
           ? Result.ok(SearchPage(results: [_work('by-bea', author: 'Bea')]))
           : const Result.ok(SearchPage());

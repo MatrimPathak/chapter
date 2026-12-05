@@ -195,6 +195,34 @@ describe("AdminService", () => {
       expect((await store.getWork(DUP))?.mergedInto).toBe(KEEP);
     });
 
+    it("carries the duplicate's corrections that filled gaps", async () => {
+      await store.saveWork(work(KEEP, { pageCount: 300 }), {
+        authors: [],
+        series: [],
+      });
+      await store.saveWork(
+        work(DUP, { description: "Fixed blurb", pageCount: 999 }),
+        { authors: [], series: [] },
+      );
+      await store.putOverride(DUP, {
+        description: "Fixed blurb",
+        pageCount: 999,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        updatedBy: "boss",
+      });
+      await store.putOverride(KEEP, {
+        language: "en",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+        updatedBy: "boss",
+      });
+      await admin.mergeWorks(KEEP, DUP);
+      const kept = await store.getOverride(KEEP);
+      // The blurb filled a gap; the kept book's own page count stays.
+      expect(kept?.description).toBe("Fixed blurb");
+      expect(kept?.pageCount).toBeUndefined();
+      expect(kept?.language).toBe("en");
+    });
+
     it("refuses the same book twice, unknown or already merged books", async () => {
       await expect(admin.mergeWorks(KEEP, KEEP)).rejects.toMatchObject({
         code: "invalid-argument",

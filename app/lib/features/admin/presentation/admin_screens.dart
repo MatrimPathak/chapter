@@ -43,7 +43,7 @@ class AdminScreen extends ConsumerWidget {
           children: [
             ChapterSectionHeader(title: l10n.adminStats),
             stats.when(
-              loading: () => const SkeletonCardRow(header: false, height: 120),
+              loading: () => const _StatsGrid(stats: null),
               error: (_, _) => ErrorState(
                 message: l10n.genericError,
                 retryLabel: l10n.retry,
@@ -93,48 +93,87 @@ class AdminScreen extends ConsumerWidget {
   }
 }
 
+/// The stats as tiles filling the width, two or three to a row. With no
+/// [stats] yet it shows the same tiles as skeletons, so nothing moves when
+/// they arrive.
 class _StatsGrid extends StatelessWidget {
   const _StatsGrid({required this.stats});
 
-  final AdminStats stats;
+  final AdminStats? stats;
+
+  static const _count = 7;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final tiles = [
-      (l10n.adminStatUsers, stats.users),
-      (l10n.adminStatBooks, stats.catalogWorks),
-      (l10n.adminStatAddedByAdmin, stats.addedByAdmin),
-      (l10n.adminStatOpenReports, stats.openReports),
-      (l10n.adminStatScans, stats.isbnLookups),
-      (l10n.adminStatSearches, stats.searches),
-      (l10n.adminStatFailures, stats.providerFailures),
-    ];
+    final s = stats;
+    final tiles = s == null
+        ? null
+        : [
+            (l10n.adminStatUsers, s.users),
+            (l10n.adminStatBooks, s.catalogWorks),
+            (l10n.adminStatAddedByAdmin, s.addedByAdmin),
+            (l10n.adminStatOpenReports, s.openReports),
+            (l10n.adminStatScans, s.isbnLookups),
+            (l10n.adminStatSearches, s.searches),
+            (l10n.adminStatFailures, s.providerFailures),
+          ];
+    final value = context.textTheme.headlineMedium;
+    final label = context.textTheme.bodySmall;
+    // Skeleton bars as tall as the lines they stand in for.
+    double lineHeight(TextStyle? style) => (style?.fontSize ?? 14) * (style?.height ?? 1.2);
+    Widget tile(int i) => ChapterCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (tiles case final t?) ...[
+            Text('${t[i].$2}', style: value, maxLines: 1),
+            Text(t[i].$1, style: label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ] else ...[
+            SizedBox(
+              height: lineHeight(value),
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: LoadingSkeleton(width: 56, height: 28),
+              ),
+            ),
+            SizedBox(
+              height: lineHeight(label),
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: LoadingSkeleton(width: 88, height: 12),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    final grid = LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = ChapterSpacing.sm;
+        final columns = constraints.maxWidth >= 520 ? 3 : 2;
+        // A hair under, so rounding never pushes a tile onto the next row.
+        double widthFor(int perRow) => (constraints.maxWidth - gap * (perRow - 1)) / perRow - 0.01;
+        // A short last row shares the width too, leaving no gap on the right.
+        final lastRow = _count % columns == 0 ? columns : _count % columns;
+        final lastStart = _count - lastRow;
+        return Wrap(
+          key: const Key('admin-stats'),
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (var i = 0; i < _count; i++)
+              SizedBox(width: widthFor(i < lastStart ? columns : lastRow), child: tile(i)),
+          ],
+        );
+      },
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          key: const Key('admin-stats'),
-          spacing: ChapterSpacing.sm,
-          runSpacing: ChapterSpacing.sm,
-          children: [
-            for (final (label, value) in tiles)
-              SizedBox(
-                width: 150,
-                child: ChapterCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('$value', style: context.textTheme.headlineMedium),
-                      Text(label, style: context.textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
+        if (tiles == null) SkeletonPulse(child: grid) else grid,
         const SizedBox(height: ChapterSpacing.xs),
-        Text(l10n.adminStatsWeek, style: context.textTheme.bodySmall),
+        Text(l10n.adminStatsWeek, style: label),
       ],
     );
   }

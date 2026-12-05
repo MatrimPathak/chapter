@@ -187,6 +187,18 @@ export class AdminService {
     if (keep.mergedInto || duplicate.mergedInto)
       throw new AdminError("failed-precondition", "Already merged.");
     const merged = mergedWork(keep, duplicate);
+    // Corrections on the duplicate that filled a gap in the kept book move with
+    // it, or the kept book's next provider refresh would drop them.
+    const [keepOverride, duplicateOverride] = await Promise.all([
+      this.store.getOverride(keepId),
+      this.store.getOverride(duplicateId),
+    ]);
+    const carried = carriedOverride(keep, duplicateOverride);
+    if (carried)
+      await this.store.putOverride(
+        keepId,
+        keepOverride ? combineOverrides(carried, keepOverride) : carried,
+      );
     await this.store.mergeWorks(merged, duplicateId, this.now().toISOString());
     return merged;
   }
@@ -313,6 +325,30 @@ export class AdminService {
 }
 
 /** [keep] with [duplicate]'s editions and ids, and its gaps filled. */
+/**
+ * The fields of [duplicate]'s override that [mergedWork] copies onto [keep]
+ * (those [keep] has no value for), or null if there are none.
+ */
+export function carriedOverride(
+  keep: CatalogWork,
+  duplicate: WorkOverride | null,
+): WorkOverride | null {
+  if (!duplicate) return null;
+  const empty = (v: unknown) =>
+    v === null || v === undefined || (Array.isArray(v) && v.length === 0);
+  const out: Record<string, unknown> = {};
+  for (const field of OVERRIDE_FIELDS) {
+    if (field === "title" || duplicate[field] === undefined) continue;
+    if (empty(keep[field])) out[field] = structuredClone(duplicate[field]);
+  }
+  if (Object.keys(out).length === 0) return null;
+  return {
+    ...out,
+    updatedAt: duplicate.updatedAt,
+    updatedBy: duplicate.updatedBy,
+  } as WorkOverride;
+}
+
 export function mergedWork(
   keep: CatalogWork,
   duplicate: CatalogWork,
