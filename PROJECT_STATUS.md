@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-01 (Hardcover reliability phase in progress; register in Chronicle doc 15)_
+_Last updated: 2026-12-05 (Dependabot alerts phase completed, in review)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Discover, wishlist and admin (2026-12-04): COMPLETED WITH WARNINGS, in review** on `claude/book-app-features-roadmap-778c05` from `main` at `71bcf12`. See the pre-phase record below. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). |
+| Active phase | **Dependabot alerts on `main` (2026-12-05): COMPLETED, in review**, committed onto this PR's branch (functions lock file only; not deployed). **Discover, wishlist and admin (2026-12-04): COMPLETED WITH WARNINGS, in review** on `claude/book-app-features-roadmap-778c05` from `main` at `71bcf12`. See the pre-phase record below. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted 2026-12-03 to commit and push `claude/home-screen-reading-features-589203` and open a ready-for-review PR to `main` ("Create PR"). Merge NOT GRANTED. Earlier: granted 2026-12-01 to commit and push `hardcover-budget-fix` and `series-progress-all` and open draft PRs ("Push the branches"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -132,6 +132,16 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-66 | 2026-12-04 | App Check | Root cause of "Something went wrong" on book pages (replaces TD-64's guess): release builds installed by hand ask Play Integrity for an App Check token, and Play Integrity only vouches for Play Store installs, so once the token left by a debug run expires (about an hour) every catalog call is refused and the book page showed the generic error. Seen on the Samsung: the failure at 22:39 came with a Play Integrity call in the device log; the same book opened in a debug build. Fix: hand-installed test builds pass `--dart-define=APP_CHECK_DEBUG=true` and use the device's registered debug token; store builds keep Play Integrity. Catalog screens (book, author, series, scanner) name each known failure (`catalogErrorMessage`), with a new message when the server refuses the app; release builds log the failing callable's error code (no book data) | bootstrap.dart, catalog_error.dart |
 | TD-62 | 2026-12-04 | Home | Recommended for you shows up to 5 picks (same scoring as TD-58) as a swipeable row; the order rotates by day so the first card changes daily. Continue your series uses the same row (up to 5 series) | recommendation.dart |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
+
+## Dependabot alerts on `main` (pre-phase record)
+
+_Started 2026-12-05 on local branch `claude/brave-euler-c66cc9` from `main` at `71bcf12`. Status: **COMPLETED** (see history)._
+
+- **Request:** fix the two open Dependabot alerts on `main`, both in `functions/package-lock.json`: #10 (high) `minimatch` 11.0.5, quadratic compile time for long wildcard patterns, GHSA-cf2h-pxjq-68xw, fixed in 11.0.7 (dev dependency, through `@typescript-eslint/typescript-estree`); #11 (moderate) `fast-xml-parser` 5.12.0, ReDoS in the XML validator, GHSA-7cfw-w2rf-f3jc, fixed in 5.12.1 (runtime, through `firebase-admin` → `@google-cloud/storage`).
+- **Scope:** raise each to the smallest fixed version: the existing `minimatch` override for `@typescript-eslint/typescript-estree` from `^11.0.1` to `^11.0.7`, and `fast-xml-parser` to 5.12.1 in the lock file (already allowed by `^5.3.4`). No app code, no other packages.
+- **Acceptance criteria:** the lock file resolves `minimatch` ≥ 11.0.7 under `typescript-estree` and `fast-xml-parser` ≥ 5.12.1; `npm run lint`, `npm run typecheck` and `npm test` pass in `functions/`.
+- **Dependencies:** none new. **Risks:** a lock-file refresh pulling in unrelated version changes (kept to the two packages). **Blockers:** none.
+- **Change (2026-12-05, your request "Yes, fix them here", COMPLETED):** also fix what `npm audit` still reports in `functions/`, again at the smallest fixed version: `minimatch` 11.0.7 → 11.0.10 (GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75 fixed in 11.0.8; GHSA-3924-r96c-gp9w fixed in 11.0.10) by raising the override to `^11.0.10`; `cross-spawn` 7.0.6 → 7.1.1 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; dev, through ESLint; within ESLint's `^7.0.6`); `websocket-driver` 0.7.5 → 0.8.3 (eight advisories, last fixed in 0.8.3; through `faye-websocket` ≥ 0.5.1, used by Firebase Realtime Database clients). Acceptance: `npm audit` reports no vulnerabilities; lint, typecheck and tests pass. Risk: `websocket-driver` 0.8 is a minor version jump in a runtime path (Admin SDK's Realtime Database client, which Chapter doesn't use).
 
 ## Discover, wishlist and admin plan (pre-phase record)
 
@@ -730,6 +740,18 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-05 — Dependabot alerts on `main` (COMPLETED)
+
+- **Built:** both open Dependabot alerts fixed by raising each package to the smallest fixed version. #10 (high, GHSA-cf2h-pxjq-68xw): `minimatch` under `@typescript-eslint/typescript-estree` 11.0.5 → 11.0.7, by raising the existing override in `functions/package.json` from `^11.0.1` to `^11.0.7` (dev only, used by ESLint). #11 (moderate, GHSA-7cfw-w2rf-f3jc): `fast-xml-parser` 5.12.0 → 5.12.1 in the lock file, still within `@google-cloud/storage`'s `^5.3.4`; it needs `fast-xml-builder` ^1.3.2, so that moved 1.3.1 → 1.3.2 too (runtime, through `firebase-admin`).
+- **Files modified:** `functions/package.json` (one override), `functions/package-lock.json` (those three packages only; npm 10.9.9's unrelated rewrites of `libc` fields and an `xml-naming` patch bump were left out), this file. No files created or deleted; no dependencies added or removed. App (`app/`) untouched.
+- **Tests (first pass):** in `functions/` after `npm ci`: `npm run lint` clean, `npm run typecheck` clean, `npm test` 12 files, 173 passed. `npm ls` showed `fast-xml-parser@5.12.1` and `minimatch@11.0.7 overridden`.
+- **Follow-up, same day (your request "Yes, fix them here"):** the advisories `npm audit` still reported, each at its smallest fixed version: `minimatch` 11.0.7 → 11.0.10 (GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w; override now `^11.0.10`); `cross-spawn` 7.0.6 → 7.1.1 (GHSA-ghv9-86vm-4v8m critical, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; dev, through ESLint); `websocket-driver` 0.7.5 → 0.8.3 (GHSA-v36f-rjg3-3v46 critical and seven high; runtime, through `firebase-admin` → `@firebase/database` → `faye-websocket`), which needs `websocket-extensions` ≥ 0.2.0, so that moved 0.1.4 → 0.2.0. All are lock-file changes within existing ranges apart from the one override.
+- **Final lock-file changes:** `minimatch` (under `typescript-estree`) 11.0.5 → 11.0.10, `fast-xml-parser` 5.12.0 → 5.12.1, `fast-xml-builder` 1.3.1 → 1.3.2, `cross-spawn` 7.0.6 → 7.1.1, `websocket-driver` 0.7.5 → 0.8.3, `websocket-extensions` 0.1.4 → 0.2.0. Nothing else.
+- **Tests after the follow-up:** `npm ci`, then `npm audit` 0 vulnerabilities; lint and typecheck clean; `npm test` 173 passed; `firebase-admin/database` still loads. Emulator suites (`test:emulator`) not run; Chapter doesn't use Realtime Database, the only user of `websocket-driver`.
+- **Warnings:** functions not deployed, so the runtime fixes (`fast-xml-parser`, `websocket-driver`) reach production only on the next deploy. GitHub closes the two alerts only once this reaches `main`.
+- **Next:** review, then publish when you approve; deploy functions with the next release.
+- **Git:** committed as `862b912` on local branch `claude/brave-euler-c66cc9` (your approval: "Commit"), then, on your instruction to use the open PR ("PR #19"), applied on top of `claude/book-app-features-roadmap-778c05`, with this file's conflicts resolved by keeping both sides. Merge NOT GRANTED.
 
 ### 2026-12-04 — Organic Discover, and the book page error fixed (COMPLETED WITH WARNINGS)
 
