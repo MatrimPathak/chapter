@@ -1006,7 +1006,7 @@ Future<void> showChooseCoverSheet(
           return const Padding(
             key: Key('cover-choices-loading'),
             padding: EdgeInsets.all(ChapterSpacing.xl),
-            child: Center(child: CircularProgressIndicator()),
+            child: SkeletonCoverGrid(),
           );
         }
         final list = fetched.value;
@@ -1416,13 +1416,6 @@ class BookLibraryActions extends ConsumerWidget {
             if (v == 'edition') unawaited(showEditionPicker(context, ref, work, entry));
             if (v == 'audio') unawaited(showAudiobookSheet(context, ref, entry, editableAudio));
             if (v == 'shelf') unawaited(showAddToShelfSheet(context, entry));
-            if (v == 'wishlist') {
-              unawaited(
-                ref
-                    .read(libraryRepositoryProvider)
-                    .setWishlist(entry.workId, wishlist: !entry.isWishlist),
-              );
-            }
             if (v == 'details' && edition != null) {
               unawaited(showEditionDetailsSheet(context, edition));
             }
@@ -1436,10 +1429,6 @@ class BookLibraryActions extends ConsumerWidget {
             ),
             if (edition != null) PopupMenuItem(value: 'details', child: Text(l10n.editionDetails)),
             PopupMenuItem(value: 'shelf', child: Text(l10n.shelfAddTo)),
-            PopupMenuItem(
-              value: 'wishlist',
-              child: Text(entry.isWishlist ? l10n.wishlistRemove : l10n.wishlistAdd),
-            ),
           ],
         ),
       ],
@@ -1450,7 +1439,7 @@ class BookLibraryActions extends ConsumerWidget {
 /// The user's relationship with a work on the book detail screen: add
 /// button, or shelf, progress and actions once it's in the library.
 class LibrarySection extends ConsumerWidget {
-  const LibrarySection({required this.work, this.editionId, this.isbn, super.key});
+  const LibrarySection({required this.work, this.editionId, this.isbn, this.besideAdd, super.key});
 
   final CatalogWork work;
 
@@ -1460,17 +1449,28 @@ class LibrarySection extends ConsumerWidget {
   /// Scanned or searched for: Add to library adds exactly this edition.
   final String? isbn;
 
+  /// Shown beside Add to library while the book isn't on the shelves.
+  final Widget? besideAdd;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final entry = ref.watch(libraryEntryProvider(work.id)).value;
     if (entry == null) {
-      return ChapterButton(
+      final add = ChapterButton(
         label: l10n.bookAddToLibrary,
         expand: true,
         icon: const Icon(Icons.add),
         onPressed: () =>
             unawaited(showAddToLibrarySheet(context, ref, work, editionId: editionId, isbn: isbn)),
+      );
+      if (besideAdd == null) return add;
+      return Row(
+        children: [
+          Expanded(child: besideAdd!),
+          const SizedBox(width: ChapterSpacing.sm),
+          Expanded(child: add),
+        ],
       );
     }
     final editions = ref.watch(userEditionsProvider(work.id)).value ?? const [];
@@ -1501,11 +1501,7 @@ class LibrarySection extends ConsumerWidget {
         if (edition != null) ...[
           const SizedBox(height: ChapterSpacing.xs),
           Text(
-            [
-              editionLabel(l10n, edition),
-              if (edition.owned) l10n.libraryOwnEdition,
-              if (entry.isWishlist) l10n.wishlistLabel,
-            ].join(' · '),
+            [editionLabel(l10n, edition), if (edition.owned) l10n.libraryOwnEdition].join(' · '),
             style: context.textTheme.bodySmall,
           ),
         ],

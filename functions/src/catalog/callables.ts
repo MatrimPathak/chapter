@@ -9,6 +9,7 @@ import {
 } from "firebase-functions/v2/https";
 import { z } from "zod";
 
+import { bumpStat } from "../admin/firestoreStore";
 import { requireUid } from "../shared/auth";
 import { FirestoreCatalogStore } from "./firestoreStore";
 import { nodeFetchJson } from "./http";
@@ -98,7 +99,7 @@ const internalId = z.string().uuid();
 const SearchInput = z.object({
   text: z.string().trim().min(2).max(200),
   field: z
-    .enum(["all", "title", "author", "isbn", "series", "publisher"])
+    .enum(["all", "title", "author", "isbn", "series", "publisher", "subject"])
     .default("all"),
   page: z.number().int().min(1).max(20).default(1),
   pageSize: z.number().int().min(5).max(40).default(20),
@@ -117,6 +118,10 @@ const SeriesInput = z.union([
   z.object({ ref: providerRef }),
 ]);
 const CoversInput = z.object({ workId: internalId });
+const SimilarInput = z.object({
+  workId: internalId,
+  limit: z.number().int().min(1).max(30).default(12),
+});
 const TrendingInput = z.object({
   limit: z.number().int().min(1).max(30).default(12),
 });
@@ -140,14 +145,20 @@ export function parseInput<T extends z.ZodType>(
 async function handle<T>(
   request: CallableRequest,
   run: (uid: string) => Promise<T>,
+  stat?: "isbnLookups" | "searches",
 ): Promise<T> {
   const uid = requireUid(request);
+  // Counted for the admin stats page; never blocks or fails the request.
+  if (stat) void bumpStat(getFirestore(), stat);
   try {
     return await run(uid);
   } catch (error) {
     if (error instanceof HttpsError) throw error;
-    if (error instanceof CatalogError)
+    if (error instanceof CatalogError) {
+      if (error.code === "unavailable")
+        void bumpStat(getFirestore(), "providerFailures");
       throw new HttpsError(error.code, error.message);
+    }
     logger.error("catalog callable failed", {
       error: error instanceof Error ? error.stack : String(error),
     });
@@ -156,19 +167,26 @@ async function handle<T>(
 }
 
 export const catalogSearch = onCall(options, (request) =>
-  handle(request, (uid) => {
-    const input = parseInput(SearchInput, request.data);
-    return catalog().search(
-      uid,
-      { text: input.text, field: input.field },
-      { page: input.page, pageSize: input.pageSize },
-    );
-  }),
+  handle(
+    request,
+    (uid) => {
+      const input = parseInput(SearchInput, request.data);
+      return catalog().search(
+        uid,
+        { text: input.text, field: input.field },
+        { page: input.page, pageSize: input.pageSize },
+      );
+    },
+    "searches",
+  ),
 );
 
 export const catalogLookupIsbn = onCall(options, (request) =>
-  handle(request, (uid) =>
-    catalog().lookupIsbn(uid, parseInput(IsbnInput, request.data).isbn),
+  handle(
+    request,
+    (uid) =>
+      catalog().lookupIsbn(uid, parseInput(IsbnInput, request.data).isbn),
+    "isbnLookups",
   ),
 );
 
@@ -202,6 +220,13 @@ export const catalogTrending = onCall(options, (request) =>
   ),
 );
 
+export const catalogSimilar = onCall(options, (request) =>
+  handle(request, (uid) => {
+    const input = parseInput(SimilarInput, request.data);
+    return catalog().similar(uid, input.workId, input.limit);
+  }),
+);
+
 /** Exposed for tests. */
 export const schemas = {
   SearchInput,
@@ -211,4 +236,5 @@ export const schemas = {
   SeriesInput,
   TrendingInput,
   CoversInput,
+  SimilarInput,
 };

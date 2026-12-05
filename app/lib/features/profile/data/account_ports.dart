@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -37,9 +39,13 @@ class CallableAccountRemote implements AccountRemote {
   }
 }
 
-/// Hands export files to the system share sheet.
+/// Hands export files to the system share sheet, or saves them on the device.
 abstract interface class ExportSharer {
   Future<void> share(List<ExportFile> files);
+
+  /// Saves [file] where the reader chooses, through the system save dialog.
+  /// `false` if they backed out.
+  Future<bool> save(ExportFile file);
 }
 
 class SystemExportSharer implements ExportSharer {
@@ -63,6 +69,16 @@ class SystemExportSharer implements ExportSharer {
       // The share plugin keeps its own copy for the receiving app.
       if (dir.existsSync()) await dir.delete(recursive: true);
     }
+  }
+
+  @override
+  Future<bool> save(ExportFile file) async {
+    final saved = await FilePicker.saveFile(
+      fileName: file.name,
+      bytes: utf8.encode(file.content),
+      mimeType: file.kind.mimeType,
+    );
+    return saved != null;
   }
 }
 

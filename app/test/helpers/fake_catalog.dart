@@ -91,6 +91,18 @@ class FakeCatalogRepository implements CatalogRepository {
   @override
   Future<Result<SearchPage>> trending() async => Result.ok(trendingPage);
 
+  /// Similar books by work id; a missing id answers [similarFailure].
+  final similarById = <String, SimilarBooks>{};
+  Failure similarFailure = const NotFoundFailure('no similar');
+  final similarCalls = <String>[];
+
+  @override
+  Future<Result<SimilarBooks>> similar(String workId) async {
+    similarCalls.add(workId);
+    final found = similarById[workId];
+    return found == null ? Result.err(similarFailure) : Result.ok(found);
+  }
+
   @override
   Future<Result<WorkLookup>> lookupIsbn(String isbn) async =>
       onLookup?.call(isbn) ?? Result.ok(WorkLookup(work: work, editionId: 'e1'));

@@ -68,9 +68,9 @@ class _ScaffoldWithNavState extends ConsumerState<ScaffoldWithNav> {
                 selectedIcon: Icons.auto_stories_rounded,
               ),
               ChapterNavItem(
-                label: l10n.navShelves,
-                icon: Icons.collections_bookmark_outlined,
-                selectedIcon: Icons.collections_bookmark_rounded,
+                label: l10n.navDiscover,
+                icon: Icons.explore_outlined,
+                selectedIcon: Icons.explore_rounded,
               ),
               ChapterNavItem(
                 label: l10n.navRead,

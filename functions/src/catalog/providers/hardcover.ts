@@ -27,6 +27,7 @@ import type {
 import type {
   BookMetadataProvider,
   ProviderCapability,
+  SimilarBooks,
 } from "./BookMetadataProvider";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
@@ -52,6 +53,7 @@ export class HardcoverProvider implements BookMetadataProvider {
     "author",
     "series",
     "editions",
+    "similar",
   ]);
   readonly searchFields: ReadonlySet<SearchField> = new Set([
     "all",
@@ -59,6 +61,7 @@ export class HardcoverProvider implements BookMetadataProvider {
     "author",
     "isbn",
     "series",
+    "subject",
   ]);
 
   constructor(
@@ -88,6 +91,7 @@ export class HardcoverProvider implements BookMetadataProvider {
       isbn: { fields: "isbns", typos: "0" },
       series: { fields: "series_names", typos: "5" },
       publisher: undefined,
+      subject: { fields: "genres,tags,moods", typos: "1,1,1" },
     };
     const field = narrowed[query.field];
     const result = await this.graphql(
@@ -232,7 +236,7 @@ export class HardcoverProvider implements BookMetadataProvider {
     return this.graphql(
       `query Series($id: Int!) {
         series(where: {id: {_eq: $id}}, limit: 1) {
-          id name
+          id name description is_completed author { name }
           book_series(
             distinct_on: position
             order_by: [{position: asc}, {book: {users_count: desc}}]
@@ -254,6 +258,10 @@ export class HardcoverProvider implements BookMetadataProvider {
         return {
           ref: { provider: "hardcover", externalId },
           name,
+          description: asString(s.description)?.trim() || undefined,
+          isCompleted:
+            typeof s.is_completed === "boolean" ? s.is_completed : undefined,
+          author: asString(asRecord(s.author)?.name),
           entries: companionsLast(
             [...asArray(s.book_series), ...asArray(s.unnumbered)]
               .map((bs) => {
@@ -273,6 +281,10 @@ export class HardcoverProvider implements BookMetadataProvider {
                     authors: authorsFrom(b.contributions),
                     coverUrl: asString(asRecord(b.image)?.url),
                     firstPublishedYear: asNumber(b.release_year),
+                    pageCount: asNumber(b.pages),
+                    rating: asNumber(b.rating),
+                    ratingsCount: asNumber(b.ratings_count),
+                    description: shortBlurb(asString(b.description)),
                   },
                   position,
                   positionLabel:
@@ -317,6 +329,61 @@ export class HardcoverProvider implements BookMetadataProvider {
             })
           : undefined,
     );
+  }
+
+  /**
+   * Hardcover's own "readers also liked" list for the book (about 100, most
+   * similar first), the first [limit] of them, and the book's tropes and
+   * genres. Two requests: the list holds ids only.
+   */
+  async similar(
+    externalId: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<ProviderResult<SimilarBooks>> {
+    const id = Number(externalId);
+    if (!Number.isInteger(id)) return fail("invalid");
+    const seed = await this.graphql(
+      `query Similar($id: Int!) {
+        books(where: {id: {_eq: $id}}, limit: 1) { cached_tags cached_similar_book_ids }
+      }`,
+      { id },
+      signal,
+      (data) => asRecord(asArray(data.books)[0]),
+    );
+    if (!seed.ok) return seed;
+    // Tropes, then genres. Moods ("Adventurous") don't name a kind of book.
+    const themes = themesOf(seed.data.cached_tags, ["Tag", "Genre"], 4);
+    // Room for the bundles and partial books left out below.
+    const ids = similarIds(seed.data.cached_similar_book_ids)
+      .filter((x) => x !== id)
+      .slice(0, limit + 10);
+    if (ids.length === 0) return ok({ hits: [], themes });
+    const books = await this.graphql(
+      `query SimilarBooks($ids: [Int!]!) {
+        books(where: {id: {_in: $ids}, canonical_id: {_is_null: true}, is_partial_book: {_eq: false}}) {
+          id title subtitle release_year pages image { url }
+          contributions(limit: 3) { author { id name } }
+          book_series(limit: 1) { position series { name } }
+        }
+      }`,
+      { ids },
+      signal,
+      (data) => (Array.isArray(data.books) ? asArray(data.books) : undefined),
+    );
+    if (!books.ok) return books;
+    const byId = new Map<number, RawWorkHit>();
+    for (const b of books.data) {
+      const hit = similarBookToHit(asRecord(b));
+      if (hit && !isBundleTitle(hit.title))
+        byId.set(Number(hit.ref.externalId), hit);
+    }
+    // Most similar first, as Hardcover ranks them.
+    const hits = ids.flatMap((x) => {
+      const hit = byId.get(x);
+      return hit ? [hit] : [];
+    });
+    return ok({ hits: hits.slice(0, limit), themes });
   }
 
   trending(): Promise<ProviderResult<RawWorkHit[]>> {
@@ -364,7 +431,10 @@ export class HardcoverProvider implements BookMetadataProvider {
 const SERIES_ENTRY_FILTER = `book: {canonical_id: {_is_null: true}, is_partial_book: {_eq: false}}, compilation: {_eq: false}`;
 
 const SERIES_ENTRY_FIELDS = `position
-  book { id title release_year image { url } contributions(limit: 3) { author { id name } } }`;
+  book { id title release_year pages rating ratings_count description image { url } contributions(limit: 3) { author { id name } } }`;
+
+/** How much of a book's blurb a series page shows. */
+const SERIES_BLURB_CHARS = 400;
 
 /** How many editions "Choose a cover" can offer. */
 const MAX_COVER_EDITIONS = 200;
@@ -389,7 +459,8 @@ const EDITION_FIELDS = `id isbn_10 isbn_13 pages audio_seconds release_date edit
 const BOOK_FIELDS = `id title subtitle description release_date pages
   image { url }
   contributions(limit: 5) { author { id name } }
-  book_series { position series { id name } }`;
+  book_series { position series { id name } }
+  cached_tags`;
 
 function formatFrom(
   raw: string | undefined,
@@ -468,6 +539,7 @@ function bookFromJson(
     firstPublishedDate: asString(b.release_date),
     coverUrl: asString(asRecord(b.image)?.url),
     pageCount: asNumber(b.pages),
+    genres: themesOf(b.cached_tags, ["Genre"], 5),
     series: asArray(b.book_series)
       .map((bs) => {
         const rec = asRecord(bs);
@@ -492,6 +564,81 @@ function bookFromJson(
     isbns: editions
       .flatMap((e) => [e.isbn13, e.isbn10])
       .filter((i): i is string => !!i),
+  };
+}
+
+/**
+ * Up to [perCategory] of the most used tags in each of [categories] of a
+ * book's `cached_tags` (`{"Genre": [{tag, count}, …], "Mood": …, "Tag": …}`),
+ * in the order of [categories], each name once.
+ */
+export function themesOf(
+  cachedTags: unknown,
+  categories: string[],
+  perCategory: number,
+): string[] {
+  const all = asRecord(cachedTags);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const category of categories) {
+    const tags = asArray(all?.[category])
+      .map((t) => {
+        const rec = asRecord(t);
+        return {
+          name: (asString(rec?.tag) ?? asString(t) ?? "").trim(),
+          count: asNumber(rec?.count) ?? 0,
+        };
+      })
+      .filter((t) => t.name.length > 0)
+      // Stable: equal counts keep Hardcover's order.
+      .sort((a, b) => b.count - a.count);
+    let taken = 0;
+    for (const t of tags) {
+      if (taken >= perCategory) break;
+      const key = t.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(t.name);
+      taken++;
+    }
+  }
+  return out;
+}
+
+/** A blurb cut at a word to about [SERIES_BLURB_CHARS], or undefined. */
+export function shortBlurb(text: string | undefined): string | undefined {
+  const t = text?.replace(/\s+/g, " ").trim();
+  if (!t) return undefined;
+  if (t.length <= SERIES_BLURB_CHARS) return t;
+  const cut = t.slice(0, SERIES_BLURB_CHARS);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 200 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "")}…`;
+}
+
+/** Book ids from `cached_similar_book_ids`, as numbers or `{id}` objects. */
+function similarIds(raw: unknown): number[] {
+  return asArray(raw)
+    .map((x) => asNumber(x) ?? asNumber(asRecord(x)?.id))
+    .filter((x): x is number => x !== undefined && Number.isInteger(x));
+}
+
+function similarBookToHit(
+  b: Record<string, unknown> | undefined,
+): RawWorkHit | undefined {
+  const id = asNumber(b?.id);
+  const title = asString(b?.title);
+  if (!b || id === undefined || !title) return undefined;
+  const bs = asRecord(asArray(b.book_series)[0]);
+  return {
+    ref: { provider: "hardcover", externalId: String(id) },
+    title,
+    subtitle: asString(b.subtitle),
+    authors: authorsFrom(b.contributions),
+    coverUrl: asString(asRecord(b.image)?.url),
+    firstPublishedYear: asNumber(b.release_year),
+    seriesName: asString(asRecord(bs?.series)?.name),
+    seriesPosition: asNumber(bs?.position),
+    pageCount: asNumber(b.pages),
   };
 }
 

@@ -1,6 +1,7 @@
 import type {
   BookMetadataProvider,
   ProviderCapability,
+  SimilarBooks,
 } from "./providers/BookMetadataProvider";
 import { CircuitBreaker } from "./rateLimiter";
 import type {
@@ -121,6 +122,18 @@ export class MetadataOrchestrator {
     return this.byRef(ref, "editions", (p, signal) =>
       p.getEditions
         ? p.getEditions(ref.externalId, signal)
+        : Promise.resolve({ ok: false, error: "unsupported" }),
+    );
+  }
+
+  /** Books like the book at [ref], from the provider that has the list. */
+  similar(
+    ref: ProviderRef,
+    limit: number,
+  ): Promise<ProviderResult<SimilarBooks>> {
+    return this.byRef(ref, "similar", (p, signal) =>
+      p.similar
+        ? p.similar(ref.externalId, limit, signal)
         : Promise.resolve({ ok: false, error: "unsupported" }),
     );
   }

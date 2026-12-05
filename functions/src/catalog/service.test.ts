@@ -120,6 +120,39 @@ describe("CatalogService", () => {
     );
   });
 
+  it("keeps an admin's corrections through a provider refresh", async () => {
+    const { work } = await env.service.lookupIsbn("u1", "9780349440842");
+    env.store.overrides.set(work.id, {
+      title: "The Deal (corrected)",
+      series: { name: "Off-Campus", position: 1 },
+      updatedAt: "2026-11-05T00:00:00.000Z",
+      updatedBy: "admin",
+    });
+    env.advance(31 * 24 * 60 * 60 * 1000);
+    const calls = env.fetch.calls.length;
+    const refreshed = await env.service.getWork("u1", { workId: work.id });
+    expect(env.fetch.calls.length).toBeGreaterThan(calls); // really refreshed
+    expect(refreshed.work.title).toBe("The Deal (corrected)");
+    expect(refreshed.work.series[0]).toMatchObject({
+      name: "Off-Campus",
+      position: 1,
+    });
+    expect(refreshed.work.provenance.title?.provider).toBe("chapter");
+    expect((await env.store.getWork(work.id))?.title).toBe(
+      "The Deal (corrected)",
+    );
+  });
+
+  it("serves a merged duplicate as it is, without refreshing it", async () => {
+    const { work } = await env.service.lookupIsbn("u1", "9780349440842");
+    env.store.works.get(work.id)!.mergedInto = "kept";
+    env.advance(31 * 24 * 60 * 60 * 1000);
+    const calls = env.fetch.calls.length;
+    const served = await env.service.getWork("u1", { workId: work.id });
+    expect(env.fetch.calls.length).toBe(calls);
+    expect(served.work.mergedInto).toBe("kept");
+  });
+
   it("resolves the same work from a search ref and an ISBN (hard identifiers only)", async () => {
     const fromIsbn = await env.service.lookupIsbn("u1", "9780349440842");
     const fromRef = await env.service.getWork("u1", {
@@ -573,6 +606,93 @@ describe("CatalogService covers", () => {
   it("rejects covers for an unknown work", async () => {
     await expect(
       setup().service.getCovers("u1", "01a1a6e7-0000-7000-8000-00000000dead"),
+    ).rejects.toMatchObject({ code: "not-found" });
+  });
+});
+
+describe("CatalogService similar books", () => {
+  const ISBN = "9780241636015";
+  const work = {
+    ref: { provider: "hardcover" as const, externalId: "96575" },
+    title: "Seed",
+    authors: [],
+    editions: [
+      {
+        ref: { provider: "hardcover" as const, externalId: "1" },
+        isbn13: ISBN,
+        format: "paperback" as const,
+      },
+    ],
+  };
+
+  function setup(similar: "ok" | "down" = "ok") {
+    const clock = new Date("2026-12-01T10:00:00Z");
+    let calls = 0;
+    const provider = {
+      id: "hardcover",
+      capabilities: new Set(["lookupIsbn", "work", "similar"]),
+      searchFields: new Set(),
+      isEnabled: () => true,
+      lookupIsbn: async () => ({
+        ok: true,
+        data: { ...work.editions[0], work },
+        fetchedAt: clock,
+      }),
+      getWork: async () => ({ ok: true, data: work, fetchedAt: clock }),
+      similar: async (externalId: string, limit: number) => {
+        calls++;
+        expect(externalId).toBe("96575");
+        expect(limit).toBe(8);
+        return similar === "down"
+          ? { ok: false, error: "unavailable" }
+          : {
+              ok: true,
+              data: {
+                hits: [
+                  {
+                    ref: { provider: "hardcover", externalId: "5" },
+                    title: "Alike",
+                    authors: [{ name: "A" }],
+                  },
+                ],
+                themes: ["Found Family", "Fantasy"],
+              },
+              fetchedAt: clock,
+            };
+      },
+    } as unknown as BookMetadataProvider;
+    const service = new CatalogService(
+      new MetadataOrchestrator([provider]),
+      new MemoryCatalogStore(),
+      () => clock,
+    );
+    return { service, calls: () => calls };
+  }
+
+  it("returns Hardcover's similar books and themes, cached", async () => {
+    const env = setup();
+    const { work: saved } = await env.service.lookupIsbn("u1", ISBN);
+    const res = await env.service.similar("u1", saved.id, 8);
+    expect(res.degraded).toBe(false);
+    expect(res.themes).toEqual(["Found Family", "Fantasy"]);
+    expect(res.results.map((r) => r.title)).toEqual(["Alike"]);
+    await env.service.similar("u1", saved.id, 8);
+    expect(env.calls()).toBe(1);
+  });
+
+  it("says degraded, and caches nothing, when Hardcover is down", async () => {
+    const env = setup("down");
+    const { work: saved } = await env.service.lookupIsbn("u1", ISBN);
+    const res = await env.service.similar("u1", saved.id, 8);
+    expect(res).toMatchObject({ results: [], degraded: true });
+    await env.service.similar("u1", saved.id, 8);
+    expect(env.calls()).toBe(2);
+  });
+
+  it("rejects an unknown book", async () => {
+    const env = setup();
+    await expect(
+      env.service.similar("u1", "0190e0a0-0000-7000-8000-000000000000", 8),
     ).rejects.toMatchObject({ code: "not-found" });
   });
 });

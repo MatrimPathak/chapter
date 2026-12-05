@@ -44,6 +44,10 @@ class LwwProfileRepository implements ProfileRepository {
   });
 
   @override
+  Future<void> setStoreCountry(String? country) =>
+      _write({ProfileFields.storeCountry: country?.toUpperCase()});
+
+  @override
   Future<void> setConsents({bool? analytics, bool? crash}) =>
       _write({ProfileFields.analyticsConsent: ?analytics, ProfileFields.crashConsent: ?crash});
 

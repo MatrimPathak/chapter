@@ -200,6 +200,7 @@
   "searchOfflineBanner": "Showing saved results. Connect to search all books.",
   "searchDegradedBanner": "Book sources are having trouble. Results may be incomplete.",
   "catalogUnavailable": "Couldn't reach the book catalog. Try again in a moment.",
+  "catalogNotVerified": "The book catalog didn't accept this copy of Chapter. Try again; if it keeps happening, reinstall Chapter from the Play Store.",
   "searchScan": "Scan a barcode",
   "searchIdleTitle": "Find your next book",
   "searchIdleBody": "Search by title, author, series, publisher or ISBN, or scan a book's barcode.",
@@ -305,6 +306,90 @@
   "seriesReadingOrder": "Reading order",
   "seriesNovella": "Novella or extra",
   "seriesUnavailable": "Series details aren't available for this book yet.",
+  "seriesBy": "by {author}",
+  "@seriesBy": {
+    "placeholders": {
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "seriesComplete": "Complete",
+  "seriesOngoing": "Ongoing",
+  "seriesTotalPages": "{count} pages in all",
+  "@seriesTotalPages": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "seriesAverageRating": "{rating} average",
+  "@seriesAverageRating": {
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "seriesYourProgress": "Your progress",
+  "seriesReadCount": "{read} of {total} read",
+  "@seriesReadCount": {
+    "placeholders": {
+      "read": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "seriesStartWith": "Start with {title}",
+  "@seriesStartWith": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "seriesStartHint": "Book 1 is where the story begins.",
+  "seriesContinueWith": "Continue with {title}",
+  "@seriesContinueWith": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "seriesKeepReading": "Keep reading {title}",
+  "@seriesKeepReading": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "seriesAllRead": "You've read every book in this series.",
+  "seriesCaughtUp": "You're caught up with every book out so far.",
+  "seriesAbout": "About the series",
+  "seriesBookNumber": "Book {label}",
+  "@seriesBookNumber": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "seriesComing": "Coming {year}",
+  "@seriesComing": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "seriesExtras": "Novellas and extras",
   "scanTitle": "Scan a barcode",
   "scanInstructions": "Point your camera at the barcode on the back of the book.",
   "scanEnterManually": "Enter ISBN instead",
@@ -952,7 +1037,27 @@
   "musicLinkAmbient": "Ambient",
   "profileYourData": "Your data",
   "exportTitle": "Export my data",
-  "exportSubtitle": "JSON and CSV files, made on this device. Works offline.",
+  "exportSubtitle": "Choose the files, then save or share them. Works offline.",
+  "exportIntro": "Your files are made on this device from what's saved here, so this works offline. Choose the ones you want.",
+  "exportEverythingTitle": "Full backup",
+  "exportEverythingBody": "Everything in one JSON file: library, reading history, sessions, notes, goals and settings.",
+  "exportLibraryTitle": "Library",
+  "exportLibraryBody": "Your books as a spreadsheet: shelf, rating, pages, series, dates finished and reviews.",
+  "exportSessionsTitle": "Reading sessions",
+  "exportSessionsBody": "Each session as a spreadsheet row: book, date, start, end and minutes.",
+  "exportNotesTitle": "Notes and highlights",
+  "exportNotesBody": "Your notes and quotes as a spreadsheet, with the book and page.",
+  "exportSave": "Save to device",
+  "exportShare": "Share",
+  "exportPickOne": "Choose at least one file.",
+  "exportSaved": "{count, plural, =1{Saved 1 file} other{Saved {count} files}}",
+  "@exportSaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "exportFailed": "Couldn’t create the export. Your data hasn’t changed.",
   "deleteTitle": "Delete account",
   "deleteBody": "This permanently deletes your Chapter account and everything in it: your library, reading history, sessions, notes, ratings and goals. It can’t be undone. You need a connection, and you may be asked to sign in again.",
@@ -1116,5 +1221,121 @@
   "manualBookOwned": "I own this copy",
   "searchAddYourself": "Can't find a book? Add it yourself",
   "searchAddIsbnManually": "Add ISBN {isbn} yourself",
-  "@searchAddIsbnManually": {"placeholders": {"isbn": {"type": "String"}}}
+  "@searchAddIsbnManually": {"placeholders": {"isbn": {"type": "String"}}},
+  "seriesNumbered": "{series} #{number}",
+  "@seriesNumbered": {"placeholders": {"series": {"type": "String"}, "number": {"type": "String"}}},
+  "libraryBooks": "Books",
+  "navDiscover": "Discover",
+  "scanInLibrary": "In your library · {status}",
+  "@scanInLibrary": {"placeholders": {"status": {"type": "String"}}},
+  "wishlistTitle": "Wishlist",
+  "wishlistAdded": "Added to your wishlist",
+  "wishlistBought": "Enjoy it! It's on your shelves now.",
+  "wishlistBuy": "Buy",
+  "wishlistIBoughtIt": "I bought it",
+  "wishlistBuyTitle": "Buy this book",
+  "wishlistBuyStoresIn": "Bookstores in {country}. Each opens its own search for this book.",
+  "@wishlistBuyStoresIn": {"placeholders": {"country": {"type": "String"}}},
+  "wishlistBuyStoresAnywhere": "Bookstores that ship widely. Each opens its own search for this book.",
+  "wishlistChangeCountry": "Change country",
+  "wishlistStoreCountry": "Bookstore country",
+  "wishlistCountryAuto": "Same as my phone ({country})",
+  "@wishlistCountryAuto": {"placeholders": {"country": {"type": "String"}}},
+  "wishlistEmpty": "Books you want to buy show up here. Add one from any book page, or when you scan a book in a shop.",
+  "discoverNextInSeries": "Next in your series",
+  "discoverBecauseReading": "Because you're reading {title}",
+  "@discoverBecauseReading": {"placeholders": {"title": {"type": "String"}}},
+  "discoverBecauseLoved": "Because you loved {title}",
+  "@discoverBecauseLoved": {"placeholders": {"title": {"type": "String"}}},
+  "discoverBecauseRead": "Because you read {title}",
+  "@discoverBecauseRead": {"placeholders": {"title": {"type": "String"}}},
+  "discoverMoreOf": "More {theme}",
+  "discoverSeriesToStart": "Series to start",
+  "discoverSeriesBooks": "{count, plural, =1{1 book} other{{count} books}}",
+  "@discoverSeriesBooks": {"placeholders": {"count": {"type": "int"}}},
+  "discoverSeriesStartWith": "Start with {title}",
+  "@discoverSeriesStartWith": {"placeholders": {"title": {"type": "String"}}},
+  "discoverMoreFrom": "More from {author}",
+  "@discoverMoreFrom": {"placeholders": {"author": {"type": "String"}}},
+  "@discoverMoreOf": {"placeholders": {"theme": {"type": "String"}}},
+  "countryIndia": "India",
+  "countryUnitedStates": "United States",
+  "countryUnitedKingdom": "United Kingdom",
+  "countryCanada": "Canada",
+  "countryAustralia": "Australia",
+  "countryGermany": "Germany",
+  "countryElsewhere": "not set",
+  "adminTitle": "Admin",
+  "adminOnly": "Only Chapter admins can use these tools.",
+  "adminStats": "At a glance",
+  "adminStatsWeek": "Scans, searches and provider failures are for the last 7 days.",
+  "adminStatUsers": "Readers",
+  "adminStatBooks": "Books in the catalog",
+  "adminStatAddedByAdmin": "Added by Chapter",
+  "adminStatOpenReports": "Open reports",
+  "adminStatScans": "ISBN lookups",
+  "adminStatSearches": "Searches",
+  "adminStatFailures": "Provider failures",
+  "adminCatalog": "Catalog",
+  "adminAddBook": "Add a book",
+  "adminAddBookBody": "Put a book in Chapter's own catalog, for every reader.",
+  "adminReports": "Reported issues",
+  "adminReportsBody": "What readers say is wrong with a book.",
+  "adminMerge": "Merge duplicates",
+  "adminMergeBody": "Fold two records of the same book into one.",
+  "adminEditHint": "To correct a book, open its page and tap Edit book.",
+  "adminEditBook": "Edit book",
+  "adminEditNote": "Your changes win over Hardcover from now on, even when the book is refreshed. Empty a field to clear it.",
+  "adminBookTitle": "Title",
+  "adminSubtitle": "Subtitle",
+  "adminAuthors": "Authors",
+  "adminCommaHint": "Separate with commas",
+  "adminSeries": "Series",
+  "adminSeriesNumber": "Number in series",
+  "adminPages": "Pages",
+  "adminPublished": "First published",
+  "adminLanguage": "Language",
+  "adminGenres": "Genres",
+  "adminCoverUrl": "Cover image link",
+  "adminDescription": "Description",
+  "adminEdition": "Edition",
+  "adminAddEdition": "Add an edition (optional)",
+  "adminPublisher": "Publisher",
+  "adminFormat": "Format",
+  "adminSave": "Save to catalog",
+  "adminSaved": "Saved to Chapter's catalog",
+  "adminTitleNeeded": "A title is needed.",
+  "adminInvalidPages": "Pages must be a whole number above 0.",
+  "adminInvalidSeriesNumber": "The series number must be a number, like 3 or 2.5.",
+  "adminInvalidDate": "Write the date as YYYY, YYYY-MM or YYYY-MM-DD.",
+  "adminInvalidCover": "The cover link must start with https://",
+  "adminIsbnTaken": "Another book already has this ISBN. Merge the two instead.",
+  "adminReportsOpen": "Open",
+  "adminReportsResolved": "Fixed",
+  "adminReportsDismissed": "Dismissed",
+  "adminReportsEmpty": "Nothing here",
+  "adminResolve": "Mark fixed",
+  "adminDismiss": "Dismiss",
+  "adminMergeHelp": "Paste the id of the book to keep and of its duplicate (Copy book id on a book page). The duplicate's editions and ISBNs move to the kept book; readers who added the duplicate keep their copy.",
+  "adminMergeKeep": "Book to keep",
+  "adminMergeDuplicate": "Duplicate",
+  "adminMergeConfirmTitle": "Merge these books?",
+  "adminMergeConfirmBody": "Scans and searches will find the kept book from now on. This can't be undone from the app.",
+  "adminMerged": "Merged",
+  "adminMergeInto": "Merge a duplicate",
+  "adminCopyId": "Copy book id",
+  "adminIdCopied": "Book id copied",
+  "adminBookNotFound": "No book with this id",
+  "adminEditionsCount": "{count, plural, =1{1 edition} other{{count} editions}}",
+  "@adminEditionsCount": {"placeholders": {"count": {"type": "int"}}},
+  "reportTitle": "Report a problem",
+  "reportWrongDetails": "Wrong title, author or details",
+  "reportWrongSeries": "Wrong series or number",
+  "reportWrongCover": "Wrong cover",
+  "reportDuplicate": "Same book listed twice",
+  "reportOther": "Something else",
+  "reportMessageHint": "What should it say? (optional)",
+  "reportSend": "Send",
+  "reportSent": "Thanks! We'll take a look.",
+  "reportTooMany": "That's a lot of reports at once. Try again in a minute."
 }

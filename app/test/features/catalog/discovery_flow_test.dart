@@ -1,4 +1,3 @@
-import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/core/error/result.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:flutter/material.dart';
@@ -104,11 +103,33 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('series screen lists books in reading order and marks novellas', (tester) async {
+  Future<void> openSeries(WidgetTester tester, CatalogSeries series) async {
+    // Tall enough for the whole series list to be built at once.
+    tester.view
+      ..physicalSize = const Size(1080, 8000)
+      ..devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
     final repo = FakeCatalogRepository()
       ..onSearch = ((_, _, page) =>
           Result.ok(SearchPage(results: [summary('The Deal')], page: page)))
-      ..series = CatalogSeries(
+      ..series = series;
+    await openSearch(tester, repo: repo);
+    await tester.enterText(find.byType(TextField), 'deal');
+    await settle(tester);
+    await tester.tap(find.text('The Deal').last);
+    await settle(tester);
+    await tester.tap(find.text('Book 1 of Off-Campus'));
+    await settle(tester);
+  }
+
+  // The book page underneath has its own series strip: the series page's
+  // labels are the last built.
+  double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text).last).dy;
+
+  testWidgets('series screen lists books in reading order, extras after', (tester) async {
+    await openSeries(
+      tester,
+      CatalogSeries(
         id: '01a1a6e7-0000-7000-8000-000000000009',
         name: 'Off-Campus',
         primaryCount: 2,
@@ -131,22 +152,77 @@ void main() {
             isPrimary: true,
           ),
         ],
-      );
-    await openSearch(tester, repo: repo);
-    await tester.enterText(find.byType(TextField), 'deal');
-    await settle(tester);
-    await tester.tap(find.text('The Deal').last);
-    await settle(tester);
-    await tester.tap(find.text('Book 1 of Off-Campus'));
-    await settle(tester);
+      ),
+    );
 
-    expect(find.text('2 books · Reading order'), findsOneWidget);
-    final titles = tester
-        .widgetList<BookListTile>(find.byType(BookListTile))
-        .map((t) => t.data.title)
-        .toList();
-    expect(titles, ['The Deal', 'Bonus Scenes', 'The Mistake']);
-    expect(find.text('Novella or extra'), findsOneWidget);
+    expect(find.text('Reading order'), findsOneWidget);
+    expect(find.text('2 books'), findsWidgets);
+    // Main books in order, then the novellas and extras on their own.
+    expect(top(tester, 'Book 1'), lessThan(top(tester, 'Book 2')));
+    expect(top(tester, 'Book 2'), lessThan(top(tester, 'Novellas and extras')));
+    expect(top(tester, 'Novellas and extras'), lessThan(top(tester, 'Book 1.5')));
+    await unmountApp(tester);
+  });
+
+  testWidgets('series screen shows the facts, the blurbs and where to start', (tester) async {
+    WorkSummary book(String title, String ext, int year, {String? blurb}) => WorkSummary(
+      ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: ext),
+      title: title,
+      authors: const ['Elle Kennedy'],
+      firstPublishedYear: year,
+      pageCount: 300,
+      rating: 4,
+      ratingsCount: 10,
+      description: blurb,
+    );
+    await openSeries(
+      tester,
+      CatalogSeries(
+        id: '01a1a6e7-0000-7000-8000-000000000009',
+        name: 'Off-Campus',
+        description: 'Hockey players at Briar University fall in love.',
+        primaryCount: 3,
+        isCompleted: false,
+        author: 'Elle Kennedy',
+        entries: [
+          SeriesEntry(
+            work: book('The Deal', 'a', 2015, blurb: 'A fake date turns real.'),
+            position: 1,
+            positionLabel: '1',
+            isPrimary: true,
+          ),
+          SeriesEntry(
+            work: book('The Mistake', 'c', 2015),
+            position: 2,
+            positionLabel: '2',
+            isPrimary: true,
+          ),
+          SeriesEntry(
+            work: book('The Next', 'd', 2099),
+            position: 3,
+            positionLabel: '3',
+            isPrimary: true,
+          ),
+        ],
+      ),
+    );
+    for (final text in [
+      'by Elle Kennedy',
+      '3 books',
+      'Ongoing',
+      '900 pages in all',
+      '★ 4.0 average',
+      'Start with The Deal',
+      'About the series',
+      'Hockey players at Briar University fall in love.',
+    ]) {
+      expect(find.text(text), findsWidgets, reason: text);
+    }
+    // Years only count books already out.
+    expect(find.text('2015'), findsWidgets);
+    expect(find.text('A fake date turns real.'), findsOneWidget);
+    expect(find.text('2015 · 300 pages · ★ 4.0'), findsWidgets);
+    expect(find.text('Coming 2099'), findsOneWidget);
     await unmountApp(tester);
   });
 }

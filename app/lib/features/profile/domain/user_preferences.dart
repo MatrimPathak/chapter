@@ -21,6 +21,7 @@ abstract final class ProfileFields {
   static const shelfSort = 'shelfSort';
   static const shelfGrid = 'shelfGrid';
   static const addBooksGrid = 'addBooksGrid';
+  static const storeCountry = 'storeCountry';
 
   static const all = {
     displayName,
@@ -37,6 +38,7 @@ abstract final class ProfileFields {
     shelfSort,
     shelfGrid,
     addBooksGrid,
+    storeCountry,
   };
 }
 
@@ -56,6 +58,10 @@ abstract class UserPreferences with _$UserPreferences {
     @Default('recent') String shelfSort,
     @Default(false) bool shelfGrid,
     @Default(false) bool addBooksGrid,
+
+    /// Country whose bookstores Buy offers (ISO 3166, e.g. "IN"); `null`
+    /// follows the phone's region.
+    String? storeCountry,
   }) = _UserPreferences;
 
   const UserPreferences._();
@@ -85,6 +91,10 @@ abstract class UserPreferences with _$UserPreferences {
       shelfSort: read(ProfileFields.shelfSort, d.shelfSort),
       shelfGrid: read(ProfileFields.shelfGrid, d.shelfGrid),
       addBooksGrid: read(ProfileFields.addBooksGrid, d.addBooksGrid),
+      storeCountry: switch (read<String?>(ProfileFields.storeCountry, null)) {
+        final c? when RegExp(r'^[A-Z]{2}$').hasMatch(c) => c,
+        _ => null,
+      },
     );
   }
 }

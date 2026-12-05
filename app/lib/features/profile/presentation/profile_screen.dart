@@ -9,10 +9,12 @@ import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/sync/sync_status.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../admin/presentation/admin_providers.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../insights/presentation/insights_providers.dart';
 import '../../library/presentation/library_providers.dart';
-import '../application/account_actions.dart';
+import '../../wishlist/presentation/wishlist_providers.dart';
+import '../../wishlist/presentation/wishlist_widgets.dart';
 import '../domain/profile_repository.dart';
 import '../domain/user_preferences.dart';
 
@@ -106,6 +108,35 @@ class ProfileScreen extends ConsumerWidget {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push(AppRoutes.integrations),
                 ),
+                ListTile(
+                  key: const Key('open-wishlist'),
+                  leading: const Icon(Icons.shopping_bag_outlined),
+                  title: Text(l10n.wishlistTitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push(AppRoutes.wishlist),
+                ),
+                ListTile(
+                  key: const Key('store-country'),
+                  leading: const Icon(Icons.storefront_outlined),
+                  title: Text(l10n.wishlistStoreCountry),
+                  subtitle: Text(
+                    prefs.storeCountry == null
+                        ? l10n.wishlistCountryAuto(
+                            countryName(l10n, ref.watch(deviceRegionProvider)),
+                          )
+                        : countryName(l10n, prefs.storeCountry),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showStoreCountryPicker(context, ref),
+                ),
+                if (ref.watch(isAdminProvider).value ?? false)
+                  ListTile(
+                    key: const Key('open-admin'),
+                    leading: const Icon(Icons.admin_panel_settings_outlined),
+                    title: Text(l10n.adminTitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(AppRoutes.admin),
+                  ),
               ],
             ),
             _SectionHeader(l10n.profileAppearance),
@@ -147,7 +178,7 @@ class ProfileScreen extends ConsumerWidget {
                   leading: const Icon(Icons.ios_share_outlined),
                   title: Text(l10n.exportTitle),
                   subtitle: Text(l10n.exportSubtitle),
-                  onTap: () => _export(context, ref),
+                  onTap: () => context.push(AppRoutes.exportData),
                 ),
               ],
             ),
@@ -176,16 +207,6 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _export(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref.read(accountActionsProvider).exportData();
-    } on Object {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.exportFailed)));
-    }
   }
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {

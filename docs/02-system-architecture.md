@@ -190,7 +190,8 @@ Global (root navigator, reachable from any tab):
 
 - **Redirect guard:** unauthenticated users go to `/sign-in`. Authenticated users without onboarding go to `/onboarding`. Deep links are preserved through `from=`.
 - **Active session bar:** while a session runs, a compact bar above the nav bar in the shell shows the book and remaining time. Tapping it opens `/session/active`. On cold start, recovering an unfinished session routes to `/session/active`.
-- **Bottom nav order (approved):** Home · Library · **Read** (centre, emphasised) · Search · Profile. Read sits in the thumb-reachable centre because the core loop is "read"; Search is still one tap away. (Approved 2026-11-04.)
+- **Current bottom nav (2026-12-04, PROJECT_STATUS TD-3):** Home · Library · Discover · Reading · Profile, with Search as a top-bar icon on every tab. Shelves live inside Library (Books / Shelves segment); `/discover` holds search and scan entry, the wishlist, next in your series, "Because you like …" and trending. Also root routes `/wishlist`, `/admin`, `/admin/reports`, `/admin/book?work=`, `/admin/merge` (admin screens only open for accounts with the `admin` claim; the callables check it again).
+- **Original bottom nav order (approved 2026-11-04, since superseded):** Home · Library · **Read** (centre, emphasised) · Search · Profile. Read sits in the thumb-reachable centre because the core loop is "read"; Search is still one tap away. (Approved 2026-11-04.)
 
 ## 7. Dependency list
 

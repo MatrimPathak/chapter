@@ -103,12 +103,37 @@ void main() {
       expect((await repo.getWork(WorkById(theDeal.id))).failureOrNull, isA<NotFoundFailure>());
     });
 
+    test('a saved copy is served when the catalog budget is used up', () async {
+      remote.handlers['catalogGetWork'] = (_) => {'work': theDeal.toJson(), 'editionId': 'e1'};
+      await repo.getWork(WorkById(theDeal.id));
+      remote.handlers['catalogGetWork'] = (_) =>
+          throw const CatalogRemoteException('resource-exhausted');
+      expect((await repo.getWork(WorkById(theDeal.id))).valueOrNull?.id, theDeal.id);
+    });
+
     test('an ISBN lookup also caches the work for offline use', () async {
       remote.handlers['catalogLookupIsbn'] = (_) => {'work': theDeal.toJson(), 'editionId': 'e1'};
       final lookup = await repo.lookupIsbn('0349440840');
       expect(lookup.valueOrNull?.editionId, 'e1');
       remote.handlers['catalogGetWork'] = (_) => throw const CatalogRemoteException('unavailable');
       expect((await repo.getWork(WorkById(theDeal.id))).isOk, isTrue);
+    });
+  });
+
+  group('series', () {
+    final saga = const CatalogSeries(id: 's1', name: 'Saga').toJson();
+
+    test('a series fetched in the last 12 hours is reused without a call', () async {
+      remote.handlers['catalogGetSeries'] = (_) => saga;
+      expect((await repo.getSeries('s1')).valueOrNull?.name, 'Saga');
+      expect((await repo.getSeries('s1')).valueOrNull?.name, 'Saga');
+      expect(remote.calls.where((c) => c.$1 == 'catalogGetSeries'), hasLength(1));
+
+      final later = CatalogRepositoryImpl.seriesFreshFor + const Duration(minutes: 1);
+      clock.advance(later);
+      addTearDown(() => clock.advance(-later));
+      await repo.getSeries('s1');
+      expect(remote.calls.where((c) => c.$1 == 'catalogGetSeries'), hasLength(2));
     });
   });
 

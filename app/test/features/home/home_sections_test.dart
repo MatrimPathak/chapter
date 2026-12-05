@@ -5,6 +5,9 @@ import 'package:chapter/core/utils/clock.dart';
 import 'package:chapter/core/utils/id_generator.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/presentation/cover_palette.dart';
+import 'package:chapter/features/goals/data/lww_goal_repository.dart';
+import 'package:chapter/features/goals/domain/goal.dart';
+import 'package:chapter/features/goals/presentation/goals_screen.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/progress/domain/reading_position.dart';
@@ -39,6 +42,7 @@ void main() {
     FakeCatalogRepository? catalog,
     CoverSchemeLoader? coverLoader,
     Future<void> Function(LwwLibraryRepository repo)? setup,
+    Future<void> Function(LwwGoalRepository goals)? goals,
   }) async {
     tester.view
       ..physicalSize = const Size(1080, 5000)
@@ -47,8 +51,9 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final clock = FakeClock(DateTime(2026, 12, 2, 9));
+    final store = LwwStore(db: db, clock: clock, ids: const UuidV7Generator());
     final repo = LwwLibraryRepository(
-      store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
+      store: store,
       db: db,
       clock: clock,
       ids: const UuidV7Generator(),
@@ -59,6 +64,15 @@ void main() {
       await repo.add(workId: id, book: book, status: status);
     }
     await setup?.call(repo);
+    await goals?.call(
+      LwwGoalRepository(
+        store: store,
+        clock: clock,
+        ids: const UuidV7Generator(),
+        uid: FakeAuthRepository.testUser.uid,
+        onLocalWrite: () {},
+      ),
+    );
     await pumpChapterApp(
       tester,
       auth: FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
@@ -380,6 +394,115 @@ void main() {
     final themed = find.byKey(const Key('featured-cover-theme'));
     expect(find.descendant(of: themed, matching: find.text('Red Book')), findsWidgets);
     expect(tester.widget<CoverThemed>(themed).tinted, isTrue);
+    await unmountApp(tester);
+  });
+
+  testWidgets('goals sit at the bottom of Home, just above the week', (tester) async {
+    await launch(
+      tester,
+      {'r': (ReadingStatus.reading, const BookSummary(title: 'Now Reading', pageCount: 300))},
+      setup: (repo) => repo.recordProgress('r', const ReadingPosition.page(page: 30)),
+      goals: (goals) => goals.create(
+        metric: GoalMetric.books,
+        period: GoalPeriod.year,
+        start: '2026-01-01',
+        end: '2026-12-31',
+        target: 12,
+      ),
+    );
+    final goals = find.byKey(const Key('home-goals'));
+    final week = find.byKey(const Key('week-card'));
+    await tester.ensureVisible(week);
+    await settle(tester);
+    expect(goals, findsOneWidget);
+    expect(week, findsOneWidget);
+    final goalsBox = tester.getRect(goals);
+    // Below the Continue Reading card, directly above This week.
+    expect(goalsBox.top, greaterThan(tester.getRect(find.text('Now Reading').first).bottom));
+    expect(goalsBox.bottom, lessThanOrEqualTo(tester.getRect(week).top));
+    await unmountApp(tester);
+  });
+
+  testWidgets('Continue Reading has the blurred cover only when there is a cover', (tester) async {
+    await launch(tester, {
+      'r': (ReadingStatus.reading, const BookSummary(title: 'Coverless', pageCount: 300)),
+    });
+    expect(find.text('Coverless'), findsWidgets);
+    expect(find.byKey(const Key('continue-reading-backdrop')), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Continue your series is a sideways row when several series continue', (
+    tester,
+  ) async {
+    CatalogSeries series(String id) => CatalogSeries(
+      id: id,
+      name: 'Series $id',
+      entries: [
+        for (var i = 1; i <= 3; i++)
+          SeriesEntry(
+            work: _work('$id$i', '$id $i', year: 2020),
+            position: i * 1.0,
+            isPrimary: true,
+          ),
+      ],
+      primaryCount: 3,
+    );
+    BookSummary book(String id, int n) => BookSummary(
+      title: '$id $n',
+      seriesId: id,
+      seriesName: 'Series $id',
+      seriesPosition: n * 1.0,
+    );
+    final catalog = FakeCatalogRepository()
+      ..seriesById['a'] = series('a')
+      ..seriesById['b'] = series('b');
+    await launch(tester, {
+      'a1': (ReadingStatus.read, book('a', 1)),
+      'b1': (ReadingStatus.read, book('b', 1)),
+    }, catalog: catalog);
+    final row = find.byKey(const Key('continue-your-series-row'));
+    await tester.ensureVisible(row);
+    expect(find.descendant(of: row, matching: find.byType(SingleChildScrollView)), findsOneWidget);
+    final a = find.byKey(const ValueKey('next-in-series-a'));
+    final b = find.byKey(const ValueKey('next-in-series-b'));
+    expect(a, findsOneWidget);
+    expect(b, findsOneWidget);
+    // Side by side, not stacked.
+    expect(tester.getTopLeft(a).dy, tester.getTopLeft(b).dy);
+    expect(tester.getTopLeft(a).dx, isNot(tester.getTopLeft(b).dx));
+    await unmountApp(tester);
+  });
+
+  testWidgets('several goals sit side by side in a swipeable row', (tester) async {
+    await launch(
+      tester,
+      {'r': (ReadingStatus.reading, const BookSummary(title: 'Now Reading', pageCount: 300))},
+      setup: (repo) => repo.recordProgress('r', const ReadingPosition.page(page: 30)),
+      goals: (goals) async {
+        await goals.create(
+          metric: GoalMetric.books,
+          period: GoalPeriod.year,
+          start: '2026-01-01',
+          end: '2026-12-31',
+          target: 12,
+        );
+        await goals.create(
+          metric: GoalMetric.pages,
+          period: GoalPeriod.month,
+          start: '2026-12-01',
+          end: '2026-12-31',
+          target: 500,
+        );
+      },
+    );
+    final row = find.byKey(const Key('home-goals'));
+    await tester.ensureVisible(row);
+    await settle(tester);
+    final cards = find.descendant(of: row, matching: find.byType(GoalCard));
+    expect(cards, findsNWidgets(2));
+    expect(tester.getTopLeft(cards.first).dy, tester.getTopLeft(cards.last).dy);
+    expect(find.descendant(of: row, matching: find.byType(SingleChildScrollView)), findsOneWidget);
     await unmountApp(tester);
   });
 }

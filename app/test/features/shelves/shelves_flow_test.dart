@@ -120,7 +120,10 @@ void main() {
     await settle(tester);
   }
 
+  // Shelves live inside Library, behind the Books / Shelves segment.
   Future<void> openShelves(WidgetTester tester) async {
+    await tester.tap(find.text('Library'));
+    await settle(tester);
     await tester.tap(find.text('Shelves'));
     await settle(tester);
   }
@@ -383,7 +386,10 @@ void main() {
     await settle(tester);
 
     expect(find.text('Comfort reads'), findsNothing);
-    await tester.tap(find.text('Library'));
+    // Back to the Books half of Library.
+    await tester.tap(
+      find.descendant(of: find.byKey(const Key('library-segment')), matching: find.text('Books')),
+    );
     await settle(tester);
     expect(find.text('The Deal'), findsWidgets);
     await unmountApp(tester);

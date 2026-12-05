@@ -5,12 +5,14 @@ import {
   type Transaction,
 } from "firebase-admin/firestore";
 
+import type { WorkOverride } from "../admin/overrides";
 import type { CatalogStore, IsbnHit, Stub } from "./store";
 import { refKeyToIds } from "./store";
 import type { CatalogAuthor, CatalogSeries, CatalogWork } from "./types";
 
 const C = {
   works: "catalog_works",
+  overrides: "catalog_overrides",
   authors: "catalog_authors",
   series: "catalog_series",
   isbn: "catalog_isbn",
@@ -64,6 +66,11 @@ export class FirestoreCatalogStore implements CatalogStore {
   async getWork(id: string): Promise<CatalogWork | null> {
     const snap = await this.db.collection(C.works).doc(id).get();
     return snap.exists ? (snap.data() as CatalogWork) : null;
+  }
+
+  async getOverride(workId: string): Promise<WorkOverride | null> {
+    const snap = await this.db.collection(C.overrides).doc(workId).get();
+    return snap.exists ? (snap.data() as WorkOverride) : null;
   }
 
   async touchWorkIfUnchanged(

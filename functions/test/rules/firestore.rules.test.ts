@@ -113,6 +113,22 @@ describe("users/{uid}", () => {
     );
   });
 
+  it("accepts a two-letter bookstore country, or none", async () => {
+    const db = env.authenticatedContext("alice").firestore();
+    await assertSucceeds(
+      setDoc(doc(db, "users/alice"), profile({ storeCountry: "IN" })),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, "users/alice"), profile({ storeCountry: null })),
+    );
+    await assertFails(
+      setDoc(doc(db, "users/alice"), profile({ storeCountry: "India" })),
+    );
+    await assertFails(
+      setDoc(doc(db, "users/alice"), profile({ storeCountry: "in" })),
+    );
+  });
+
   it("rejects wrong types and out-of-range values", async () => {
     const db = env.authenticatedContext("alice").firestore();
     await assertFails(
@@ -889,6 +905,21 @@ describe("catalog", () => {
     const db = env.authenticatedContext("alice").firestore();
     await assertFails(getDoc(doc(db, "catalog_searchCache/q")));
     await assertFails(getDoc(doc(db, "ops_rateLimits/alice")));
+  });
+
+  it("admin data is closed to clients, admins included", async () => {
+    const reader = env.authenticatedContext("alice").firestore();
+    const admin = env.authenticatedContext("boss", { admin: true }).firestore();
+    for (const db of [reader, admin]) {
+      for (const path of [
+        "catalog_reports/r1",
+        "catalog_overrides/w1",
+        "ops_stats/2026-12-04",
+      ]) {
+        await assertFails(getDoc(doc(db, path)));
+        await assertFails(setDoc(doc(db, path), { status: "open" }));
+      }
+    }
   });
 });
 

@@ -489,4 +489,59 @@ void main() {
       expect(meta.map((m) => m.key), contains('cursor:users/$uid/library'));
     });
   });
+
+  group('wishlist', () {
+    test('a wishlist-only book stays out of the library', () async {
+      await phone.repo.addToWishlist(workId: 'w1', book: book);
+      expect(await phone.entry('w1'), isNull);
+      expect(await phone.repo.watchEntries().first, isEmpty);
+      final wished = await phone.repo.watchWishlist().first;
+      expect(wished.single.workId, 'w1');
+      expect(wished.single.status, ReadingStatus.none);
+    });
+
+    test('adding a wished book to the library takes it off the wishlist', () async {
+      await phone.repo.addToWishlist(workId: 'w1', book: book);
+      expect(await phone.repo.add(workId: 'w1', book: book), AddResult.added);
+      final e = (await phone.entry('w1'))!;
+      expect(e.status, ReadingStatus.wantToRead);
+      expect(e.isWishlist, isFalse);
+      expect(await phone.repo.watchWishlist().first, isEmpty);
+    });
+
+    test('wishing for a library book only sets the flag', () async {
+      await phone.repo.add(workId: 'w1', book: book, status: ReadingStatus.reading);
+      await phone.repo.addToWishlist(workId: 'w1', book: book);
+      final e = (await phone.entry('w1'))!;
+      expect(e.status, ReadingStatus.reading);
+      expect(e.isWishlist, isTrue);
+    });
+
+    test('removing from the wishlist drops a wishlist-only book', () async {
+      await phone.repo.addToWishlist(workId: 'w1', book: book);
+      await phone.repo.removeFromWishlist('w1');
+      expect(await phone.repo.watchWishlist().first, isEmpty);
+      expect(await phone.entry('w1'), isNull);
+    });
+
+    test('removing a wished book from the library keeps the wish', () async {
+      await phone.repo.add(workId: 'w1', book: book);
+      await phone.repo.setWishlist('w1', wishlist: true);
+      await phone.repo.remove('w1');
+      expect(await phone.entry('w1'), isNull);
+      expect((await phone.repo.watchWishlist().first).single.workId, 'w1');
+    });
+
+    test('the wishlist syncs to another device', () async {
+      for (final d in [phone, tablet]) {
+        d.engine.start();
+        await d.repo.attachSync(d.engine);
+      }
+      await phone.repo.addToWishlist(workId: 'w1', book: book);
+      await phone.engine.flush();
+      await settle();
+      expect((await tablet.repo.watchWishlist().first).single.workId, 'w1');
+      expect(await tablet.entry('w1'), isNull);
+    });
+  });
 }

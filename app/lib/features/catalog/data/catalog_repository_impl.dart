@@ -60,6 +60,21 @@ class CatalogRepositoryImpl implements CatalogRepository {
       _fetch('catalogTrending', {'limit': 12}, SearchPage.fromJson, cacheKey: 'trending');
 
   @override
+  Future<Result<SimilarBooks>> similar(String workId) => _fetch(
+    'catalogSimilar',
+    {'workId': workId, 'limit': 12},
+    SimilarBooks.fromJson,
+    cacheKey: 'similar:$workId',
+    // Hardcover rebuilds these lists weekly; Discover asks on every visit.
+    freshFor: similarFreshFor,
+    // Hardcover was busy: an empty answer that mustn't be kept for days.
+    keep: (json) => json['degraded'] != true,
+  );
+
+  /// How long a fetched similar-books list is used without asking again.
+  static const similarFreshFor = Duration(days: 2);
+
+  @override
   Future<Result<WorkLookup>> lookupIsbn(String isbn) async {
     final result = await _fetch('catalogLookupIsbn', {'isbn': isbn}, WorkLookup.fromJson);
     final lookup = result.valueOrNull;
@@ -91,7 +106,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
       WorkByRef() => (await _get(refKey!))?['id'] as String?,
     };
     final cached = cachedId == null ? null : await _get('work:$cachedId');
-    if (cached != null && result.failureOrNull is NetworkFailure) {
+    if (cached != null && _servableFromCache(result.failureOrNull)) {
       return Result.ok(CatalogWork.fromJson(cached));
     }
     return Result.err(result.failureOrNull!);
@@ -116,8 +131,18 @@ class CatalogRepositoryImpl implements CatalogRepository {
     'catalogGetSeries',
     {'seriesId': seriesId},
     CatalogSeries.fromJson,
-    cacheKey: 'series:$seriesId',
+    cacheKey: 'series:v$seriesCacheVersion:$seriesId',
+    // Home and Discover load every series in the library; series rarely
+    // change, so a recent copy saves the reader's per-minute catalog budget.
+    freshFor: seriesFreshFor,
   );
+
+  /// How long a fetched series is used without asking the server again.
+  static const seriesFreshFor = Duration(hours: 12);
+
+  /// Bump when series gain fields, so copies saved before don't hide them.
+  /// v2: authors, complete/ongoing, and each book's pages, rating and blurb.
+  static const seriesCacheVersion = 2;
 
   @override
   Future<Result<CoverList>> getCovers(String workId) => _fetch(
@@ -166,16 +191,30 @@ class CatalogRepositoryImpl implements CatalogRepository {
     Map<String, Object?> data,
     T Function(Map<String, dynamic>) decode, {
     String? cacheKey,
+    Duration? freshFor,
+    bool Function(Map<String, dynamic> json)? keep,
   }) async {
+    if (cacheKey != null && freshFor != null) {
+      final row = await _getRow(cacheKey);
+      if (row != null && _clock.now().difference(row.cachedAt) < freshFor) {
+        try {
+          return Result.ok(decode(jsonDecode(row.json) as Map<String, dynamic>));
+        } on Object {
+          // An unreadable copy: fetch a new one below.
+        }
+      }
+    }
     try {
       final json = await _remote.call(callable, data);
       final value = decode(json);
-      if (cacheKey != null) await _put(cacheKey, json);
+      if (cacheKey != null && (keep?.call(json) ?? true)) await _put(cacheKey, json);
       return Result.ok(value);
     } on CatalogRemoteException catch (e) {
-      if (kDebugMode) debugPrint('chapter.catalog: $callable failed: ${e.code} ${e.message}');
+      // The code only (no book data), in release builds too, so a failure on
+      // a phone can be told apart from the next one (TD-66).
+      debugPrint('chapter.catalog: $callable failed: ${e.code}');
       final failure = _mapError(e);
-      if (cacheKey != null && failure is NetworkFailure) {
+      if (cacheKey != null && _servableFromCache(failure)) {
         final cached = await _get(cacheKey);
         if (cached != null) {
           final value = decode(cached);
@@ -198,6 +237,13 @@ class CatalogRepositoryImpl implements CatalogRepository {
     'unauthenticated' || 'permission-denied' => UnauthorizedFailure(e.message ?? e.code, cause: e),
     _ => UnknownFailure(e.message ?? e.code, cause: e),
   };
+
+  /// Offline, or the reader's catalog budget is used up for this minute: a
+  /// saved copy beats an error. Other failures (not found, invalid) are real.
+  static bool _servableFromCache(Failure? f) => f is NetworkFailure || f is RateLimitedFailure;
+
+  Future<CatalogCacheEntry?> _getRow(String key) =>
+      (_db.select(_db.catalogCacheEntries)..where((t) => t.key.equals(key))).getSingleOrNull();
 
   Future<void> _put(String key, Map<String, dynamic> json) => _db
       .into(_db.catalogCacheEntries)

@@ -7,7 +7,7 @@ abstract final class AppRoutes {
   static const home = '/home';
   static const library = '/library';
   static const read = '/read';
-  static const shelves = '/shelves';
+  static const discover = '/discover';
   static const search = '/search';
   static const profile = '/profile';
 
@@ -23,9 +23,25 @@ abstract final class AppRoutes {
   /// Full-screen timer / summary of the live session (root navigator).
   static const session = '/session';
 
+  static const wishlist = '/wishlist';
+  static const admin = '/admin';
+  static const adminReports = '/admin/reports';
+  static const adminBookPattern = '/admin/book';
+  static const adminMergePattern = '/admin/merge';
+
+  /// Add a book ([workId] `null`) or correct one.
+  static String adminBook({String? workId}) =>
+      workId == null ? adminBookPattern : '$adminBookPattern?work=${Uri.encodeComponent(workId)}';
+
+  static String adminMerge({String? keepId, String? duplicateId}) {
+    final q = {'keep': ?keepId, 'duplicate': ?duplicateId};
+    return q.isEmpty ? adminMergePattern : '$adminMergePattern?${Uri(queryParameters: q).query}';
+  }
+
   static const goals = '/goals';
   static const notes = '/notes';
   static const deleteAccount = '/delete-account';
+  static const exportData = '/export';
   static const about = '/about';
   static const privacy = '/about/privacy';
   static const insights = '/insights';
@@ -50,6 +66,7 @@ abstract final class AppRoutes {
   /// Routes that only make sense before the user is fully in the app.
   static const gateRoutes = {splash, signIn, onboarding};
 
-  /// Bottom-navigation order (approved TD-3).
-  static const tabs = [home, library, shelves, read, profile];
+  /// Bottom-navigation order (TD-3, changed 2026-12-04: Discover replaced
+  /// Shelves, which moved into Library).
+  static const tabs = [home, library, discover, read, profile];
 }

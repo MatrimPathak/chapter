@@ -384,7 +384,7 @@ class _SummaryViewState extends ConsumerState<_SummaryView> {
           ChapterSectionHeader(title: l10n.summaryEndPosition),
           const SizedBox(height: ChapterSpacing.sm),
           if (!ready)
-            const LoadingSkeleton(height: 120)
+            const SkeletonPulse(child: LoadingSkeleton.card(height: 120))
           else
             ChapterCard(
               child: ProgressForm(

@@ -49,6 +49,7 @@ export class GoogleBooksProvider implements BookMetadataProvider {
     "author",
     "isbn",
     "publisher",
+    "subject",
   ]);
 
   constructor(
@@ -73,6 +74,7 @@ export class GoogleBooksProvider implements BookMetadataProvider {
         isbn: "isbn:",
         publisher: "inpublisher:",
         series: "",
+        subject: "subject:",
       }[query.field];
       const start = (page.page - 1) * page.pageSize;
       const res = await this.fetchJson(

@@ -8,7 +8,8 @@ part 'catalog_models.g.dart';
 
 enum CatalogProvider { hardcover, openLibrary, googleBooks }
 
-enum SearchField { all, title, author, isbn, series, publisher }
+/// [subject]: a genre, mood or trope ("Fantasy", "Enemies to lovers").
+enum SearchField { all, title, author, isbn, series, publisher, subject }
 
 @freezed
 abstract class ProviderRef with _$ProviderRef {
@@ -34,6 +35,13 @@ abstract class WorkSummary with _$WorkSummary {
 
     /// The exact edition an ISBN search matched.
     String? matchedEditionId,
+
+    /// Readers' average (0-5) and how many rated it, when known.
+    double? rating,
+    int? ratingsCount,
+
+    /// A shortened blurb; only series lists carry it.
+    String? description,
   }) = _WorkSummary;
 
   factory WorkSummary.fromJson(Map<String, dynamic> json) => _$WorkSummaryFromJson(json);
@@ -53,6 +61,29 @@ abstract class SearchPage with _$SearchPage {
   }) = _SearchPage;
 
   factory SearchPage.fromJson(Map<String, dynamic> json) => _$SearchPageFromJson(json);
+}
+
+/// Books readers liked alongside one book, most similar first, and what that
+/// book is about: its tropes and genres, most used first.
+@immutable
+class SimilarBooks {
+  const SimilarBooks({this.results = const [], this.themes = const []});
+
+  factory SimilarBooks.fromJson(Map<String, dynamic> json) => SimilarBooks(
+    results: [
+      for (final r in (json['results'] as List<dynamic>? ?? const []))
+        WorkSummary.fromJson(Map<String, dynamic>.from(r as Map)),
+    ],
+    themes: [for (final t in (json['themes'] as List<dynamic>? ?? const [])) '$t'],
+  );
+
+  final List<WorkSummary> results;
+  final List<String> themes;
+
+  Map<String, dynamic> toJson() => {
+    'results': [for (final r in results) r.toJson()],
+    'themes': themes,
+  };
 }
 
 @freezed
@@ -179,6 +210,12 @@ abstract class CatalogSeries with _$CatalogSeries {
     String? description,
     @Default([]) List<SeriesEntry> entries,
     @Default(0) int primaryCount,
+
+    /// Every book is out, as far as the catalog knows; `null` when unknown.
+    bool? isCompleted,
+
+    /// The series' main author, when the catalog names one.
+    String? author,
   }) = _CatalogSeries;
 
   factory CatalogSeries.fromJson(Map<String, dynamic> json) => _$CatalogSeriesFromJson(json);
