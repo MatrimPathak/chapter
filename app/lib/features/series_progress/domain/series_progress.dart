@@ -247,11 +247,14 @@ class SeriesShelfBook {
 
 /// Home's Continue your series: the next released book of each series in
 /// [inProgress] (already in the order to show) as of [year], at most [limit].
+/// Only series with at least one book read: a series merely started (one
+/// book being read, none finished) isn't "continued" yet.
 List<(SeriesProgress, SeriesBook)> continueYourSeries(
   Iterable<SeriesProgress> inProgress, {
   required int year,
   int limit = 3,
 }) => [
   for (final s in inProgress)
-    if (s.upcoming(year) case final next?) (s, next),
+    if (s.books.any((b) => b.state == SeriesBookState.read))
+      if (s.upcoming(year) case final next?) (s, next),
 ].take(limit).toList();

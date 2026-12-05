@@ -59,8 +59,62 @@ class LwwLibraryRepository implements LibraryRepository {
   Stream<List<LibraryEntry>> watchEntries() => _store
       .watchCollection(libraryPath)
       .map(
-        (docs) => [for (final e in docs.entries) ?LibraryEntry.fromFields(e.key, e.value.fields)],
+        (docs) => [
+          for (final e in docs.entries)
+            if (LibraryEntry.fromFields(e.key, e.value.fields) case final entry?
+                when entry.inLibrary)
+              entry,
+        ],
       );
+
+  @override
+  Stream<List<LibraryEntry>> watchWishlist() => _store
+      .watchCollection(libraryPath)
+      .map(
+        (docs) => [
+          for (final e in docs.entries)
+            if (LibraryEntry.fromFields(e.key, e.value.fields) case final entry?
+                // Books shelved before adding cleared it still carry the flag.
+                when entry.isWishlist && !entry.inLibrary)
+              entry,
+        ]..sort((a, b) => b.addedAt.compareTo(a.addedAt)),
+      );
+
+  @override
+  Future<void> addToWishlist({required String workId, required BookSummary book}) async {
+    final existing = LibraryEntry.fromFields(
+      workId,
+      (await _store.read('$libraryPath/$workId')).fields,
+    );
+    if (existing != null) {
+      if (!existing.isWishlist) await setWishlist(workId, wishlist: true);
+      return;
+    }
+    final now = _iso(_clock.now());
+    await _store.write('$libraryPath/$workId', {
+      ...book.toFields(),
+      LibraryFields.status: ReadingStatus.none.name,
+      LibraryFields.addedAt: now,
+      LibraryFields.statusChangedAt: now,
+      LibraryFields.isWishlist: true,
+      LibraryFields.removed: false,
+    });
+    _onLocalWrite();
+  }
+
+  @override
+  Future<void> removeFromWishlist(String workId) async {
+    final existing = LibraryEntry.fromFields(
+      workId,
+      (await _store.read('$libraryPath/$workId')).fields,
+    );
+    if (existing == null) return;
+    await _store.write('$libraryPath/$workId', {
+      LibraryFields.isWishlist: false,
+      if (!existing.inLibrary) LibraryFields.removed: true,
+    });
+    _onLocalWrite();
+  }
 
   @override
   Stream<List<LibraryEntry>> watchEntriesIncludingRemoved() => _store
@@ -92,8 +146,10 @@ class LwwLibraryRepository implements LibraryRepository {
   }
 
   @override
-  Stream<LibraryEntry?> watchEntry(String workId) =>
-      _store.watch('$libraryPath/$workId').map((d) => LibraryEntry.fromFields(workId, d.fields));
+  Stream<LibraryEntry?> watchEntry(String workId) => _store.watch('$libraryPath/$workId').map((d) {
+    final entry = LibraryEntry.fromFields(workId, d.fields);
+    return entry != null && entry.inLibrary ? entry : null;
+  });
 
   @override
   Stream<List<ReadThrough>> watchReadThroughs(String workId) =>
@@ -145,7 +201,8 @@ class LwwLibraryRepository implements LibraryRepository {
     ReadFinish finish = const ReadFinish.now(),
   }) async {
     final existing = await _store.read('$libraryPath/$workId');
-    if (LibraryEntry.fromFields(workId, existing.fields) != null) return AddResult.alreadyInLibrary;
+    final current = LibraryEntry.fromFields(workId, existing.fields);
+    if (current != null && current.inLibrary) return AddResult.alreadyInLibrary;
 
     final now = _iso(_clock.now());
     final restoring = status == ReadingStatus.read && await restoresFinishedRead(workId);
@@ -159,6 +216,7 @@ class LwwLibraryRepository implements LibraryRepository {
         LibraryFields.status: status.name,
         LibraryFields.addedAt: now,
         LibraryFields.statusChangedAt: now,
+        // On the shelves now, so off the wishlist.
         LibraryFields.isWishlist: false,
         LibraryFields.removed: false,
         if (edition != null) LibraryFields.activeEditionId: edition.editionId,
@@ -505,7 +563,20 @@ class LwwLibraryRepository implements LibraryRepository {
 
   @override
   Future<void> remove(String workId) async {
-    await _store.write('$libraryPath/$workId', {LibraryFields.removed: true});
+    final existing = LibraryEntry.fromFields(
+      workId,
+      (await _store.read('$libraryPath/$workId')).fields,
+    );
+    // Off the shelves but still wanted: it stays on the wishlist, with no status.
+    await _store.write(
+      '$libraryPath/$workId',
+      existing?.isWishlist ?? false
+          ? {
+              LibraryFields.status: ReadingStatus.none.name,
+              LibraryFields.statusChangedAt: _iso(_clock.now()),
+            }
+          : {LibraryFields.removed: true},
+    );
     _onLocalWrite();
   }
 

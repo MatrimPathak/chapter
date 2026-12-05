@@ -1,3 +1,6 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/chapter_theme.dart';
@@ -25,6 +28,8 @@ class BookCardData {
     this.isApproximate = false,
     this.mark,
     this.markLabel,
+    this.seriesBadge,
+    this.seriesLine,
   });
 
   final String title;
@@ -46,6 +51,12 @@ class BookCardData {
 
   /// Spoken for [mark], e.g. "Read".
   final String? markLabel;
+
+  /// Short series number on the cover corner, e.g. "#3"; `null` hides it.
+  final String? seriesBadge;
+
+  /// Series name and number under the title in lists, e.g. "Mistborn #3".
+  final String? seriesLine;
 }
 
 /// Cover-first card for grids.
@@ -201,6 +212,16 @@ class BookListTile extends StatelessWidget {
                     style: context.textTheme.titleLarge,
                   ),
                   if (data.author != null) Text(data.author!, style: context.textTheme.bodySmall),
+                  if (data.seriesLine != null)
+                    Text(
+                      data.seriesLine!,
+                      key: const Key('series-line'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.textTheme.labelMedium?.copyWith(
+                        color: context.chapterColors.inkMuted,
+                      ),
+                    ),
                   if (progress != null) ...[
                     const SizedBox(height: ChapterSpacing.sm),
                     ChapterProgressBar(fraction: progress, height: 3),
@@ -230,6 +251,7 @@ class ContinueReadingCard extends StatelessWidget {
     this.onResume,
     this.secondaryLabel,
     this.onSecondary,
+    this.blurredBackdrop = false,
   });
 
   final BookCardData data;
@@ -239,10 +261,52 @@ class ContinueReadingCard extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
+  /// Puts the book's own cover, blurred and washed with the surface colour,
+  /// behind the card. Ignored when there is no cover.
+  final bool blurredBackdrop;
+
   @override
   Widget build(BuildContext context) {
+    final url = data.coverUrl;
+    final card = _card(context, backdrop: blurredBackdrop && url != null && url.isNotEmpty);
+    if (!blurredBackdrop || url == null || url.isEmpty) return card;
+    final colors = context.chapterColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
+      key: const Key('continue-reading-backdrop'),
+      borderRadius: BorderRadius.circular(ChapterRadius.lg),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ExcludeSemantics(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.decal),
+                child: CachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  fadeInDuration: ChapterMotion.fast,
+                  errorWidget: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+          // A wash of the card colour keeps every text and button readable
+          // whatever the cover looks like.
+          Positioned.fill(
+            child: ColoredBox(
+              color: (isDark ? colors.surface : colors.surfaceRaised).withValues(alpha: 0.72),
+            ),
+          ),
+          card,
+        ],
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, {required bool backdrop}) {
     return ChapterCard(
       onTap: onTap,
+      color: backdrop ? Colors.transparent : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -347,6 +411,7 @@ class _Tappable extends StatelessWidget {
 String _semanticLabel(BookCardData d) => [
   d.title,
   if (d.author != null) 'by ${d.author}',
+  if (d.seriesLine != null) d.seriesLine!,
   if (d.markLabel != null) d.markLabel!,
   if (d.progressLabel != null) d.progressLabel!,
   if (d.isApproximate) 'approximate',
@@ -364,35 +429,64 @@ class _MarkedCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mark = data.mark;
-    if (mark == null) return cover;
+    final series = data.seriesBadge;
+    if (mark == null && series == null) return cover;
     final scheme = Theme.of(context).colorScheme;
     final size = (width * 0.22).clamp(18.0, 26.0);
-    final (icon, color) = switch (mark) {
-      BookMark.read => (Icons.check_rounded, scheme.primary),
-      BookMark.reading => (Icons.auto_stories_rounded, scheme.tertiary),
-    };
     return Stack(
       clipBehavior: Clip.none,
       children: [
         cover,
-        PositionedDirectional(
-          top: 4,
-          start: 4,
-          child: ExcludeSemantics(
-            child: Container(
-              key: ValueKey('book-mark-${mark.name}'),
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: scheme.surface, width: 1.5),
+        if (series != null)
+          PositionedDirectional(
+            bottom: 4,
+            end: 4,
+            child: ExcludeSemantics(
+              child: Container(
+                key: const Key('series-badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: scheme.inverseSurface.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(ChapterRadius.sm),
+                ),
+                child: Text(
+                  series,
+                  style: TextStyle(
+                    color: scheme.onInverseSurface,
+                    fontSize: (width * 0.11).clamp(9.0, 12.0),
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
+                ),
               ),
-              child: Icon(icon, size: size * 0.62, color: scheme.surface),
             ),
           ),
-        ),
+        if (mark != null) _markBadge(mark, scheme, size),
       ],
+    );
+  }
+
+  Widget _markBadge(BookMark mark, ColorScheme scheme, double size) {
+    final (icon, color) = switch (mark) {
+      BookMark.read => (Icons.check_rounded, scheme.primary),
+      BookMark.reading => (Icons.auto_stories_rounded, scheme.tertiary),
+    };
+    return PositionedDirectional(
+      top: 4,
+      start: 4,
+      child: ExcludeSemantics(
+        child: Container(
+          key: ValueKey('book-mark-${mark.name}'),
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: scheme.surface, width: 1.5),
+          ),
+          child: Icon(icon, size: size * 0.62, color: scheme.surface),
+        ),
+      ),
     );
   }
 }

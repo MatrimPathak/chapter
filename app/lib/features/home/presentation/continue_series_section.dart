@@ -10,7 +10,7 @@ import '../../series_progress/domain/series_progress.dart';
 import 'home_book_card.dart';
 
 /// Continue your series: the next book of each series in progress, one card
-/// each, in the same style as Recommended for you.
+/// each, in a sideways row like Recommended for you.
 class ContinueSeriesSection extends StatelessWidget {
   const ContinueSeriesSection({required this.next, super.key});
 
@@ -25,10 +25,10 @@ class ContinueSeriesSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChapterSectionHeader(title: l10n.homeContinueYourSeries),
-        for (final (i, (series, book)) in next.indexed) ...[
-          if (i > 0) const SizedBox(height: ChapterSpacing.md),
-          _card(context, l10n, series, book),
-        ],
+        HomeCardRow(
+          key: const Key('continue-your-series-row'),
+          cards: [for (final (series, book) in next) _card(context, l10n, series, book)],
+        ),
       ],
     );
   }

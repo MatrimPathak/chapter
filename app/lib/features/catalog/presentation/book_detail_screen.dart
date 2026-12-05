@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -10,14 +11,18 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../admin/presentation/admin_providers.dart';
+import '../../admin/presentation/admin_screens.dart';
 import '../../library/domain/isbn_editions.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
 import '../../library/presentation/progress_format.dart';
 import '../../notes/presentation/book_notes_section.dart';
+import '../../wishlist/presentation/wishlist_widgets.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
+import 'catalog_error.dart';
 import 'cover_palette.dart';
 import 'search_controller.dart';
 
@@ -47,7 +52,7 @@ class BookDetailScreen extends ConsumerWidget {
       error: (error, _) => Scaffold(
         appBar: AppBar(),
         body: ErrorState(
-          message: error is NotFoundFailure ? l10n.bookNotFound : l10n.genericError,
+          message: catalogErrorMessage(l10n, error),
           retryLabel: error is NotFoundFailure ? null : l10n.retry,
           onRetry: () => ref.invalidate(workDetailProvider(workKey)),
         ),
@@ -316,7 +321,19 @@ class _WorkView extends ConsumerWidget {
           style: context.textTheme.bodySmall,
         ),
         const SizedBox(height: ChapterSpacing.xl),
-        LibrarySection(work: work, editionId: edition?.id, isbn: isbn),
+        LibrarySection(
+          work: work,
+          editionId: edition?.id,
+          isbn: isbn,
+          besideAdd: BuyButton(work: work, edition: edition),
+        ),
+        const SizedBox(height: ChapterSpacing.sm),
+        WishlistSection(
+          work: work,
+          edition: edition,
+          besideAdd: bookIdFrom(work.id) == null ? null : _ReportButton(work: work),
+        ),
+        _CatalogTools(work: work),
         if (work.description != null) ...[
           _Heading(l10n.bookAbout),
           ChapterCard(child: _ExpandableText(text: work.description!)),
@@ -649,23 +666,25 @@ class _DetailSkeleton extends StatelessWidget {
     child: const SingleChildScrollView(
       physics: NeverScrollableScrollPhysics(),
       padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(child: LoadingSkeleton.cover(width: 176)),
-          SizedBox(height: ChapterSpacing.xl),
-          Center(child: LoadingSkeleton(height: 40, width: 240)),
-          SizedBox(height: ChapterSpacing.sm),
-          Center(child: LoadingSkeleton(width: 140)),
-          SizedBox(height: ChapterSpacing.sm),
-          Center(child: LoadingSkeleton(height: 12, width: 110)),
-          SizedBox(height: ChapterSpacing.xl),
-          LoadingSkeleton(height: ChapterSizes.minTouchTarget, radius: ChapterRadius.lg),
-          SizedBox(height: ChapterSpacing.xl),
-          LoadingSkeleton(height: 28, width: 120),
-          SizedBox(height: ChapterSpacing.sm),
-          LoadingSkeleton(height: 120, radius: ChapterRadius.lg),
-        ],
+      child: SkeletonPulse(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(child: LoadingSkeleton.cover(width: 176)),
+            SizedBox(height: ChapterSpacing.xl),
+            Center(child: LoadingSkeleton(height: 40, width: 240)),
+            SizedBox(height: ChapterSpacing.sm),
+            Center(child: LoadingSkeleton(width: 140)),
+            SizedBox(height: ChapterSpacing.sm),
+            Center(child: LoadingSkeleton(height: 12, width: 110)),
+            SizedBox(height: ChapterSpacing.xl),
+            LoadingSkeleton(height: ChapterSizes.minTouchTarget, radius: ChapterRadius.lg),
+            SizedBox(height: ChapterSpacing.xl),
+            LoadingSkeleton(height: 28, width: 120),
+            SizedBox(height: ChapterSpacing.sm),
+            LoadingSkeleton(height: 120, radius: ChapterRadius.lg),
+          ],
+        ),
       ),
     ),
   );
@@ -729,4 +748,70 @@ DateTime? publishedStart(String? raw) {
   if (parsed == null) return null;
   final (year, month, day) = parsed;
   return DateTime(year, month ?? 1, day ?? 1);
+}
+
+/// Report a problem with this book, for every reader.
+class _ReportButton extends ConsumerWidget {
+  const _ReportButton({required this.work});
+
+  final CatalogWork work;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ChapterButton(
+    key: const Key('report-problem'),
+    label: AppLocalizations.of(context).reportTitle,
+    expand: true,
+    variant: ChapterButtonVariant.text,
+    icon: const Icon(Icons.flag_outlined),
+    onPressed: () => unawaited(showReportIssueSheet(context, ref, work)),
+  );
+}
+
+/// For admins: edit
+/// it, copy its id (for merging) or merge a duplicate into it. Books added by
+/// hand aren't in the catalog, so they have none of this.
+class _CatalogTools extends ConsumerWidget {
+  const _CatalogTools({required this.work});
+
+  final CatalogWork work;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
+    if (bookIdFrom(work.id) == null || !isAdmin) return const SizedBox.shrink();
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: ChapterSpacing.xs,
+      children: [
+        ...[
+          TextButton.icon(
+            key: const Key('admin-edit-book'),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(l10n.adminEditBook),
+            onPressed: () => context.push(AppRoutes.adminBook(workId: work.id)),
+          ),
+          TextButton.icon(
+            key: const Key('admin-merge-into'),
+            icon: const Icon(Icons.merge_rounded, size: 18),
+            label: Text(l10n.adminMergeInto),
+            onPressed: () => context.push(AppRoutes.adminMerge(keepId: work.id)),
+          ),
+          TextButton.icon(
+            key: const Key('admin-copy-id'),
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: Text(l10n.adminCopyId),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: work.id));
+              if (context.mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(l10n.adminIdCopied)));
+              }
+            },
+          ),
+        ],
+      ],
+    );
+  }
 }

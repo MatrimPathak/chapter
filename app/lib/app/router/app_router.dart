@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/admin/presentation/admin_screens.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/catalog/presentation/author_screen.dart';
 import '../../features/catalog/presentation/book_detail_screen.dart';
 import '../../features/catalog/presentation/series_screen.dart';
+import '../../features/discover/presentation/discover_screen.dart';
 import '../../features/goals/presentation/goals_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/insights/presentation/insights_screen.dart';
@@ -16,6 +18,7 @@ import '../../features/library/presentation/library_screen.dart';
 import '../../features/notes/presentation/notes_screen.dart';
 import '../../features/profile/presentation/about_screen.dart';
 import '../../features/profile/presentation/delete_account_screen.dart';
+import '../../features/profile/presentation/export_screen.dart';
 import '../../features/profile/presentation/onboarding_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/reading/presentation/read_screen.dart';
@@ -25,7 +28,6 @@ import '../../features/search/presentation/search_screen.dart';
 import '../../features/series_progress/domain/series_progress.dart';
 import '../../features/series_progress/presentation/series_progress_section.dart';
 import '../../features/shelves/presentation/shelf_screen.dart';
-import '../../features/shelves/presentation/shelves_screen.dart';
 import 'routes.dart';
 import 'scaffold_with_nav.dart';
 import 'session_phase.dart';
@@ -74,9 +76,42 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const PrivacyPolicyScreen(),
       ),
       GoRoute(
+        path: AppRoutes.exportData,
+        parentNavigatorKey: _rootKey,
+        builder: (_, _) => const ExportScreen(),
+      ),
+      GoRoute(
         path: AppRoutes.deleteAccount,
         parentNavigatorKey: _rootKey,
         builder: (_, _) => const DeleteAccountScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.admin,
+        parentNavigatorKey: _rootKey,
+        builder: (_, _) => const AdminScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.adminReports,
+        parentNavigatorKey: _rootKey,
+        builder: (_, _) => const AdminReportsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.adminBookPattern,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => AdminBookFormScreen(workId: state.uri.queryParameters['work']),
+      ),
+      GoRoute(
+        path: AppRoutes.adminMergePattern,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => AdminMergeScreen(
+          keepId: state.uri.queryParameters['keep'],
+          duplicateId: state.uri.queryParameters['duplicate'],
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.wishlist,
+        parentNavigatorKey: _rootKey,
+        builder: (_, _) => const WishlistScreen(),
       ),
       GoRoute(
         path: AppRoutes.goals,
@@ -145,7 +180,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         branches: [
           _branch(AppRoutes.home, const HomeScreen()),
           _branch(AppRoutes.library, const LibraryScreen()),
-          _branch(AppRoutes.shelves, const ShelvesScreen()),
+          _branch(AppRoutes.discover, const DiscoverScreen()),
           _branch(AppRoutes.read, const ReadScreen()),
           _branch(AppRoutes.profile, const ProfileScreen()),
         ],

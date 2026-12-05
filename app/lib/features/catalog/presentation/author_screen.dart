@@ -5,11 +5,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
-import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/library_providers.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
+import 'catalog_error.dart';
 
 /// Author details: photo (with credit), dates, biography and known works.
 /// "Books in your library" is added with the library in Phase 4.
@@ -28,7 +28,7 @@ class AuthorScreen extends ConsumerWidget {
         data: (a) => _AuthorView(author: a),
         loading: () => LoadingState(label: l10n.loading),
         error: (error, _) => ErrorState(
-          message: error is NotFoundFailure ? l10n.bookNotFound : l10n.genericError,
+          message: catalogErrorMessage(l10n, error),
           retryLabel: l10n.retry,
           onRetry: () => ref.invalidate(authorDetailProvider(authorKey)),
         ),
@@ -46,6 +46,7 @@ class _AuthorView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
     final colors = context.chapterColors;
     final dates = switch ((author.birthDate, author.deathDate)) {
       (final String b, final String d) => l10n.authorBornDied(b, d),
@@ -127,7 +128,7 @@ class _AuthorView extends ConsumerWidget {
                   padding: const EdgeInsets.all(ChapterSpacing.lg),
                   data: BookCardData(
                     title: w.title,
-                    coverUrl: w.coverUrl,
+                    coverUrl: coverOf(w, covers),
                     caption: w.firstPublishedYear?.toString(),
                     mark: marks[w.id]?.$1,
                     markLabel: marks[w.id]?.$2,

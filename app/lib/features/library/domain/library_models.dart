@@ -141,6 +141,10 @@ class LibraryEntry {
   final double? rating;
   final String? review;
 
+  /// On the reader's shelves. A book only on the wishlist (to buy, not
+  /// added yet) has no status and isn't in the library.
+  bool get inLibrary => status != ReadingStatus.none;
+
   /// A valid rating: 0.5–5 in half-star steps.
   static bool isValidRating(double r) => r >= 0.5 && r <= 5 && (r * 2) == (r * 2).roundToDouble();
 

@@ -1,18 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/providers.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../series_progress/domain/series_progress.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
+import 'catalog_error.dart';
 
-/// Series in reading order (provider positions, not publication order).
-/// Novellas and unnumbered entries are marked. Owned/read counts and "next
-/// unread" arrive with the library in Phase 4.
+/// A series at a glance: its covers, author and facts (books, complete or
+/// ongoing, years, length, readers' rating), where the reader stands and
+/// what to read next, what it's about, then every book in reading order
+/// with its year, length, rating and blurb. Novellas and extras come last.
 class SeriesScreen extends ConsumerWidget {
   const SeriesScreen({required this.seriesId, super.key});
 
@@ -34,7 +40,7 @@ class SeriesScreen extends ConsumerWidget {
                 body: l10n.seriesUnavailable,
               )
             : ErrorState(
-                message: l10n.genericError,
+                message: catalogErrorMessage(l10n, error),
                 retryLabel: l10n.retry,
                 onRetry: () => ref.invalidate(seriesDetailProvider(seriesId)),
               ),
@@ -42,6 +48,83 @@ class SeriesScreen extends ConsumerWidget {
     );
   }
 }
+
+/// The facts the header shows, worked out from the series' main books.
+class SeriesFacts {
+  SeriesFacts._({
+    required this.main,
+    required this.extras,
+    required this.count,
+    this.author,
+    this.firstYear,
+    this.lastYear,
+    this.totalPages,
+    this.rating,
+  });
+
+  factory SeriesFacts.of(CatalogSeries series, {required int year}) {
+    final main = [
+      for (final e in series.entries)
+        if (e.isPrimary) e,
+    ];
+    final extras = [
+      for (final e in series.entries)
+        if (!e.isPrimary) e,
+    ];
+    final books = main.isEmpty ? series.entries : main;
+    // The catalog's author, else the one most of the books are by.
+    final tally = <String, int>{};
+    for (final e in books) {
+      if (e.work.authors.firstOrNull case final a?) tally[a] = (tally[a] ?? 0) + 1;
+    }
+    final author =
+        _nonEmpty(series.author) ??
+        (tally.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).firstOrNull?.key;
+    // Years of the books already out.
+    final years = [
+      for (final e in books)
+        if (e.work.firstPublishedYear case final y? when y <= year) y,
+    ]..sort();
+    // Length only when every book's is known; a partial sum would mislead.
+    final pages = [for (final e in books) e.work.pageCount];
+    final allPages = pages.isNotEmpty && pages.every((p) => p != null && p > 0);
+    // Readers' average across the books, weighted by how many rated each.
+    var weighted = 0.0, votes = 0;
+    for (final e in books) {
+      final r = e.work.rating, n = e.work.ratingsCount;
+      if (r == null || r <= 0) continue;
+      final w = (n == null || n <= 0) ? 1 : n;
+      weighted += r * w;
+      votes += w;
+    }
+    return SeriesFacts._(
+      main: main.isEmpty ? series.entries : main,
+      extras: main.isEmpty ? const [] : extras,
+      count: series.primaryCount > 0 ? series.primaryCount : books.length,
+      author: author,
+      firstYear: years.firstOrNull,
+      lastYear: years.lastOrNull,
+      totalPages: allPages ? pages.fold<int>(0, (a, p) => a + p!) : null,
+      rating: votes == 0 ? null : weighted / votes,
+    );
+  }
+
+  /// The numbered books, in reading order (every book when none is marked).
+  final List<SeriesEntry> main;
+
+  /// Novellas, short stories and other extras.
+  final List<SeriesEntry> extras;
+  final int count;
+  final String? author;
+  final int? firstYear;
+  final int? lastYear;
+  final int? totalPages;
+  final double? rating;
+}
+
+String? _nonEmpty(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
+
+String _stars(double rating) => '★ ${rating.toStringAsFixed(1)}';
 
 class _SeriesView extends ConsumerWidget {
   const _SeriesView({required this.series});
@@ -52,79 +135,397 @@ class _SeriesView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
+    final year = ref.watch(clockProvider).now().year;
+    final facts = SeriesFacts.of(series, year: year);
+    final items = watchShelf(ref).value ?? const <ShelfItem>[];
+    final progress = SeriesProgress.from(series, [
+      for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction),
+    ], asOfYear: year);
+    final description = _nonEmpty(series.description);
+
+    Widget section(Widget child) => Padding(
+      padding: const EdgeInsets.fromLTRB(
+        ChapterSpacing.gutter,
+        0,
+        ChapterSpacing.gutter,
+        ChapterSpacing.lg,
+      ),
+      child: child,
+    );
+
     return ListView(
       padding: const EdgeInsets.only(bottom: ChapterSpacing.xxxl),
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-          child: ChapterCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(series.name, style: context.textTheme.displayMedium),
-                ),
-                const SizedBox(height: ChapterSpacing.xs),
-                Text(
-                  '${l10n.seriesBooks(series.primaryCount)} · ${l10n.seriesReadingOrder}',
-                  style: context.textTheme.bodySmall,
-                ),
-                if (series.description != null) ...[
-                  const SizedBox(height: ChapterSpacing.md),
-                  Text(series.description!, style: context.textTheme.bodyLarge),
-                ],
-              ],
-            ),
+        section(_Header(series: series, facts: facts, covers: covers)),
+        if (facts.main.isNotEmpty)
+          section(_ProgressCard(facts: facts, progress: progress, year: year)),
+        if (description != null) section(_About(text: description)),
+        section(
+          ChapterSectionHeader(
+            title: l10n.seriesReadingOrder,
+            subtitle: l10n.seriesBooks(facts.count),
           ),
         ),
-        const SizedBox(height: ChapterSpacing.md),
-        for (final entry in series.entries)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              ChapterSpacing.gutter,
-              0,
-              ChapterSpacing.gutter,
-              ChapterSpacing.md,
-            ),
-            child: ChapterCard(
-              padding: EdgeInsets.zero,
-              child: BookListTile(
-                padding: const EdgeInsets.all(ChapterSpacing.lg),
-                data: BookCardData(
-                  title: entry.work.title,
-                  author: entry.work.authors.firstOrNull,
-                  coverUrl: entry.work.coverUrl,
-                  caption: entry.isPrimary ? null : l10n.seriesNovella,
-                  mark: marks[entry.work.id]?.$1,
-                  markLabel: marks[entry.work.id]?.$2,
-                ),
-                trailing: _PositionBadge(label: entry.positionLabel),
-                onTap: () => context.push(AppRoutes.book(workKeyOf(entry.work))),
-              ),
+        for (final entry in facts.main)
+          section(
+            _SeriesBookCard(
+              entry: entry,
+              mark: marks[entry.work.id],
+              cover: coverOf(entry.work, covers),
+              year: year,
             ),
           ),
+        if (facts.extras.isNotEmpty) ...[
+          section(ChapterSectionHeader(title: l10n.seriesExtras)),
+          for (final entry in facts.extras)
+            section(
+              _SeriesBookCard(
+                entry: entry,
+                mark: marks[entry.work.id],
+                cover: coverOf(entry.work, covers),
+                year: year,
+              ),
+            ),
+        ],
       ],
     );
   }
 }
 
-class _PositionBadge extends StatelessWidget {
-  const _PositionBadge({required this.label});
+class _Header extends StatelessWidget {
+  const _Header({required this.series, required this.facts, required this.covers});
 
-  final String? label;
+  static const _cover = 120.0;
+  static const _shrink = 14.0;
+
+  final CatalogSeries series;
+  final SeriesFacts facts;
+
+  /// The reader's own covers, by work id.
+  final Map<String, String> covers;
 
   @override
   Widget build(BuildContext context) {
-    if (label == null) return const SizedBox(width: 32);
-    return Container(
-      constraints: const BoxConstraints(minWidth: 32),
-      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.sm, vertical: 2),
-      decoration: BoxDecoration(
-        border: Border.all(color: context.chapterColors.line),
-        borderRadius: BorderRadius.circular(ChapterRadius.pill),
+    final l10n = AppLocalizations.of(context);
+    final colors = context.chapterColors;
+    final fanned = facts.main.take(4).toList();
+    final years = switch ((facts.firstYear, facts.lastYear)) {
+      (final a?, final b?) when a != b => '$a–$b',
+      (final a?, _) => '$a',
+      _ => null,
+    };
+    return ChapterCard(
+      color: colors.highlightSoft,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (fanned.isNotEmpty)
+            SizedBox(
+              height: _cover / ChapterSizes.coverAspectRatio,
+              width: double.infinity,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Fan the covers across the whole card, the last one at the
+                  // right edge; never apart. A single cover sits centred.
+                  final last = fanned.length - 1;
+                  final fan = last == 0
+                      ? 0.0
+                      : ((constraints.maxWidth - (_cover - _shrink * last)) / last).clamp(
+                          0.0,
+                          _cover - _shrink * last,
+                        );
+                  final span = _cover + fan * last;
+                  final inset = ((constraints.maxWidth - span) / 2).clamp(0.0, double.infinity);
+                  return Stack(
+                    children: [
+                      // Back to front, so book 1 sits on top.
+                      for (var i = last; i >= 0; i--)
+                        Positioned(
+                          left: inset + fan * i,
+                          top: 8.0 * i,
+                          child: BookCover(
+                            title: fanned[i].work.title,
+                            author: fanned[i].work.authors.firstOrNull,
+                            imageUrl: coverOf(fanned[i].work, covers),
+                            width: _cover - _shrink * i,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          const SizedBox(height: ChapterSpacing.lg),
+          Semantics(
+            header: true,
+            child: Text(
+              series.name,
+              style: context.textTheme.displayMedium?.copyWith(color: colors.ink),
+            ),
+          ),
+          if (facts.author case final author?) ...[
+            const SizedBox(height: ChapterSpacing.xs),
+            Text(
+              l10n.seriesBy(author),
+              style: context.textTheme.titleMedium?.copyWith(color: colors.ink),
+            ),
+          ],
+          const SizedBox(height: ChapterSpacing.md),
+          Wrap(
+            spacing: ChapterSpacing.sm,
+            runSpacing: ChapterSpacing.sm,
+            children: [
+              ChapterPill(
+                icon: Icons.collections_bookmark_outlined,
+                label: l10n.seriesBooks(facts.count),
+              ),
+              if (series.isCompleted case final done?)
+                ChapterPill(
+                  icon: done ? Icons.check_circle_outline : Icons.autorenew,
+                  label: done ? l10n.seriesComplete : l10n.seriesOngoing,
+                ),
+              if (years != null) ChapterPill(icon: Icons.calendar_today_outlined, label: years),
+              if (facts.totalPages case final pages?)
+                ChapterPill(icon: Icons.menu_book_outlined, label: l10n.seriesTotalPages(pages)),
+              if (facts.rating case final rating?)
+                ChapterPill(label: l10n.seriesAverageRating(_stars(rating))),
+            ],
+          ),
+        ],
       ),
-      child: Text(label!, textAlign: TextAlign.center, style: context.textTheme.labelMedium),
+    );
+  }
+}
+
+/// Where the reader stands, and the one book to open next.
+class _ProgressCard extends StatelessWidget {
+  const _ProgressCard({required this.facts, required this.progress, required this.year});
+
+  final SeriesFacts facts;
+  final SeriesProgress? progress;
+  final int year;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.chapterColors;
+    final p = progress;
+    void open(String key) => unawaited(context.push(AppRoutes.book(key)));
+
+    // Not started: the first book, with a word on where to begin.
+    if (p == null) {
+      final first = facts.main.first;
+      return ChapterCard(
+        key: const ValueKey('series-progress'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.seriesStartHint, style: context.textTheme.bodyMedium),
+            const SizedBox(height: ChapterSpacing.md),
+            ChapterButton(
+              expand: true,
+              icon: const Icon(Icons.auto_stories_outlined),
+              label: l10n.seriesStartWith(first.work.title),
+              onPressed: () => open(workKeyOf(first.work)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final current = p.current;
+    final next = current ?? p.upcoming(year);
+    final String? note = switch (p) {
+      _ when p.read == p.total => l10n.seriesAllRead,
+      _ when next == null && p.caughtUp => l10n.seriesCaughtUp,
+      _ => null,
+    };
+    return ChapterCard(
+      key: const ValueKey('series-progress'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(l10n.seriesYourProgress, style: context.textTheme.titleMedium)),
+              Text(
+                l10n.seriesReadCount(p.read, p.released),
+                style: context.textTheme.labelMedium?.copyWith(color: colors.inkMuted),
+              ),
+            ],
+          ),
+          const SizedBox(height: ChapterSpacing.sm),
+          ChapterProgressBar(fraction: p.completion, semanticLabel: l10n.seriesYourProgress),
+          if (note != null) ...[
+            const SizedBox(height: ChapterSpacing.md),
+            Text(note, style: context.textTheme.bodyMedium),
+          ],
+          if (next != null && next.workKey != null) ...[
+            const SizedBox(height: ChapterSpacing.md),
+            ChapterButton(
+              expand: true,
+              icon: const Icon(Icons.auto_stories_outlined),
+              label: current != null
+                  ? l10n.seriesKeepReading(next.title)
+                  : l10n.seriesContinueWith(next.title),
+              onPressed: () => open(next.workKey!),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _About extends StatefulWidget {
+  const _About({required this.text});
+
+  final String text;
+
+  @override
+  State<_About> createState() => _AboutState();
+}
+
+class _AboutState extends State<_About> {
+  static const _lines = 5;
+  var _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final style = context.textTheme.bodyLarge;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ChapterSectionHeader(title: l10n.seriesAbout),
+        const SizedBox(height: ChapterSpacing.sm),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final painter = TextPainter(
+              text: TextSpan(text: widget.text, style: style),
+              maxLines: _lines,
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+            )..layout(maxWidth: constraints.maxWidth);
+            final long = painter.didExceedMaxLines;
+            painter.dispose();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.text,
+                  style: style,
+                  maxLines: _open ? null : _lines,
+                  overflow: _open ? null : TextOverflow.ellipsis,
+                ),
+                if (long)
+                  TextButton(
+                    onPressed: () => setState(() => _open = !_open),
+                    child: Text(_open ? l10n.bookShowLess : l10n.bookShowMore),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// One book of the series: cover, number, title, year, length, rating,
+/// a short blurb and the reader's status. Opens the book page.
+class _SeriesBookCard extends StatelessWidget {
+  const _SeriesBookCard({
+    required this.entry,
+    required this.mark,
+    required this.cover,
+    required this.year,
+  });
+
+  final SeriesEntry entry;
+  final (BookMark, String)? mark;
+
+  /// The reader's cover when the book is in their library, else the catalog's.
+  final String? cover;
+  final int year;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.chapterColors;
+    final work = entry.work;
+    final released = work.firstPublishedYear;
+    final coming = released != null && released > year;
+    final facts = [
+      if (released != null && !coming) '$released',
+      if (work.pageCount case final pages? when pages > 0) l10n.bookPages(pages),
+      if (work.rating case final r? when r > 0) _stars(r),
+    ];
+    final label = entry.positionLabel;
+    final muted = context.textTheme.bodySmall?.copyWith(color: colors.inkMuted);
+    return ChapterCard(
+      key: ValueKey('series-book-${work.id ?? work.ref.externalId}'),
+      padding: const EdgeInsets.all(ChapterSpacing.md),
+      onTap: () => unawaited(context.push(AppRoutes.book(workKeyOf(work)))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BookCover(
+            title: work.title,
+            author: work.authors.firstOrNull,
+            imageUrl: cover,
+            width: 76,
+          ),
+          const SizedBox(width: ChapterSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (label != null)
+                  Text(
+                    l10n.seriesBookNumber(label),
+                    style: context.textTheme.labelMedium?.copyWith(color: colors.highlight),
+                  ),
+                Text(
+                  work.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.titleMedium,
+                ),
+                if (facts.isNotEmpty) Text(facts.join(' · '), style: muted),
+                if (_nonEmpty(work.description) case final blurb?) ...[
+                  const SizedBox(height: ChapterSpacing.xs),
+                  Text(
+                    blurb,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.bodySmall,
+                  ),
+                ],
+                if (coming || mark != null) ...[
+                  const SizedBox(height: ChapterSpacing.sm),
+                  Wrap(
+                    spacing: ChapterSpacing.xs,
+                    runSpacing: ChapterSpacing.xs,
+                    children: [
+                      if (coming)
+                        ChapterPill(
+                          icon: Icons.schedule,
+                          tone: ChapterPillTone.highlight,
+                          label: l10n.seriesComing(released),
+                        ),
+                      if (mark case (_, final status))
+                        ChapterPill(tone: ChapterPillTone.accent, label: status),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, color: colors.inkMuted),
+        ],
+      ),
     );
   }
 }

@@ -49,17 +49,24 @@ List<ShelfItem> orderShelfBooks(
 }
 
 /// Every shelf, Favorites first, each with a peek at its books.
+/// Shown as the Shelves part of the Library tab, which gives it the app bar:
+/// [appBar] is that bar.
 class ShelvesScreen extends ConsumerWidget {
-  const ShelvesScreen({super.key});
+  const ShelvesScreen({super.key, this.appBar});
+
+  final PreferredSizeWidget? appBar;
 
   static const _peek = 5;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final shelves = ref.watch(shelvesProvider).value ?? const <Shelf>[];
-    final links = ref.watch(shelfBooksProvider).value ?? const <ShelfBook>[];
-    final all = watchShelf(ref).value ?? const <ShelfItem>[];
+    final shelvesAsync = ref.watch(shelvesProvider);
+    final linksAsync = ref.watch(shelfBooksProvider);
+    final allAsync = watchShelf(ref);
+    final shelves = shelvesAsync.value ?? const <Shelf>[];
+    final links = linksAsync.value ?? const <ShelfBook>[];
+    final all = allAsync.value ?? const <ShelfItem>[];
     final sort =
         LibrarySort.values.asNameMap()[ref.watch(preferencesProvider).value?.shelfSort] ??
         LibrarySort.recent;
@@ -81,10 +88,32 @@ class ShelvesScreen extends ConsumerWidget {
       if (name != null) await repo.create(name);
     }
 
+    // Still loading: skeleton shelves, not the "make your first shelf" invite.
+    if (!shelvesAsync.hasValue || !linksAsync.hasValue || !allAsync.hasValue) {
+      return Scaffold(
+        appBar: appBar ?? AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
+        body: Semantics(
+          label: l10n.loading,
+          child: const SingleChildScrollView(
+            key: Key('shelves-loading'),
+            physics: NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.all(ChapterSpacing.gutter),
+            child: Column(
+              children: [
+                SkeletonCardRow(height: 150),
+                SizedBox(height: ChapterSpacing.xl),
+                SkeletonCardRow(height: 150),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     // Nothing to show yet: one invitation instead of an empty Favourites row.
     if (shelves.isEmpty && booksOnShelf(favoritesShelfId, all, links).isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
+        appBar: appBar ?? AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
         body: EmptyState(
           key: const Key('shelves-empty'),
           icon: Icons.collections_bookmark_outlined,
@@ -97,7 +126,7 @@ class ShelvesScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
+      appBar: appBar ?? AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('new-shelf'),
         icon: const Icon(Icons.add),

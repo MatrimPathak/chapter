@@ -330,12 +330,10 @@ void main() {
         await settle(tester);
       }
 
-      await menu('Add to wishlist');
-      var entry = (await tester.runAsync<LibraryEntry?>(() => repo.watchEntry(theDeal.id).first))!;
-      expect(entry.isWishlist, isTrue);
-      await menu('Remove from wishlist');
-      entry = (await tester.runAsync<LibraryEntry?>(() => repo.watchEntry(theDeal.id).first))!;
-      expect(entry.isWishlist, isFalse);
+      // Already on the shelves: no wishlist or Buy, Report a problem stays.
+      expect(find.byKey(const Key('wishlist-add')), findsNothing);
+      expect(find.byKey(const Key('book-buy')), findsNothing);
+      expect(find.byKey(const Key('report-problem')), findsOneWidget);
 
       await menu('Edition details');
       await tester.enterText(find.byKey(const Key('edition-start')), '20');

@@ -50,6 +50,9 @@ Widget _gallery() => Padding(
       ),
       const LoadingSkeleton(width: 120),
       const LoadingSkeleton.cover(width: 60),
+      const SkeletonCardRow(),
+      const SkeletonCoverRow(),
+      const SkeletonList(count: 2),
     ],
   ),
 );
@@ -178,5 +181,43 @@ void main() {
     );
     await tester.tap(find.text('Read'));
     expect(selected, 2);
+  });
+
+  testWidgets('LoadingState is a skeleton announced as loading', (tester) async {
+    await pumpThemed(tester, const LoadingState(label: 'Loading'));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(SkeletonBookTile), findsNWidgets(6));
+    expect(find.bySemanticsLabel('Loading'), findsOneWidget);
+  });
+
+  testWidgets('skeletons pulse, and keep still when motion is reduced', (tester) async {
+    ChapterSkeleton.animate = true;
+    addTearDown(() => ChapterSkeleton.animate = false);
+    await pumpThemed(tester, const SkeletonList(count: 1));
+    double opacity() => tester
+        .widget<FadeTransition>(
+          find
+              .descendant(of: find.byType(SkeletonBookTile), matching: find.byType(FadeTransition))
+              .first,
+        )
+        .opacity
+        .value;
+    final first = opacity();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(opacity(), isNot(first));
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Theme(data: ChapterTheme.light(), child: const SkeletonList(count: 1)),
+        ),
+      ),
+    );
+    final still = opacity();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(opacity(), still);
+    expect(still, 1);
   });
 }

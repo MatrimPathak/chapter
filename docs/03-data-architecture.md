@@ -37,6 +37,9 @@ I evaluated the suggested schema and changed two things:
 | `catalog_providerIndex/{provider}:{externalId}` | Deduplication | `kind (work/edition/author/series), internalId` |
 | `catalog_searchCache/{sha256(normalizedQuery+page)}` | Search results cache | `results[] (summaries), providerUsed, expiresAt` (Firestore TTL policy, 24 h) |
 | `ops_rateLimits/{uid}` | Per-user callable token bucket; `global:hardcover` is the shared Hardcover budget | Server-only |
+| `catalog_overrides/{workId}` | Admin corrections, applied after every provider merge so a refresh can't undo them (provenance `chapter`) | `fields{title, subtitle, authors, description, genres, series, coverUrl, pageCount, …}, updatedBy, updatedAt`. Server-only |
+| `catalog_reports/{id}` | Problems readers report from a book page | `workId, kind, message, uid, status (open/resolved/dismissed), createdAt, resolvedAt?, resolvedBy?`. Index `status ASC, createdAt DESC`. Server-only |
+| `ops_stats/{yyyy-mm-dd}` | Daily counters for the admin dashboard | `searches, isbnLookups, providerFailures`. Server-only |
 
 The ISBN-10 is always normalized to ISBN-13 for the lookup key.
 
@@ -380,3 +383,11 @@ What the code does where it differs from, or adds to, the design above:
 - **Imported ids:** read-throughs `imp_<key>_<i>`, 100 % events `..._e<i>` with source `import`, undated reads `..._u<i>`, in-progress or DNF `..._s`. Kindle notes `kc_<hash>`. All create-if-absent, so reimporting on any device converges.
 - **Notes:** optional `location` (0 to 100,000,000), allowed by the rules and kept on conflict copies.
 - **Statistics:** imported events count pages like any other dated progress.
+
+## 12. Implementation notes (Discover, wishlist and admin, 2026-12-04)
+
+- **Wishlist-only books:** a book on the wishlist but not in the library is a normal `users/{uid}/library/{workId}` entry with `status: none` and `isWishlist: true`. `watchEntries` / `watchEntry` hide `status: none`, so Home, Library and statistics never see it. Adding it to the library sets a real status and keeps the wish; removing a wished book from the library falls back to `status: none` instead of a tombstone.
+- **`users/{uid}.storeCountry`:** optional two-letter country code for the Buy links; falls back to the phone's region.
+- **Merged duplicates:** the duplicate work keeps its document with `mergedInto: <keepId>` and is served as-is (never refreshed); its ISBNs and provider index entries point at the kept work. Readers who already had the duplicate keep it.
+- **Admin-created works** carry `addedByAdmin: true`; every field they set has provenance `chapter`.
+

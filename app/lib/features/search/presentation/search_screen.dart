@@ -11,8 +11,12 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../catalog/presentation/search_controller.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/domain/series_number.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/library_screen.dart' show seriesBadge;
 import '../../library/presentation/library_sheets.dart' show showManualBookSheet;
+import '../../library/presentation/progress_format.dart';
 import '../../scanner/domain/isbn.dart';
 
 /// Search tab: debounced search with field filters, pagination, recent
@@ -207,6 +211,7 @@ class _IdleView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
     final recents = ref.watch(recentSearchesProvider).value ?? const [];
     final trending = ref.watch(trendingProvider);
     final trendingBooks = trending.value?.results ?? const <WorkSummary>[];
@@ -245,11 +250,14 @@ class _IdleView extends ConsumerWidget {
               onTap: () => onQuery(q),
             ),
         ],
-        if (trending.isLoading && trendingBooks.isEmpty)
+        if (trending.isLoading && trendingBooks.isEmpty) ...[
+          _SectionHeader(title: l10n.searchTrending),
           const Padding(
-            padding: EdgeInsets.all(ChapterSpacing.xl),
-            child: Center(child: CircularProgressIndicator()),
+            key: Key('trending-loading'),
+            padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+            child: SkeletonCoverRow(coverWidth: 104),
           ),
+        ],
         if (trendingBooks.isNotEmpty) ...[
           _SectionHeader(title: l10n.searchTrending),
           SizedBox(
@@ -265,7 +273,7 @@ class _IdleView extends ConsumerWidget {
                   data: BookCardData(
                     title: book.title,
                     author: book.authors.firstOrNull,
-                    coverUrl: book.coverUrl,
+                    coverUrl: coverOf(book, covers),
                     mark: marks[book.id]?.$1,
                     markLabel: marks[book.id]?.$2,
                   ),
@@ -317,6 +325,12 @@ class _Results extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
+    final covers = watchLibraryCovers(ref);
+    // Every shelf counts here, Want to Read too: the reader asked "do I have it?".
+    final shelved = {
+      for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
+        e.workId: e.status,
+    };
     final banner = state.fromCache
         ? l10n.searchOfflineBanner
         : state.degraded
@@ -335,9 +349,14 @@ class _Results extends ConsumerWidget {
           i -= 1;
         }
         if (i >= state.results.length) {
+          // More results on their way: one more row, still loading.
           return const Padding(
-            padding: EdgeInsets.all(ChapterSpacing.lg),
-            child: Center(child: CircularProgressIndicator()),
+            key: Key('search-more-loading'),
+            padding: EdgeInsets.symmetric(
+              horizontal: ChapterSpacing.gutter,
+              vertical: ChapterSpacing.md,
+            ),
+            child: SkeletonPulse(child: SkeletonBookTile()),
           );
         }
         final book = state.results[i];
@@ -354,10 +373,11 @@ class _Results extends ConsumerWidget {
               data: BookCardData(
                 title: book.title,
                 author: book.authors.isEmpty ? null : book.authors.take(2).join(', '),
-                coverUrl: book.coverUrl,
-                caption: _caption(context, book),
+                coverUrl: coverOf(book, covers),
+                caption: _caption(context, book, shelved[book.id]),
                 mark: marks[book.id]?.$1,
                 markLabel: marks[book.id]?.$2,
+                seriesBadge: seriesBadge(book.seriesPosition),
               ),
               padding: const EdgeInsets.all(ChapterSpacing.lg),
               onTap: () => context.push(
@@ -370,9 +390,10 @@ class _Results extends ConsumerWidget {
     );
   }
 
-  static String? _caption(BuildContext context, WorkSummary book) {
+  static String? _caption(BuildContext context, WorkSummary book, ReadingStatus? shelved) {
     final l10n = AppLocalizations.of(context);
     final parts = <String>[
+      if (shelved != null) l10n.scanInLibrary(statusLabel(l10n, shelved)),
       if (book.seriesName != null)
         book.seriesPosition != null
             ? l10n.bookSeriesPosition(_position(book.seriesPosition!), book.seriesName!)
@@ -383,7 +404,7 @@ class _Results extends ConsumerWidget {
   }
 }
 
-String _position(double p) => p == p.roundToDouble() ? '${p.toInt()}' : '$p';
+String _position(double p) => formatSeriesNumber(p) ?? '$p';
 
 class _Banner extends StatelessWidget {
   const _Banner({required this.text});

@@ -86,6 +86,11 @@ export interface RawWorkHit {
   seriesPosition?: number;
   pageCount?: number;
   isbns?: string[];
+  /** Readers' average, 0-5, and how many rated it (Hardcover). */
+  rating?: number;
+  ratingsCount?: number;
+  /** The book's blurb, shortened. Only where a list shows it (series). */
+  description?: string;
 }
 
 export interface RawAuthor {
@@ -103,6 +108,10 @@ export interface RawSeries {
   ref: ProviderRef;
   name: string;
   description?: string;
+  /** The provider says every book is out. */
+  isCompleted?: boolean;
+  /** The series' main author. */
+  author?: string;
   entries: Array<{
     work: RawWorkHit;
     position?: number;
@@ -118,8 +127,9 @@ export type ProviderResult<T> =
   | { ok: true; data: T; fetchedAt: Date }
   | { ok: false; error: ProviderErrorKind; message?: string };
 
+/** `subject`: a genre, mood or trope ("Fantasy", "Enemies to lovers"). */
 export type SearchField =
-  "all" | "title" | "author" | "isbn" | "series" | "publisher";
+  "all" | "title" | "author" | "isbn" | "series" | "publisher" | "subject";
 
 export interface SearchQuery {
   text: string;
@@ -133,8 +143,11 @@ export interface Page {
 
 // ─── Normalized catalog records (persisted and returned to clients) ───
 
+/** A field set by a Chapter admin, which no provider refresh overwrites. */
+export const CHAPTER_SOURCE = "chapter" as const;
+
 export interface FieldProvenance {
-  provider: ProviderId;
+  provider: ProviderId | typeof CHAPTER_SOURCE;
   fetchedAt: string;
 }
 
@@ -183,6 +196,10 @@ export interface CatalogWork {
   providerIds: Partial<Record<ProviderId, string>>;
   provenance: Record<string, FieldProvenance>;
   refreshedAt: string;
+  /** Set when an admin merged this duplicate into another work. */
+  mergedInto?: string;
+  /** Added by a Chapter admin rather than found through a provider. */
+  addedByAdmin?: boolean;
 }
 
 export interface WorkSummary {
@@ -199,6 +216,11 @@ export interface WorkSummary {
   pageCount: number | null;
   /** The exact edition an ISBN search matched. */
   matchedEditionId?: string | null;
+  /** Readers' average, 0-5, and how many rated it, when known. */
+  rating?: number | null;
+  ratingsCount?: number | null;
+  /** Shortened blurb, in series lists only. */
+  description?: string | null;
 }
 
 export interface CatalogAuthor {
@@ -225,6 +247,10 @@ export interface CatalogSeries {
     isPrimary: boolean;
   }>;
   primaryCount: number;
+  /** Every book is out, as far as the provider knows; null when unknown. */
+  isCompleted?: boolean | null;
+  /** The series' main author, when the provider names one. */
+  author?: string | null;
   /** Which version of the series query built `entries`; absent before v2. */
   entriesVersion?: number;
   providerIds: Partial<Record<ProviderId, string>>;
@@ -238,6 +264,15 @@ export interface SearchResponse {
   /** Provider that answered; null when served from an empty fallback. */
   provider: ProviderId | null;
   /** True when every provider failed. */
+  degraded: boolean;
+}
+
+/** Books like one book, and what that book is about. */
+export interface SimilarResponse {
+  results: WorkSummary[];
+  /** The book's tropes and genres, most used first. */
+  themes: string[];
+  /** Hardcover couldn't be asked: nothing to show, not "nothing similar". */
   degraded: boolean;
 }
 
