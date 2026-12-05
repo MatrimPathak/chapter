@@ -65,6 +65,7 @@
 Chapter/
 ├── app/                         Flutter application
 ├── functions/                   Cloud Functions (TypeScript)
+├── admin-web/                   Catalog admin website (Vite + TypeScript, Firebase Hosting)
 ├── firebase/
 │   ├── firestore.rules
 │   ├── firestore.indexes.json
@@ -231,6 +232,10 @@ Versions are resolved to the latest stable when Phase 2 starts and then pinned i
 ### Functions
 
 `firebase-functions`, `firebase-admin`, `zod` (input validation). Uses Node 22's native `fetch`, so no axios or GraphQL client library. Dev: `typescript`, `vitest`, `@firebase/rules-unit-testing`, `eslint`.
+
+### Admin website (`admin-web/`)
+
+`firebase` (JS SDK: Auth, Functions, App Check). No UI framework. Dev: `vite`, `typescript`, `vitest`, `happy-dom`, `eslint`, `typescript-eslint`, `prettier`. It calls the same admin and catalog callables as the app's Admin page and has no backend of its own (TD-65).
 
 ## 8. Environments
 
