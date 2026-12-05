@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-05 (Chapter's catalogue parts 1 and 2 completed with warnings, in review; Dependabot alerts phase completed; standalone admin website merged from main; both in review)_
+_Last updated: 2026-12-06 (PR MatrimPathak/chapter#23 open for Chapter's catalogue, phone previews and cover colours; `main` merged in, with the subtitle (#22) and admin website Dependabot (#21) changes; staging BLOCKED on you creating the project)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Chapter's catalogue part 4, the book form (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Staging environment (2026-12-05): COMPLETED WITH WARNINGS, in review; BLOCKED on you creating the project**, on top of **Chapter's catalogue part 3, the open items (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Chapter's catalogue part 2, authors, series and editions (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Chapter's own catalogue (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/isbn-conflict-admin-panel-cfa5fc` from `main` at `7c680af` (see the pre-phase record). **Dependabot alerts on `main` (2026-12-05): COMPLETED, in review**, committed onto this PR's branch (functions lock file only; not deployed). **Discover, wishlist and admin (2026-12-04): COMPLETED WITH WARNINGS, in review** on `claude/book-app-features-roadmap-778c05` from `main` at `71bcf12`. See the pre-phase record below. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). Also on `main`: **Standalone admin website (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/standalone-book-admin-site-e82aaf` from `main` at `71bcf12`. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). |
+| Active phase | **Chapter's catalogue, previews and cover colours: PR MatrimPathak/chapter#23 open**, with `main` merged in (book subtitle #22 and admin website Dependabot #21 are on `main`). **Chapter's catalogue part 4, the book form (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Staging environment (2026-12-05): COMPLETED WITH WARNINGS, in review; BLOCKED on you creating the project**, on top of **Chapter's catalogue part 3, the open items (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Chapter's catalogue part 2, authors, series and editions (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Chapter's own catalogue (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/isbn-conflict-admin-panel-cfa5fc` from `main` at `7c680af` (see the pre-phase record). **Dependabot alerts on `main` (2026-12-05): COMPLETED, in review**, committed onto this PR's branch (functions lock file only; not deployed). **Discover, wishlist and admin (2026-12-04): COMPLETED WITH WARNINGS, in review** on `claude/book-app-features-roadmap-778c05` from `main` at `71bcf12`. See the pre-phase record below. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). Also on `main`: **Standalone admin website (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/standalone-book-admin-site-e82aaf` from `main` at `71bcf12`. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted 2026-12-03 to commit and push `claude/home-screen-reading-features-589203` and open a ready-for-review PR to `main` ("Create PR"). Merge NOT GRANTED. Earlier: granted 2026-12-01 to commit and push `hardcover-budget-fix` and `series-progress-all` and open draft PRs ("Push the branches"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -222,6 +222,24 @@ _Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc` from `main` at 
 - **Dependencies:** none new. Live use needs a functions deploy (NOT GRANTED).
 - **Risks:** word-prefix search is simple (no typo tolerance, one Firestore query on the longest word, then filtered); the app's in-app Admin page keeps adding to the shared catalog until it is changed too.
 - **Blockers:** none for building.
+
+## Book subtitle on the book page (pre-phase record)
+
+_Started 2026-12-06 on branch `claude/book-subtitle-details-f95697` from `main` at `7bd7bf5`. Status: **COMPLETED** (see history)._
+
+- **Request:** show the book's subtitle on the book details page, and leave it out when there isn't one.
+- **Scope:** `book_detail_screen.dart` shows `CatalogWork.subtitle` under the title, trimmed, only when it isn't empty. Books added by hand already pass their subtitle through `manualWork`. No model, provider or backend changes.
+- **Acceptance criteria:** a subtitle shows under the title; no subtitle, or a blank one, shows nothing and leaves no gap; analyze, format and the full `flutter test` pass.
+- **Dependencies:** none. **Risks:** this reverses the 2026-11 decision to hide the subtitle, made because providers can store it in another language ("Flammen und Finsternis" on an English book). Wrong subtitles can now be fixed through the admin catalog overrides. **Blockers:** none.
+
+## Admin website Dependabot alerts (pre-phase record)
+
+_Started 2026-12-05 on local branch `claude/ecstatic-herschel-0f37a3` from `main` at `7c680af`. Status: **COMPLETED** (see history)._
+
+- **Request:** fix the four open Dependabot alerts on `main`, all in `admin-web/package-lock.json`: #15 (high) `happy-dom` ≤ 20.14.6, SSRF via iframe and link stylesheet, GHSA-c8p4-j97h-3vg8, fixed in 21.0.0; #14 (high) `happy-dom` 17.0.0–21.0.3, unsanitized import alias leads to host code execution, GHSA-834v-8h66-3h79, fixed in 21.0.4 (both dev only, vitest's DOM); #13 (high) `@grpc/grpc-js` < 1.13.6, `getAuthContext` can report unauthorized certificates as authorized, GHSA-m9gg-hp2v-232j, and #12 (low) `@grpc/grpc-js` < 1.13.6, handler error messages sent to clients, GHSA-f596-whhp-79r4 (runtime, through `firebase` → `@firebase/firestore`, which pins `~1.9.0`; currently 1.9.16).
+- **Scope:** `happy-dom` devDependency `^20.0.0` → `^21.0.4`; an `overrides` entry in `admin-web/package.json` raising `@grpc/grpc-js` under `@firebase/firestore` to the smallest fixed line, `~1.13.6` (same pattern as `functions/package.json`). No source changes.
+- **Acceptance criteria:** lock file resolves `happy-dom` ≥ 21.0.4 and `@grpc/grpc-js` ≥ 1.13.6; `npm audit`, `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` pass in `admin-web/`.
+- **Dependencies:** none new. **Risks:** `happy-dom` 21 is a major version (test environment only); `@grpc/grpc-js` 1.13 is outside Firestore's declared `~1.9.0` (used only by Firestore's Node build, not the browser bundle the site ships). **Blockers:** none.
 
 ## Dependabot alerts on `main` (pre-phase record)
 
@@ -850,6 +868,27 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-06 — Merged `main` into PR MatrimPathak/chapter#23 (Auto-fix)
+
+- **Why:** GitHub reported merge conflicts. Auto-fix, which you turned on for this PR, merged `origin/main` at `6dfb64d` in (no rebase, no force-push).
+- **Subtitle, both intents kept:** `main` (MatrimPathak/chapter#22) shows the subtitle and leaves it out when missing or blank; this branch hides a subtitle that's clearly in another language. The merged book page does both:
+  - shown when present and in the book's language
+  - left out when missing, blank, or clearly another language
+  - styled as you approved in the admin preview (Newsreader italic, muted)
+- **Tests merged:** the three language tests stay, and `main`'s "no subtitle" and "blank subtitle" tests were added. `main`'s test showing "Flammen und Finsternis" on an English book was dropped, since that subtitle is hidden by the language rule. The library flow tests use `main`'s `revealOnPage` helper.
+- **Also from `main`:** admin website Dependabot updates (`happy-dom` 21 and others in `admin-web/package*.json`).
+- **This file:** both sides' history kept; the header combines them.
+
+### 2026-12-06 — Committed, pushed, PR opened; installed on the Android phone
+
+- **Asked:** "Okay commit", "push it once done", "open a PR", "Make sure the app changes are available on my samsung".
+- **Verified first:** `flutter analyze` and `dart format` clean, `flutter test` 803 passed and 24 skipped; admin-web 146 passed.
+- **Commit:** `f4a6a16` "Chapter's own catalogue in the admin site, phone previews, and cover colours on author and series pages". It has 67 paths, staged by name. `.claude/launch.json` (a local preview helper) was left out.
+- **Branch and PR:** `claude/isbn-conflict-admin-panel-cfa5fc` was pushed to `origin`, and PR MatrimPathak/chapter#23 opened into `main`. Not merged.
+- **Conflicts:** the branch conflicts with `main` in 5 files: `PROJECT_STATUS.md`, `book_detail_screen.dart`, `book_page_sections_test.dart`, `discovery_flow_test.dart` and `library_flow_test.dart`. MatrimPathak/chapter#22 on `main` shows every subtitle, while this branch hides subtitles in another language. The conflicts are left for the user's decision.
+- **Phone:** the prod build was installed over the existing `com.chapterreads.chapter` on the Galaxy S23 (SM-S911B), which keeps its data. Its signing key matched this Mac's debug key. It was built with `APP_CHECK_DEBUG=true` and the Google sign-in client id, as `docs/07-release-runbook.md` describes. It launched with the debug App Check provider and no errors. Backend changes (functions and rules) are not deployed to prod.
+- **This entry:** written after the commit; committed with the merge of `main`.
+
 ### 2026-12-06 — App author and series pages: colours from the photo and book 1's cover (COMPLETED)
 
 - **Asked:** "Make the author page in the app use the cover colours". When asked which picture, the answer was "Author photo only". Then: "Make the series page use the cover colours too".
@@ -1121,6 +1160,23 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Warnings:** not deployed: the live admin site keeps failing to add a book until the functions are deployed (NOT GRANTED). Not tried in a browser against the emulators (needs the Functions and Auth emulators with an admin claim). The app's in-app Admin page still adds books to the provider catalog. You can't yet delete a book or remove an edition from your catalogue.
 - **Next:** review; deploy functions when you approve; then a phase to point the app's in-app Admin page at your catalogue, and later the switch-over (readers read your catalogue first, Hardcover as fallback).
 - **Git:** all changes unstaged on `claude/isbn-conflict-admin-panel-cfa5fc`. Commit, push and merge NOT GRANTED.
+### 2026-12-06 — Book subtitle on the book page (COMPLETED)
+
+- **Built:** the book page shows the subtitle under the title (centered, `titleMedium` in `onSurfaceVariant`, key `book-subtitle`). It's left out when the subtitle is missing or blank. This applies to catalog books and books added by hand.
+- **Decision:** reverses the 2026-11 choice to hide the provider subtitle, at your request. A wrong-language subtitle from a provider will now show; fix it with an admin catalog override.
+- **Files modified:** `app/lib/features/catalog/presentation/book_detail_screen.dart`; tests `app/test/features/catalog/book_page_sections_test.dart` (the old "does not show the provider subtitle" test replaced by shows / none / blank), `app/test/features/catalog/discovery_flow_test.dart` (now expects the subtitle), `app/test/features/library/library_flow_test.dart` (new `revealOnPage` helper, which scrolls "Start reading" and the owned-edition label into view because the subtitle line moves them down); this file. No files created or deleted; no dependencies changed.
+- **Tests:** `flutter analyze` no issues; `dart format --set-exit-if-changed` on tracked Dart files, 0 changed; full `flutter test`: 789 passed, 24 skipped. Not checked on a device.
+- **Next:** review, then publish when you approve.
+- **Git:** unstaged on `claude/book-subtitle-details-f95697`. Git publishing authorization: NOT GRANTED.
+
+### 2026-12-05 — Admin website Dependabot alerts (COMPLETED)
+
+- **Built:** all four open Dependabot alerts in `admin-web/` fixed. #15 and #14 (high, GHSA-c8p4-j97h-3vg8, GHSA-834v-8h66-3h79): `happy-dom` 20.14.6 → 21.0.4, the smallest version fixing both, by raising the devDependency to `^21.0.4` (dev only, vitest's DOM environment). #13 (high, GHSA-m9gg-hp2v-232j) and #12 (low, GHSA-f596-whhp-79r4): `@grpc/grpc-js` 1.9.16 → 1.13.7 through a new `overrides` entry `"@firebase/firestore": {"@grpc/grpc-js": "~1.13.6"}`, since Firestore pins `~1.9.0`. `~1.13.6` keeps the smallest fixed minor line; npm picked its latest patch, 1.13.7. grpc-js 1.13 brings one new dependency, `@js-sdsl/ordered-map` 4.4.2, and drops `@types/node`.
+- **Files modified:** `admin-web/package.json`, `admin-web/package-lock.json` (only those packages), this file. No files created or deleted; no source changes.
+- **Tests:** in `admin-web/` after `npm ci`: `npm audit` 0 vulnerabilities; `npm run format:check` clean; `npm run lint` clean; `npm run typecheck` clean; `npm test` 5 files, 68 passed; `npm run build` succeeded (149 kB JS).
+- **Warnings:** grpc-js 1.13 is outside Firestore's declared `~1.9.0`; it is only used by Firestore's Node build, not the browser bundle the site ships, so the site's runtime is unaffected. GitHub closes the alerts only once this reaches `main`.
+- **Next:** review, then publish when you approve.
+- **Git:** unstaged on `claude/ecstatic-herschel-0f37a3`. Git publishing authorization: NOT GRANTED.
 
 ### 2026-12-05 — Dependabot alerts on `main` (COMPLETED)
 

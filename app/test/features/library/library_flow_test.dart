@@ -41,6 +41,12 @@ Future<void> confirmAdd(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('add-confirm')));
 }
 
+/// Scrolls the book page down until [finder] is built and on screen.
+Future<void> revealOnPage(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 200, scrollable: find.byType(Scrollable).first);
+  await settle(tester);
+}
+
 void main() {
   testWidgets('add a book, log progress, see it on Home and in the Library', (tester) async {
     await openTheDeal(tester);
@@ -57,12 +63,7 @@ void main() {
     await confirmAdd(tester);
     await settle(tester);
     expect(find.text('Added to Reading'), findsOneWidget);
-    // Below the title, subtitle and cover: scroll the book page to it.
-    await tester.scrollUntilVisible(
-      find.textContaining('I own this edition'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await revealOnPage(tester, find.textContaining('I own this edition'));
     expect(find.textContaining('I own this edition'), findsOneWidget);
 
     // Duplicate detection: the add button is gone, the shelf is shown.
@@ -108,13 +109,7 @@ void main() {
     await settle(tester);
     expect(find.text('Added to Want to Read'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('Start reading'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.ensureVisible(find.text('Start reading'));
-    await settle(tester);
+    await revealOnPage(tester, find.text('Start reading'));
     await tester.tap(find.text('Start reading'));
     await settle(tester);
     await tester.ensureVisible(find.text('Update progress'));
