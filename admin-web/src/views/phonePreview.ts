@@ -175,26 +175,10 @@ function page(
   const e = d.edition;
   const title = d.title.trim() || "Untitled";
   const cover = coverOf(d);
-  const published = [e?.publishedDate, d.firstPublishedDate]
-    .map((x) => x?.trim() ?? "")
-    .find(usableDate);
-  const year = [d.firstPublishedDate, published]
-    .map((x) => startYear(x ?? ""))
-    .find((y) => y !== null);
-  const pages = Number.parseInt(e?.pageCount ?? "", 10);
-  const facts = [
-    pages > 0 ? `${pages} ${pages === 1 ? "page" : "pages"}` : "",
-    year ? String(year) : "",
-  ].filter(Boolean);
+  const { published, facts } = bookFacts(d);
   const main = d.series[0];
-  const position = main?.position.trim();
   const about = plainText(d.description).trim();
-  // Like the app: only in the book's language.
-  const subtitleText = d.subtitle.trim() || e?.subtitle.trim() || "";
-  const subtitle =
-    subtitleText && subtitleMatchesLanguage(subtitleText, e?.language)
-      ? subtitleText
-      : "";
+  const subtitle = shownSubtitle(d);
 
   return [
     ...phoneTop(),
@@ -220,13 +204,7 @@ function page(
         h(
           "div",
           { class: "pp-series" },
-          h(
-            "span",
-            { class: "pp-link pp-link-muted" },
-            position
-              ? `Book ${position} of ${main.name}`
-              : `Part of ${main.name}`,
-          ),
+          h("span", { class: "pp-link pp-link-muted" }, seriesLine(main)),
         ),
       h("p", { class: "pp-facts" }, facts.join(" · ")),
       h(
@@ -277,48 +255,11 @@ function page(
         ),
       d.seriesBooks.length >= 2 && [
         heading("In this series"),
-        h(
-          "div",
-          { class: "pp-shelf" },
-          d.seriesBooks.map((b) => {
-            const url = b.coverUrl.trim();
-            return h(
-              "div",
-              { class: `pp-book${b.current ? " pp-book-current" : ""}` },
-              h(
-                "div",
-                { class: "pp-book-cover" },
-                url.startsWith("https://")
-                  ? h("img", {
-                      src: url,
-                      alt: "",
-                      referrerpolicy: "no-referrer",
-                    })
-                  : monogram(b.title, b.label),
-              ),
-              h("span", { class: "pp-book-title" }, b.title),
-              h("span", { class: "pp-book-label" }, b.label),
-            );
-          }),
-        ),
+        h("div", { class: "pp-shelf" }, d.seriesBooks.map(shelfBook)),
       ],
       d.author && [
         heading("About the author"),
-        h(
-          "div",
-          { class: "pp-card" },
-          h("p", { class: "pp-author-name" }, d.author.name),
-          isEmptyDoc(d.author.bio)
-            ? h("p", { class: "pp-text-medium" }, "No biography available.")
-            : expandable(plainText(d.author.bio).trim(), !!open.bio, () =>
-                toggle("bio"),
-              ),
-          h(
-            "span",
-            { class: "pp-btn pp-btn-text pp-btn-inline" },
-            "View author",
-          ),
-        ),
+        authorCard(d.author, !!open.bio, () => toggle("bio")),
       ],
       heading("Details"),
       h(
@@ -332,6 +273,71 @@ function page(
       ),
     ),
   ];
+}
+
+/** When it came out, and the line of facts under the title. */
+function bookFacts(d: PreviewData): {
+  published: string | undefined;
+  facts: string[];
+} {
+  const e = d.edition;
+  const published = [e?.publishedDate, d.firstPublishedDate]
+    .map((x) => x?.trim() ?? "")
+    .find(usableDate);
+  const year = [d.firstPublishedDate, published]
+    .map((x) => startYear(x ?? ""))
+    .find((y) => y !== null);
+  const pages = Number.parseInt(e?.pageCount ?? "", 10);
+  const facts = [
+    pages > 0 ? pagesLabel(pages) : "",
+    year ? String(year) : "",
+  ].filter(Boolean);
+  return { published, facts };
+}
+
+/** Like the app: the subtitle only in the book's language. */
+function shownSubtitle(d: PreviewData): string {
+  const e = d.edition;
+  const text = d.subtitle.trim() || e?.subtitle.trim() || "";
+  return text && subtitleMatchesLanguage(text, e?.language) ? text : "";
+}
+
+function seriesLine(main: { name: string; position: string }): string {
+  const position = main.position.trim();
+  return position ? `Book ${position} of ${main.name}` : `Part of ${main.name}`;
+}
+
+function shelfBook(b: PreviewData["seriesBooks"][number]): HTMLElement {
+  const url = b.coverUrl.trim();
+  return h(
+    "div",
+    { class: `pp-book${b.current ? " pp-book-current" : ""}` },
+    h(
+      "div",
+      { class: "pp-book-cover" },
+      url.startsWith("https://")
+        ? h("img", { src: url, alt: "", referrerpolicy: "no-referrer" })
+        : monogram(b.title, b.label),
+    ),
+    h("span", { class: "pp-book-title" }, b.title),
+    h("span", { class: "pp-book-label" }, b.label),
+  );
+}
+
+function authorCard(
+  author: NonNullable<PreviewData["author"]>,
+  bioOpen: boolean,
+  toggle: () => void,
+): HTMLElement {
+  return h(
+    "div",
+    { class: "pp-card" },
+    h("p", { class: "pp-author-name" }, author.name),
+    isEmptyDoc(author.bio)
+      ? h("p", { class: "pp-text-medium" }, "No biography available.")
+      : expandable(plainText(author.bio).trim(), bioOpen, toggle),
+    h("span", { class: "pp-btn pp-btn-text pp-btn-inline" }, "View author"),
+  );
 }
 
 export function heading(text: string): HTMLElement {
@@ -382,7 +388,8 @@ export function monogram(
   author: string | undefined,
 ): HTMLElement {
   let hash = 0;
-  for (const c of title) hash = (hash * 31 + c.charCodeAt(0)) | 0;
+  // Math.imul keeps the hash within 32 bits.
+  for (const c of title) hash = Math.imul(hash, 31) + c.codePointAt(0)!;
   return h(
     "div",
     { class: `pp-monogram pp-monogram-${Math.abs(hash) % 5}` },
@@ -392,6 +399,11 @@ export function monogram(
 }
 
 // ─── Formatting, as the app does it ───
+
+/** "1 page" or "330 pages". */
+export function pagesLabel(n: number): string {
+  return `${n} ${n === 1 ? "page" : "pages"}`;
+}
 
 const FORMATS: Record<string, string> = {
   paperback: "Paperback",
@@ -623,12 +635,9 @@ function hsl(r: number, g: number, b: number): [number, number, number] {
   if (max === min) return [0, 0, l];
   const d = max - min;
   const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  const hue =
-    max === r
-      ? (g - b) / d + (g < b ? 6 : 0)
-      : max === g
-        ? (b - r) / d + 2
-        : (r - g) / d + 4;
+  let hue = (r - g) / d + 4;
+  if (max === r) hue = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) hue = (b - r) / d + 2;
   return [hue * 60, s, l];
 }
 

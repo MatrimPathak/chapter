@@ -606,15 +606,15 @@ describe("ChapterCatalogService", () => {
   describe("deleting", () => {
     it("a book goes with its ISBNs, so another book can take them", async () => {
       const book = await add({ title: "A", edition: { isbn: ISBN } });
-      await chapter.remove(ADMIN, "books", book.id);
+      await chapter.remove("books", book.id);
       expect(store.books.size).toBe(0);
       expect(store.isbns.size).toBe(0);
       await expect(
         add({ title: "B", edition: { isbn: ISBN } }),
       ).resolves.toMatchObject({ title: "B" });
-      await expect(
-        chapter.remove(ADMIN, "books", book.id),
-      ).rejects.toMatchObject({ code: "not-found" });
+      await expect(chapter.remove("books", book.id)).rejects.toMatchObject({
+        code: "not-found",
+      });
     });
 
     it("an author or series only once no book names it", async () => {
@@ -625,15 +625,13 @@ describe("ChapterCatalogService", () => {
       });
       const authorId = book.authors[0]!.id!;
       const seriesId = book.series[0]!.seriesId!;
-      await expect(
-        chapter.remove(ADMIN, "authors", authorId),
-      ).rejects.toMatchObject({
+      await expect(chapter.remove("authors", authorId)).rejects.toMatchObject({
         code: "failed-precondition",
         message: "1 book names this author. Take this author off it first.",
       });
       await chapter.upsertBook(ADMIN, book.id, { authors: [], series: [] });
-      await chapter.remove(ADMIN, "authors", authorId);
-      await chapter.remove(ADMIN, "series", seriesId);
+      await chapter.remove("authors", authorId);
+      await chapter.remove("series", seriesId);
       expect(store.authors.size).toBe(0);
       expect(store.series.size).toBe(0);
     });

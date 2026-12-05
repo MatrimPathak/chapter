@@ -227,7 +227,8 @@ export class ChapterCatalogService {
       for (const e of firsts) {
         // An edition without its own cover shows the book's, so a later
         // change to the book's cover reaches it: none is copied here.
-        const edition = await this.editionFrom(book, undefined, e);
+        // One at a time: each checks its ISBN against the ones before it.
+        const edition = await this.editionFrom(book, undefined, e); // NOSONAR
         book.editions.push(edition);
         book.defaultEditionId ??= edition.id;
       }
@@ -315,12 +316,15 @@ export class ChapterCatalogService {
     stamp(author, admin, at);
     await this.store.saveAuthor(author);
     if (id && renamed) {
-      for (const book of await this.allLinkedBooks("authorIds", id)) {
-        book.authors = book.authors.map((a) =>
-          a.id === id ? { ...a, name: author.name } : a,
-        );
-        await this.saveBook(book, admin, at);
-      }
+      const books = await this.allLinkedBooks("authorIds", id);
+      await Promise.all(
+        books.map((book) => {
+          book.authors = book.authors.map((a) =>
+            a.id === id ? { ...a, name: author.name } : a,
+          );
+          return this.saveBook(book, admin, at);
+        }),
+      );
     }
     return viewOfNamed(author);
   }
@@ -364,12 +368,15 @@ export class ChapterCatalogService {
     stamp(series, admin, at);
     await this.store.saveSeries(series);
     if (id && renamed) {
-      for (const book of await this.allLinkedBooks("seriesIds", id)) {
-        book.series = book.series.map((s) =>
-          s.seriesId === id ? { ...s, name: series.name } : s,
-        );
-        await this.saveBook(book, admin, at);
-      }
+      const books = await this.allLinkedBooks("seriesIds", id);
+      await Promise.all(
+        books.map((book) => {
+          book.series = book.series.map((s) =>
+            s.seriesId === id ? { ...s, name: series.name } : s,
+          );
+          return this.saveBook(book, admin, at);
+        }),
+      );
     }
     return viewOfNamed(series);
   }
@@ -380,8 +387,7 @@ export class ChapterCatalogService {
    * Deletes a book, freeing its ISBNs, or an author or series that no book
    * names (otherwise refused, saying how many do). Permanent.
    */
-  async remove(admin: string, kind: ChapterKind, id: string): Promise<void> {
-    void admin;
+  async remove(kind: ChapterKind, id: string): Promise<void> {
     await this.mustGet(kind, id);
     if (kind === "books") return this.store.deleteBook(id);
     const field = kind === "authors" ? "authorIds" : "seriesIds";
@@ -407,16 +413,15 @@ export class ChapterCatalogService {
   async getAuthor(id: string): Promise<AuthorPage> {
     const author = await this.mustGet("authors", id);
     const books = await this.store.booksLinkedTo("authorIds", id, MAX_LINKED);
+    books.sort(
+      (a, b) =>
+        (a.firstPublishedDate ?? "9999").localeCompare(
+          b.firstPublishedDate ?? "9999",
+        ) || a.title.localeCompare(b.title),
+    );
     return {
       author: viewOfNamed(author),
-      books: books
-        .sort(
-          (a, b) =>
-            (a.firstPublishedDate ?? "9999").localeCompare(
-              b.firstPublishedDate ?? "9999",
-            ) || a.title.localeCompare(b.title),
-        )
-        .map((book) => summaryOf(book)),
+      books: books.map((book) => summaryOf(book)),
     };
   }
 
@@ -558,18 +563,8 @@ export class ChapterCatalogService {
       book.series = await this.linkSeries(book, input.series, admin, at);
       mark("series");
     }
-    if (input.defaultEditionId !== undefined) {
-      if (
-        input.defaultEditionId !== null &&
-        !book.editions.some((e) => e.id === input.defaultEditionId)
-      )
-        throw new AdminError(
-          "invalid-argument",
-          "The default edition must be one of the book's editions.",
-        );
-      book.defaultEditionId =
-        input.defaultEditionId ?? book.editions[0]?.id ?? null;
-    }
+    if (input.defaultEditionId !== undefined)
+      setDefaultEdition(book, input.defaultEditionId);
   }
 
   /**
@@ -583,19 +578,16 @@ export class ChapterCatalogService {
     admin: string,
     at: string,
   ): Promise<CatalogAuthorRef[]> {
+    const current = book.authors.map((a) => ({ id: a.id, name: a.name }));
+    const resolve = (typed: string, picked: string | undefined) =>
+      this.resolveName("authors", current, typed, picked, admin, at);
     const out: CatalogAuthorRef[] = [];
     for (const link of links) {
       const typed = (typeof link === "string" ? link : link.name).trim();
       if (!typed) continue;
       const picked = typeof link === "string" ? undefined : link.id;
-      const record = await this.resolveName(
-        "authors",
-        book.authors.map((a) => ({ id: a.id, name: a.name })),
-        typed,
-        picked,
-        admin,
-        at,
-      );
+      // One at a time: a name typed twice must make one author, not two.
+      const record = await resolve(typed, picked); // NOSONAR
       if (out.some((a) => a.id === record.id)) continue;
       out.push({ id: record.id, name: record.name });
     }
@@ -632,17 +624,16 @@ export class ChapterCatalogService {
     if (found.length === 0) return create();
     if (found.length === 1) return found[0]!;
     const field = kind === "authors" ? "authorIds" : "seriesIds";
-    const choices: NameChoice[] = [];
-    for (const r of found.sort((a, b) =>
-      a.createdAt.localeCompare(b.createdAt),
-    ))
-      choices.push({
+    found.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const choices: NameChoice[] = await Promise.all(
+      found.map(async (r) => ({
         id: r.id,
         name: r.name,
         detail: detailOf(r),
         bookCount: (await this.store.booksLinkedTo(field, r.id, MAX_LINKED))
           .length,
-      });
+      })),
+    );
     const what = kind === "authors" ? "authors" : "series";
     throw new AdminError(
       "failed-precondition",
@@ -657,18 +648,15 @@ export class ChapterCatalogService {
     admin: string,
     at: string,
   ): Promise<CatalogSeriesRef[]> {
+    const current = book.series.map((s) => ({ id: s.seriesId, name: s.name }));
+    const resolve = (typed: string, picked: string | undefined) =>
+      this.resolveName("series", current, typed, picked, admin, at);
     const out: CatalogSeriesRef[] = [];
     for (const link of links) {
       const name = link.name.trim();
       if (!name) continue;
-      const record = await this.resolveName(
-        "series",
-        book.series.map((s) => ({ id: s.seriesId, name: s.name })),
-        name,
-        link.seriesId,
-        admin,
-        at,
-      );
+      // One at a time: a name typed twice must make one series, not two.
+      const record = await resolve(name, link.seriesId); // NOSONAR
       if (out.some((s) => s.seriesId === record.id)) continue;
       out.push({
         seriesId: record.id,
@@ -709,54 +697,38 @@ export class ChapterCatalogService {
           descriptionRich: null,
           contributors: [],
         };
-    edition.contributors ??= [];
-    edition.title ??= null;
-    edition.subtitle ??= null;
-    edition.description ??= null;
-    edition.descriptionRich ??= null;
-    if (input.title !== undefined) edition.title = clean(input.title);
-    if (input.subtitle !== undefined) edition.subtitle = clean(input.subtitle);
-    const description = richValues(input.description, input.descriptionRich);
-    if (description) {
-      edition.description = description.plain;
-      edition.descriptionRich = description.rich;
-    }
-    if (input.isbn !== undefined) {
-      const raw = input.isbn?.trim() ?? "";
-      if (!raw) {
-        edition.isbn13 = null;
-        edition.isbn10 = null;
-      } else {
-        const isbn13 = normalizeIsbn(raw);
-        if (!isbn13) throw new AdminError("invalid-argument", "Invalid ISBN.");
-        if (
-          book.editions.some((e) => e.id !== edition.id && e.isbn13 === isbn13)
-        )
-          throw new AdminError(
-            "already-exists",
-            `Another edition of this book already has ISBN ${isbn13}.`,
-          );
-        const owner = await this.store.findByIsbn(isbn13);
-        if (owner && owner.workId !== book.id)
-          throw await this.isbnTaken(isbn13, owner.workId);
-        edition.isbn13 = isbn13;
-        edition.isbn10 = isbn13To10(isbn13);
-      }
-    }
-    if (input.format !== undefined) edition.format = input.format;
-    for (const f of [
-      "publisher",
-      "publishedDate",
-      "language",
-      "coverUrl",
-    ] as const)
-      if (input[f] !== undefined) edition[f] = clean(input[f]);
-    if (input.pageCount !== undefined) edition.pageCount = input.pageCount;
-    if (input.audioDurationSec !== undefined)
-      edition.audioDurationSec = input.audioDurationSec;
-    if (input.contributors !== undefined)
-      edition.contributors = cleanContributors(input.contributors);
+    applyEditionFields(edition, input);
+    if (input.isbn !== undefined)
+      await this.setIsbn(book, edition, input.isbn?.trim() ?? "");
     return edition;
+  }
+
+  /**
+   * Gives [edition] the ISBN [raw] (none when blank), refused when another
+   * edition of [book] or another book already has it.
+   */
+  private async setIsbn(
+    book: ChapterBook,
+    edition: ChapterEdition,
+    raw: string,
+  ): Promise<void> {
+    if (!raw) {
+      edition.isbn13 = null;
+      edition.isbn10 = null;
+      return;
+    }
+    const isbn13 = normalizeIsbn(raw);
+    if (!isbn13) throw new AdminError("invalid-argument", "Invalid ISBN.");
+    if (book.editions.some((e) => e.id !== edition.id && e.isbn13 === isbn13))
+      throw new AdminError(
+        "already-exists",
+        `Another edition of this book already has ISBN ${isbn13}.`,
+      );
+    const owner = await this.store.findByIsbn(isbn13);
+    if (owner && owner.workId !== book.id)
+      throw await this.isbnTaken(isbn13, owner.workId);
+    edition.isbn13 = isbn13;
+    edition.isbn10 = isbn13To10(isbn13);
   }
 
   /** Saves [book] with its links, search keys and stamp brought up to date. */
@@ -918,24 +890,69 @@ export function positionLabelOf(position: number | null): string | null {
     : String(Number(position.toFixed(2)));
 }
 
+/** Copies [input]'s fields other than the ISBN onto [edition]. */
+function applyEditionFields(edition: ChapterEdition, input: EditionInput) {
+  edition.contributors ??= [];
+  edition.title ??= null;
+  edition.subtitle ??= null;
+  edition.description ??= null;
+  edition.descriptionRich ??= null;
+  if (input.title !== undefined) edition.title = clean(input.title);
+  if (input.subtitle !== undefined) edition.subtitle = clean(input.subtitle);
+  const description = richValues(input.description, input.descriptionRich);
+  if (description) {
+    edition.description = description.plain;
+    edition.descriptionRich = description.rich;
+  }
+  if (input.format !== undefined) edition.format = input.format;
+  for (const f of [
+    "publisher",
+    "publishedDate",
+    "language",
+    "coverUrl",
+  ] as const)
+    if (input[f] !== undefined) edition[f] = clean(input[f]);
+  if (input.pageCount !== undefined) edition.pageCount = input.pageCount;
+  if (input.audioDurationSec !== undefined)
+    edition.audioDurationSec = input.audioDurationSec;
+  if (input.contributors !== undefined)
+    edition.contributors = cleanContributors(input.contributors);
+}
+
+/** Makes [id] the book's default edition; null means its first. */
+function setDefaultEdition(book: ChapterBook, id: string | null) {
+  if (id !== null && !book.editions.some((e) => e.id === id))
+    throw new AdminError(
+      "invalid-argument",
+      "The default edition must be one of the book's editions.",
+    );
+  book.defaultEditionId = id ?? book.editions[0]?.id ?? null;
+}
+
 /** A name lower-cased, without accents, punctuation or extra spaces. */
 export function nameKeyOf(name: string): string {
   return words(name).join(" ");
 }
 
+/** [r] without the fields only the server's lookups use. */
+function without<T extends object, K extends keyof T>(
+  r: T,
+  ...keys: K[]
+): Omit<T, K> {
+  const hidden = new Set<PropertyKey>(keys);
+  return Object.fromEntries(
+    Object.entries(r).filter(([k]) => !hidden.has(k)),
+  ) as Omit<T, K>;
+}
+
 function viewOfBook(book: ChapterBook): BookView {
-  const { searchKeys: _keys, ...view } = book;
-  void _keys;
-  return view;
+  return without(book, "searchKeys");
 }
 
 function viewOfNamed<T extends ChapterAuthor | ChapterSeries>(
   r: T,
 ): Omit<T, "searchKeys" | "nameKey"> {
-  const { searchKeys: _keys, nameKey: _name, ...view } = r;
-  void _keys;
-  void _name;
-  return view;
+  return without(r, "searchKeys", "nameKey");
 }
 
 function summaryOf(book: ChapterBook, link?: CatalogSeriesRef): BookSummary {

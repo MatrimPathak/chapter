@@ -246,15 +246,15 @@ export function searchList<T>(opts: {
     replace(results, spinner(text ? "Searching" : "Loading"));
     try {
       const items = await opts.find(text);
-      replace(
-        results,
-        items.length === 0
-          ? h("p", { class: "hint" }, text ? "Nothing matches." : opts.empty)
-          : [
-              !text && h("p", { class: "hint" }, "Newest first."),
-              h("ul", { class: "result-list" }, items.map(opts.row)),
-            ],
-      );
+      if (items.length === 0) {
+        const none = text ? "Nothing matches." : opts.empty;
+        replace(results, h("p", { class: "hint" }, none));
+      } else
+        replace(
+          results,
+          !text && h("p", { class: "hint" }, "Newest first."),
+          h("ul", { class: "result-list" }, items.map(opts.row)),
+        );
     } catch (e) {
       replace(
         results,

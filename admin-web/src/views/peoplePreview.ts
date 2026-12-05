@@ -8,6 +8,7 @@ import {
   heading,
   icon,
   monogram,
+  pagesLabel,
   phoneFrame,
   phoneTop,
 } from "./phonePreview";
@@ -92,8 +93,8 @@ function authorPage(d: AuthorPreviewData): Part[] {
   const photo = https(d.photoUrl);
   const born = d.birthDate.trim();
   const died = d.deathDate.trim();
-  // As the app: both, or born only; a death date alone isn't shown.
-  const dates = born && died ? `${born} – ${died}` : born ? `Born ${born}` : "";
+  const dates = lifeDates(born, died);
+  const initial = name ? name[0]!.toUpperCase() : "?";
   const credit = d.photoCredit.trim();
   const bio = plainText(d.bio).trim();
   return [
@@ -106,7 +107,7 @@ function authorPage(d: AuthorPreviewData): Part[] {
         { class: "pp-avatar" },
         photo
           ? h("img", { src: photo, alt: "", referrerpolicy: "no-referrer" })
-          : h("span", {}, name ? name[0]!.toUpperCase() : "?"),
+          : h("span", {}, initial),
       ),
       h("h1", { class: "pp-title pp-title-tight" }, name || "Unnamed"),
       dates && h("p", { class: "pp-small pp-center" }, dates),
@@ -172,12 +173,7 @@ export function seriesFacts(d: SeriesPreviewData, year: number) {
     extras: main.length > 0 ? d.entries.filter((e) => !e.isPrimary) : [],
     count: d.primaryCount > 0 ? d.primaryCount : books.length,
     author,
-    years:
-      years.length === 0
-        ? null
-        : years[0] === years.at(-1)
-          ? String(years[0])
-          : `${years[0]}–${years.at(-1)}`,
+    years: yearSpan(years),
     totalPages: allPages
       ? books.reduce((sum, b) => sum + (b.pages ?? 0), 0)
       : null,
@@ -297,7 +293,7 @@ function seriesBook(e: SeriesPreviewEntry, year: number): HTMLElement {
   const coming = e.year !== null && e.year > year;
   const facts = [
     e.year !== null && !coming ? String(e.year) : "",
-    e.pages ? `${e.pages} ${e.pages === 1 ? "page" : "pages"}` : "",
+    e.pages ? pagesLabel(e.pages) : "",
   ].filter(Boolean);
   return h(
     "div",
@@ -321,6 +317,20 @@ function seriesBook(e: SeriesPreviewEntry, year: number): HTMLElement {
 }
 
 // ─── Pieces ───
+
+/** As the app: both dates, or born only; a death date alone isn't shown. */
+function lifeDates(born: string, died: string): string {
+  if (born && died) return `${born} – ${died}`;
+  return born ? `Born ${born}` : "";
+}
+
+/** "2011", or "2011–2018" for books out over several years; null for none. */
+function yearSpan(sorted: number[]): string | null {
+  const first = sorted[0];
+  const last = sorted.at(-1);
+  if (first === undefined || last === undefined) return null;
+  return first === last ? String(first) : `${first}–${last}`;
+}
 
 function pill(
   label: string,

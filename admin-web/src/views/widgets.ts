@@ -68,7 +68,7 @@ export function richEditor(opts: {
 
   const exec = (command: string, value?: string) => {
     area.focus();
-    document.execCommand(command, false, value);
+    editCommand(command, value);
     changed();
   };
   const block = h(
@@ -230,7 +230,7 @@ export function richEditor(opts: {
     for (const [b, state] of stateful) {
       let on = false;
       try {
-        on = document.queryCommandState(state);
+        on = commandState(state);
       } catch {
         on = false;
       }
@@ -248,7 +248,7 @@ export function richEditor(opts: {
 
   area.addEventListener("focus", () => {
     try {
-      document.execCommand("defaultParagraphSeparator", false, "p");
+      editCommand("defaultParagraphSeparator", "p");
     } catch {
       // Older browsers: divs, which read back as paragraphs anyway.
     }
@@ -283,7 +283,7 @@ export function richEditor(opts: {
     },
     setPlaceholder: (text) => {
       const t = text.trim();
-      area.setAttribute("data-placeholder", t || EDITOR_PROMPT);
+      area.dataset.placeholder = t || EDITOR_PROMPT;
     },
   };
 }
@@ -298,12 +298,26 @@ function insertClean(data: DataTransfer | null): void {
     const holder = document.createElement("div");
     holder.appendChild(renderRich(docFromDom(parsed.body)));
     if (holder.childNodes.length) {
-      document.execCommand("insertHTML", false, holder.innerHTML);
+      editCommand("insertHTML", holder.innerHTML);
       return;
     }
   }
   const text = data.getData("text/plain");
-  if (text) document.execCommand("insertText", false, text);
+  if (text) editCommand("insertText", text);
+}
+
+/*
+ * The browser's editing commands. They're marked deprecated, but browsers
+ * have no replacement for editing rich text in place: they're what keeps
+ * formatting, lists, links, paste and undo working without an editor
+ * library. Every use goes through these two.
+ */
+function editCommand(command: string, value?: string): void {
+  document.execCommand(command, false, value); // NOSONAR: no replacement API
+}
+
+function commandState(command: string): boolean {
+  return document.queryCommandState(command); // NOSONAR: no replacement API
 }
 
 function blockTagAtSelection(area: HTMLElement): string {

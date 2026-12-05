@@ -147,7 +147,7 @@ const NON_LATIN = new RegExp(
     "Han",
     "Hangul",
   ]
-    .map((script) => `\\p{Script=${script}}`)
+    .map((script) => String.raw`\p{Script=${script}}`)
     .join("|"),
   "u",
 );

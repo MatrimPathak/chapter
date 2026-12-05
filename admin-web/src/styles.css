@@ -709,6 +709,7 @@ textarea:focus {
   gap: 0.4rem;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
 }
 
 /* A row with a › opens wherever it's clicked: the chevron's click area
@@ -724,9 +725,6 @@ textarea:focus {
 .result:has(.row-open):focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-.result-actions {
-  align-items: center;
 }
 .result-actions > :not(.row-open) {
   position: relative;
@@ -1157,12 +1155,10 @@ textarea:focus {
   padding: 0.75rem 1rem;
   outline: none;
   line-height: 1.6;
+  position: relative;
 }
 .rich-area > :first-child {
   margin-top: 0;
-}
-.rich-area {
-  position: relative;
 }
 /* The placeholder shares one grid cell with the empty paragraph, so the
    box grows to show all of it (the box scrolls past its tallest). */

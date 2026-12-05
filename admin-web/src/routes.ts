@@ -75,6 +75,11 @@ export function parseRoute(hash: string): Route {
   }
 }
 
+/** [path] with the search text [query] added, if there is one. */
+function withQuery(path: string, query: string): string {
+  return query ? `${path}?q=${encodeURIComponent(query)}` : path;
+}
+
 /** The hash for [route]; `parseRoute(hrefFor(r))` gives `r` back. */
 export function hrefFor(route: Route): string {
   switch (route.name) {
@@ -83,29 +88,21 @@ export function hrefFor(route: Route): string {
     case "add":
       return "#/add";
     case "catalogue":
-      return route.query
-        ? `#/catalogue?q=${encodeURIComponent(route.query)}`
-        : "#/catalogue";
+      return withQuery("#/catalogue", route.query);
     case "book":
       return `#/book/${route.id}`;
     case "authors":
-      return route.query
-        ? `#/authors?q=${encodeURIComponent(route.query)}`
-        : "#/authors";
+      return withQuery("#/authors", route.query);
     case "author":
       return `#/author/${route.id || "new"}`;
     case "seriesList":
-      return route.query
-        ? `#/series-list?q=${encodeURIComponent(route.query)}`
-        : "#/series-list";
+      return withQuery("#/series-list", route.query);
     case "series":
       return `#/series/${route.id || "new"}`;
     case "edit":
       return `#/edit/${route.id}`;
     case "find":
-      return route.query
-        ? `#/find?q=${encodeURIComponent(route.query)}`
-        : "#/find";
+      return withQuery("#/find", route.query);
     case "merge": {
       const p = new URLSearchParams();
       if (route.keep) p.set("keep", route.keep);

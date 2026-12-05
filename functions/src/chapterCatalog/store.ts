@@ -156,13 +156,12 @@ export class MemoryChapterStore implements ChapterStore {
   readonly isbns = new Map<string, ChapterIsbnHit>();
 
   private table<K extends ChapterKind>(kind: K): Map<string, RecordOf<K>> {
-    return (
-      kind === "books"
-        ? this.books
-        : kind === "authors"
-          ? this.authors
-          : this.series
-    ) as Map<string, RecordOf<K>>;
+    const tables = {
+      books: this.books,
+      authors: this.authors,
+      series: this.series,
+    };
+    return tables[kind] as Map<string, RecordOf<K>>;
   }
 
   async get<K extends ChapterKind>(kind: K, id: string) {

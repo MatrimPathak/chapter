@@ -176,12 +176,7 @@ function readBlock(el: Element, out: RichBlock[]): void {
     return;
   }
   if (tag === "UL" || tag === "OL") {
-    const items = Array.from(el.children)
-      .filter((c) => c.tagName === "LI")
-      .map((li) => ({ content: tidy(inlinesOf(li)) }))
-      .filter((i) => i.content.length > 0);
-    if (items.length)
-      out.push({ type: tag === "UL" ? "bulletList" : "orderedList", items });
+    readList(el, out);
     return;
   }
   // A block holding other blocks (a div around paragraphs): read them in turn.
@@ -189,17 +184,24 @@ function readBlock(el: Element, out: RichBlock[]): void {
     out.push(...docFromDom(el));
     return;
   }
-  const type = HEADING2.has(tag)
-    ? "heading2"
-    : HEADING3.has(tag)
-      ? "heading3"
-      : tag === "BLOCKQUOTE"
-        ? "quote"
-        : "paragraph";
+  const type = blockType(tag);
   const content = tidy(inlinesOf(el));
   if (!content.length) return;
   const align = alignOf(el);
   out.push(align ? { type, align, content } : { type, content });
+}
+
+/** A bulleted or numbered list; empty items are left out. */
+function readList(el: Element, out: RichBlock[]): void {
+  const items = Array.from(el.children)
+    .filter((c) => c.tagName === "LI")
+    .map((li) => ({ content: tidy(inlinesOf(li)) }))
+    .filter((i) => i.content.length > 0);
+  if (items.length)
+    out.push({
+      type: el.tagName === "UL" ? "bulletList" : "orderedList",
+      items,
+    });
 }
 
 function alignOf(el: Element): RichAlign | undefined {
@@ -268,13 +270,13 @@ const sameMarks = (a: Marks, b: Marks) =>
 function tidy(inlines: RichInline[]): RichInline[] {
   const out: RichInline[] = [];
   for (const i of inlines) {
-    const last = out[out.length - 1];
+    const last = out.at(-1);
     if (last && !("br" in last) && !("br" in i) && sameMarks(last, i)) {
       out[out.length - 1] = { ...last, text: last.text + i.text };
     } else out.push({ ...i });
   }
   // A trailing break is how editors keep an empty line open: drop it.
-  while (out.length && "br" in out[out.length - 1]!) out.pop();
+  while (out.length && "br" in out.at(-1)!) out.pop();
   const trimAt = (index: number, side: "start" | "end") => {
     const run = out[index];
     if (!run || "br" in run) return;
@@ -314,5 +316,15 @@ export function storedDoc(
   rich: RichDocument | null | undefined,
   plain: string | null | undefined,
 ): RichDocument {
-  return rich && rich.length ? rich : docFromPlain(plain);
+  return rich?.length ? rich : docFromPlain(plain);
+}
+
+/** The block a pasted or typed element becomes. */
+function blockType(
+  tag: string,
+): "heading2" | "heading3" | "quote" | "paragraph" {
+  if (HEADING2.has(tag)) return "heading2";
+  if (HEADING3.has(tag)) return "heading3";
+  if (tag === "BLOCKQUOTE") return "quote";
+  return "paragraph";
 }

@@ -4,6 +4,7 @@ import {
   authorValues,
   buildFields,
   buildSeriesFields,
+  completedFrom,
   richField,
   seriesValues,
 } from "../chapterForms";
@@ -215,12 +216,7 @@ export function seriesView(ctx: ViewContext, id: string): HTMLElement {
       preview.update({
         name: v.name ?? "",
         author: page?.author ?? null,
-        isCompleted:
-          v.isCompleted === "yes"
-            ? true
-            : v.isCompleted === "no"
-              ? false
-              : null,
+        isCompleted: completedFrom(v.isCompleted),
         description,
         entries: page ? seriesEntries(page) : [],
         primaryCount: page?.primaryCount ?? 0,
@@ -512,10 +508,10 @@ function bookRow(
   number?: string,
   isPrimary?: boolean,
 ): HTMLElement {
+  const position =
+    b.seriesPosition == null ? "" : ` #${formatSeriesNumber(b.seriesPosition)}`;
   const series =
-    number === undefined && b.seriesName
-      ? `${b.seriesName}${b.seriesPosition == null ? "" : ` #${formatSeriesNumber(b.seriesPosition)}`}`
-      : null;
+    number === undefined && b.seriesName ? b.seriesName + position : null;
   return h(
     "li",
     { class: "result" },

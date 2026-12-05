@@ -496,7 +496,7 @@ function bookForm(
         ),
     ),
     h("fieldset", {}, h("legend", {}, "Series"), series.el),
-    drafts && drafts.el,
+    drafts?.el,
     error,
     h("div", { class: "form-actions" }, save),
   );
@@ -515,13 +515,13 @@ function bookForm(
     const fields = built.fields;
 
     const picked = authors.read();
+    const pickedIds = picked.map((a) => a.id);
     if (
-      isNew
-        ? picked.length > 0
-        : !sameList(
-            picked.map((a) => a.id),
-            initialAuthors.map((a) => a.id),
-          )
+      listChanged(
+        isNew,
+        pickedIds,
+        initialAuthors.map((a) => a.id),
+      )
     )
       fields.authors = buildAuthors(picked);
 
@@ -535,16 +535,14 @@ function bookForm(
       ["moods", moods.read(), book?.moods ?? []],
     ];
     for (const [key, now, before] of lists)
-      if (isNew ? now.length > 0 : !sameList(now, before)) fields[key] = now;
+      if (listChanged(isNew, now, before)) fields[key] = now;
 
     const rich = richField(description.read(), descriptionBefore, isNew);
     if (rich !== undefined) fields.descriptionRich = rich;
 
-    if (drafts) {
-      const e = drafts.build();
-      if (!e.ok) return showError(error, e.error, e.control);
-      if (e.editions.length) fields.editions = e.editions;
-    }
+    const e = drafts?.build();
+    if (e && !e.ok) return showError(error, e.error, e.control);
+    if (e?.editions.length) fields.editions = e.editions;
     if (defaultEdition && defaultEdition.value !== book?.defaultEditionId)
       fields.defaultEditionId = defaultEdition.value;
     if (!isNew && Object.keys(fields).length === 0) {
@@ -560,6 +558,11 @@ function bookForm(
   });
   window.setTimeout(refreshPreview);
   return form;
+}
+
+/** A new book sets a list with anything in it; an old one, a changed list. */
+function listChanged(isNew: boolean, now: string[], before: string[]): boolean {
+  return isNew ? now.length > 0 : !sameList(now, before);
 }
 
 /** Rows of series the book is in: the series, its number, main or extra. */
@@ -634,7 +637,7 @@ function seriesEditor(
   };
   addButton.addEventListener("click", () => {
     addRow({ name: "", position: "", role: "auto" });
-    rows[rows.length - 1]!.picker.input.focus();
+    rows.at(-1)!.picker.input.focus();
   });
   for (const r of initial) addRow(r);
   if (initial.length === 0) addRow({ name: "", position: "", role: "auto" });
@@ -718,6 +721,29 @@ const sameDoc = (a: RichDocument, b: RichDocument) =>
   JSON.stringify(isEmptyDoc(a) ? [] : a) ===
   JSON.stringify(isEmptyDoc(b) ? [] : b);
 
+/**
+ * Shows [shown] as [field]'s placeholder; true when it changed. A list
+ * can't show placeholder text, so its empty choice says it instead.
+ */
+function showPlaceholder(
+  field: HTMLElement,
+  shown: string,
+  from: string,
+): boolean {
+  if (field instanceof HTMLSelectElement) {
+    const empty = field.options[0]!;
+    const text = shown
+      ? `Same as ${from} (${languageLabel(shown)})`
+      : "Not set";
+    if (empty.text !== text) empty.text = text;
+    return false;
+  }
+  const control = field as HTMLInputElement;
+  if (control.placeholder === shown) return false;
+  control.placeholder = shown;
+  return true;
+}
+
 /** One edition's inputs, shared by the add page's drafts and the edit form. */
 function editionInputs(
   prefix: string,
@@ -789,21 +815,9 @@ function editionInputs(
     const base = link.base();
     for (const key of PLACEHOLDER_KEYS) {
       const shown = link.keys.includes(key) ? (base.values[key] ?? "") : "";
-      const field = controls[key]!;
-      if (field instanceof HTMLSelectElement) {
-        // A list can't show placeholder text: its empty choice says it.
-        const empty = field.options[0]!;
-        const text = shown
-          ? `Same as ${link.from} (${languageLabel(shown)})`
-          : "Not set";
-        if (empty.text !== text) empty.text = text;
-        continue;
-      }
-      const control = field as HTMLInputElement;
-      if (control.placeholder !== shown) {
-        control.placeholder = shown;
-        if (key === "coverUrl") coverBox.dispatchEvent(new Event("refresh"));
-      }
+      const changed = showPlaceholder(controls[key]!, shown, link.from);
+      if (changed && key === "coverUrl")
+        coverBox.dispatchEvent(new Event("refresh"));
     }
     description.setPlaceholder(plainText(base.description));
   };

@@ -9,13 +9,12 @@
     <script>
       // Light or dark before the page draws; src/theme.ts keeps it after.
       try {
-        const t = localStorage.getItem("chapter-admin-theme");
-        document.documentElement.dataset.theme =
-          t === "light" || t === "dark"
-            ? t
-            : matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
+        let t = localStorage.getItem("chapter-admin-theme");
+        if (t !== "light" && t !== "dark")
+          t = matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.dataset.theme = t;
       } catch {}
     </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />

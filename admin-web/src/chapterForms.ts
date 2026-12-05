@@ -292,12 +292,24 @@ export function authorValues(a: ChapterAuthor | null): Values {
   };
 }
 
+/** "Every book is out" as the form's select writes it. */
+export function completedValue(v: boolean | null | undefined): string {
+  if (v === true) return "yes";
+  if (v === false) return "no";
+  return "";
+}
+
+/** The select's "yes", "no" or "" (don't know) as stored. */
+export function completedFrom(v: unknown): boolean | null {
+  if (v === "yes") return true;
+  if (v === "no") return false;
+  return null;
+}
+
 export function seriesValues(x: ChapterSeries | null): Values {
-  const completed =
-    x?.isCompleted === true ? "yes" : x?.isCompleted === false ? "no" : "";
   return {
     name: s(x?.name),
-    isCompleted: completed,
+    isCompleted: completedValue(x?.isCompleted),
     plannedCount: s(x?.plannedCount),
   };
 }
@@ -382,6 +394,25 @@ export function seriesRows(book: ChapterBook | null): SeriesRow[] {
   }));
 }
 
+/**
+ * One row as the book's series link; null for an empty row, or the message
+ * for a row that can't be saved.
+ */
+function seriesLink(row: SeriesRow): Record<string, unknown> | null | string {
+  const pos = row.position.trim();
+  if (!row.seriesId) return pos ? FORM_MESSAGES.seriesName : null;
+  const position = pos ? Number(pos) : null;
+  if (position !== null && (!Number.isFinite(position) || position < 0))
+    return FORM_MESSAGES.seriesNumber;
+  const link: Record<string, unknown> = {
+    name: row.name.trim(),
+    seriesId: row.seriesId,
+    position,
+  };
+  if (row.role !== "auto") link.isPrimary = row.role === "main";
+  return link;
+}
+
 /** The `series` field, or null when it didn't change (or, adding, is empty). */
 export function buildSeries(
   rows: SeriesRow[],
@@ -392,21 +423,9 @@ export function buildSeries(
   | { ok: false; error: string; index: number } {
   const out: Record<string, unknown>[] = [];
   for (const [index, row] of rows.entries()) {
-    const pos = row.position.trim();
-    if (!row.seriesId) {
-      if (pos) return { ok: false, error: FORM_MESSAGES.seriesName, index };
-      continue;
-    }
-    const position = pos ? Number(pos) : null;
-    if (position !== null && (!Number.isFinite(position) || position < 0))
-      return { ok: false, error: FORM_MESSAGES.seriesNumber, index };
-    const link: Record<string, unknown> = {
-      name: row.name.trim(),
-      seriesId: row.seriesId,
-      position,
-    };
-    if (row.role !== "auto") link.isPrimary = row.role === "main";
-    out.push(link);
+    const link = seriesLink(row);
+    if (typeof link === "string") return { ok: false, error: link, index };
+    if (link) out.push(link);
   }
   const key = (r: SeriesRow[]) =>
     JSON.stringify(
@@ -521,8 +540,7 @@ export function buildSeriesFields(
   const r = buildFields(SERIES_FIELDS, values, initial, isNew);
   if (!r.ok) return r;
   if ("isCompleted" in r.fields) {
-    const v = r.fields.isCompleted;
-    r.fields.isCompleted = v === "yes" ? true : v === "no" ? false : null;
+    r.fields.isCompleted = completedFrom(r.fields.isCompleted);
   }
   return r;
 }

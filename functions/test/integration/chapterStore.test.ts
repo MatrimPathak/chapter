@@ -217,15 +217,15 @@ describe("Chapter's own catalogue in Firestore", () => {
     await db.doc(`catalog_isbn/${ISBN}`).set({ workId: "hc", editionId: "e" });
 
     await expect(
-      chapter.remove("admin", "authors", book.authors[0]!.id!),
+      chapter.remove("authors", book.authors[0]!.id!),
     ).rejects.toMatchObject({ code: "failed-precondition" });
-    await chapter.remove("admin", "books", book.id);
+    await chapter.remove("books", book.id);
 
     expect((await db.doc(`chapter_works/${book.id}`).get()).exists).toBe(false);
     expect((await db.doc(`chapter_isbn/${ISBN}`).get()).exists).toBe(false);
     expect((await db.doc(`chapter_isbn/${ISBN_B}`).get()).exists).toBe(false);
     expect((await db.doc(`catalog_isbn/${ISBN}`).get()).exists).toBe(true);
-    await chapter.remove("admin", "authors", book.authors[0]!.id!);
+    await chapter.remove("authors", book.authors[0]!.id!);
     expect(await chapter.count("authors")).toBe(0);
   });
 });

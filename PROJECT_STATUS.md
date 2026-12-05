@@ -868,6 +868,13 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-06 — PR MatrimPathak/chapter#23: the 52 SonarCloud maintainability issues (COMPLETED)
+
+You asked for the 52 new issues SonarCloud raised on the PR to be fixed. No behaviour change was intended.
+- **Admin site.** Complex functions are split into small helpers: the book form's save, the edition placeholder sync, the phone preview's book page, series rows, the rich-text reader and routes. Other fixes: nested ternaries became `if` statements, `.at(-1)`, `?.`, `String.raw`, and duplicate CSS rules merged. The `execCommand` calls now go through two helpers, each marked `NOSONAR` because there's no replacement API.
+- **Functions.** The edition builder and the book builder are split up (`setIsbn`, `applyEditionFields`, `setDefaultEdition`). `void` was replaced with a `without()` helper, and `remove()` loses its unused admin argument. Renames now save the linked books together, and the name choices count their books together. Three loops stay one at a time on purpose, each with a comment and `NOSONAR`: new editions check ISBNs against the ones before them, and a name typed twice must make only one author or series. The memory store's nested ternary is gone.
+- **Checks.** Admin site: prettier, tsc and eslint clean, 146 tests pass, build OK. Functions: build, lint and format clean, 250 tests pass. The emulator integration tests weren't run, because they clear `demo-chapter`.
+
 ### 2026-12-06 — PR MatrimPathak/chapter#23: SonarCloud gate and Codex review fixes (Auto-fix)
 
 - **SonarCloud quality gate** (it failed on security B and reliability C). The three findings behind it are fixed:

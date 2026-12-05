@@ -235,9 +235,9 @@ export const chapterGet = onCall(options, (request: CallableRequest) =>
  */
 export const chapterDelete = onCall(options, (request: CallableRequest) =>
   handle(async () => {
-    const uid = requireAdmin(request);
+    requireAdmin(request);
     const { kind, id } = parseInput(DeleteInput, request.data);
-    await chapterCatalog().remove(uid, kind, id);
+    await chapterCatalog().remove(kind, id);
     return { deleted: id };
   }),
 );
