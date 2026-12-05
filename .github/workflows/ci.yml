@@ -13,8 +13,33 @@ permissions:
   contents: read
 
 jobs:
+  # The Flutter jobs are slow (the iOS one needs macOS). On a pull request they
+  # run only when it touches app/; a skipped job still satisfies the required
+  # checks. Pushes to main always run everything.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ] || git diff --name-only "$BASE" HEAD | grep -q '^app/'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+
   app:
     name: Flutter app
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,6 +63,8 @@ jobs:
 
   android-release:
     name: Android release build (R8, debug key)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,6 +87,8 @@ jobs:
   # iOS has never been compiled (SPIKE-29567026): this is its first real test.
   ios-build:
     name: iOS build (unsigned)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: macos-latest
     defaults:
       run:
