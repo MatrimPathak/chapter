@@ -868,6 +868,20 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-06 — PR MatrimPathak/chapter#23: SonarCloud gate and Codex review fixes (Auto-fix)
+
+- **SonarCloud quality gate** (it failed on security B and reliability C). The three findings behind it are fixed:
+  - `admin-web/scripts/build-for-deploy.mjs` runs the project's own `tsc` and `vite` with the same Node, instead of `npx` looked up on `PATH`
+  - `reduce()` calls in `phonePreview.ts` and `chapterCatalog/service.ts` get a starting value
+  - the 52 maintainability notes are left; they don't fail the gate
+- **Codex review:**
+  - **Renames past 500 books:** a new author or series name reached only the first 500 linked books. The store now reads linked books in id order a page at a time (`booksLinkedTo(…, after)`), and renames go through every page.
+  - **Inherited edition covers:** a new edition without its own cover no longer gets a copy of the book's cover, so a later change to the book's cover reaches it. The app and admin site already show the book's cover for an edition without one.
+- **Tests:**
+  - functions: 250 passed (new: renames reach 501 books; a new edition's cover stays empty and follows the book's), lint, build and formatting clean
+  - the paged query was checked against the Firestore emulator in a throwaway `demo-paging-check` project, without touching `demo-chapter`
+  - admin-web: 146 passed
+
 ### 2026-12-06 — Merged `main` into PR MatrimPathak/chapter#23 (Auto-fix)
 
 - **Why:** GitHub reported merge conflicts. Auto-fix, which you turned on for this PR, merged `origin/main` at `6dfb64d` in (no rebase, no force-push).

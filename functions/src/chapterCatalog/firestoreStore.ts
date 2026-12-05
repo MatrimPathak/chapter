@@ -1,4 +1,4 @@
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldPath, type Firestore } from "firebase-admin/firestore";
 
 import {
   ChapterIsbnTaken,
@@ -105,12 +105,14 @@ export class FirestoreChapterStore implements ChapterStore {
     field: "authorIds" | "seriesIds",
     id: string,
     limit: number,
+    after?: string,
   ): Promise<ChapterBook[]> {
-    const snap = await this.db
+    let query = this.db
       .collection(C.books)
       .where(field, "array-contains", id)
-      .limit(limit)
-      .get();
+      .orderBy(FieldPath.documentId());
+    if (after !== undefined) query = query.startAfter(after);
+    const snap = await query.limit(limit).get();
     return snap.docs.map((d) => d.data() as ChapterBook);
   }
 

@@ -5,6 +5,7 @@
  * production, .env.staging for staging).
  */
 import { spawnSync } from "node:child_process";
+import { URL, fileURLToPath } from "node:url";
 
 import { loadEnv } from "vite";
 
@@ -32,12 +33,13 @@ if (problems.length > 0) {
 console.warn(
   `Building admin-web for ${process.env.GCLOUD_PROJECT} (mode ${mode})`,
 );
-const run = (args) =>
-  spawnSync("npx", args, {
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  });
-const check = run(["tsc", "--noEmit"]);
+// The project's own tsc and vite, run with this same Node: nothing is
+// looked up on PATH, and no shell is involved.
+const local = (file) =>
+  fileURLToPath(new URL(`../node_modules/${file}`, import.meta.url));
+const run = (script, args) =>
+  spawnSync(process.execPath, [local(script), ...args], { stdio: "inherit" });
+const check = run("typescript/bin/tsc", ["--noEmit"]);
 if (check.status !== 0) process.exit(check.status ?? 1);
-const build = run(["vite", "build", "--mode", mode]);
+const build = run("vite/bin/vite.js", ["build", "--mode", mode]);
 process.exit(build.status ?? 1);

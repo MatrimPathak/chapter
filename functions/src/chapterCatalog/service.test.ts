@@ -79,8 +79,10 @@ describe("ChapterCatalogService", () => {
         format: "audiobook",
         publisher: "Piatkus",
         audioDurationSec: 36_000,
-        coverUrl: "https://example.com/c.jpg",
+        // No cover of its own: it shows the book's, and follows it if it changes.
+        coverUrl: null,
       });
+      expect(book.coverUrl).toBe("https://example.com/c.jpg");
       expect(book.defaultEditionId).toBe(book.editions[0]!.id);
       expect(book).not.toHaveProperty("searchKeys");
       expect(await store.findByIsbn(ISBN)).toEqual({
@@ -422,6 +424,29 @@ describe("ChapterCatalogService", () => {
     });
   });
 
+  it("gives a new author or series name to every linked book, past one page", async () => {
+    let authorId = "";
+    let seriesId = "";
+    for (let i = 0; i < 501; i++) {
+      const book = await add({
+        title: `Book ${i}`,
+        authors: ["Prolific Writer"],
+        series: [{ name: "Long Saga", position: i + 1 }],
+      });
+      authorId = book.authors[0]!.id!;
+      seriesId = book.series[0]!.seriesId!;
+    }
+    await chapter.upsertAuthor(ADMIN, authorId, { name: "Renamed Writer" });
+    await chapter.upsertSeries(ADMIN, seriesId, { name: "Renamed Saga" });
+    const books = await store.booksLinkedTo("authorIds", authorId, 1000);
+    expect(books).toHaveLength(501);
+    expect(books.every((b) => b.authors[0]!.name === "Renamed Writer")).toBe(
+      true,
+    );
+    expect(books.every((b) => b.series[0]!.name === "Renamed Saga")).toBe(true);
+    expect(books.every((b) => b.searchKeys.includes("renamed"))).toBe(true);
+  });
+
   describe("find", () => {
     beforeEach(async () => {
       await add({
@@ -690,6 +715,26 @@ describe("ChapterCatalogService", () => {
         editions: [{ format: "paperback", pageCount: 412 }],
       });
       expect(own.pageCount).toBe(300);
+    });
+
+    it("leaves a new edition's cover empty, so a new book cover reaches it", async () => {
+      const book = await add({
+        title: "Dune",
+        coverUrl: "https://example.com/old.jpg",
+        editions: [
+          { format: "paperback" },
+          { format: "ebook", coverUrl: "https://example.com/ebook.jpg" },
+        ],
+      });
+      expect(book.editions.map((e) => e.coverUrl)).toEqual([
+        null,
+        "https://example.com/ebook.jpg",
+      ]);
+      const changed = await chapter.upsertBook(ADMIN, book.id, {
+        coverUrl: "https://example.com/new.jpg",
+      });
+      expect(changed.coverUrl).toBe("https://example.com/new.jpg");
+      expect(changed.editions[0]!.coverUrl).toBeNull();
     });
 
     it("refuses the same ISBN on two new editions", async () => {

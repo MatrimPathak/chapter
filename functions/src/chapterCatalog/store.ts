@@ -125,11 +125,15 @@ export interface ChapterStore {
     kind: "authors" | "series",
     nameKey: string,
   ): Promise<ChapterAuthor[] | ChapterSeries[]>;
-  /** Books linked to an author (`authorIds`) or a series (`seriesIds`). */
+  /**
+   * Books linked to an author (`authorIds`) or a series (`seriesIds`), in id
+   * order; with [after], those after that book id (for reading in pages).
+   */
   booksLinkedTo(
     field: "authorIds" | "seriesIds",
     id: string,
     limit: number,
+    after?: string,
   ): Promise<ChapterBook[]>;
   /** Newest first. */
   listNewest<K extends ChapterKind>(
@@ -215,9 +219,12 @@ export class MemoryChapterStore implements ChapterStore {
     field: "authorIds" | "seriesIds",
     id: string,
     limit: number,
+    after?: string,
   ) {
     return [...this.books.values()]
       .filter((b) => b[field].includes(id))
+      .filter((b) => after === undefined || b.id > after)
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
       .slice(0, limit)
       .map((b) => structuredClone(b));
   }

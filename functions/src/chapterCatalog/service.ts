@@ -225,8 +225,9 @@ export class ChapterCatalogService {
       );
     if (!id)
       for (const e of firsts) {
+        // An edition without its own cover shows the book's, so a later
+        // change to the book's cover reaches it: none is copied here.
         const edition = await this.editionFrom(book, undefined, e);
-        edition.coverUrl ??= book.coverUrl;
         book.editions.push(edition);
         book.defaultEditionId ??= edition.id;
       }
@@ -314,8 +315,7 @@ export class ChapterCatalogService {
     stamp(author, admin, at);
     await this.store.saveAuthor(author);
     if (id && renamed) {
-      const books = await this.store.booksLinkedTo("authorIds", id, MAX_LINKED);
-      for (const book of books) {
+      for (const book of await this.allLinkedBooks("authorIds", id)) {
         book.authors = book.authors.map((a) =>
           a.id === id ? { ...a, name: author.name } : a,
         );
@@ -323,6 +323,21 @@ export class ChapterCatalogService {
       }
     }
     return viewOfNamed(author);
+  }
+
+  /** Every book linked to [id], read [MAX_LINKED] at a time. */
+  private async allLinkedBooks(
+    field: "authorIds" | "seriesIds",
+    id: string,
+  ): Promise<ChapterBook[]> {
+    const all: ChapterBook[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await this.store.booksLinkedTo(field, id, MAX_LINKED, after);
+      all.push(...page);
+      if (page.length < MAX_LINKED) return all;
+      after = page.at(-1)!.id;
+    }
   }
 
   /** Adds a series ([id] absent) or edits one; a new name reaches its books. */
@@ -349,8 +364,7 @@ export class ChapterCatalogService {
     stamp(series, admin, at);
     await this.store.saveSeries(series);
     if (id && renamed) {
-      const books = await this.store.booksLinkedTo("seriesIds", id, MAX_LINKED);
-      for (const book of books) {
+      for (const book of await this.allLinkedBooks("seriesIds", id)) {
         book.series = book.series.map((s) =>
           s.seriesId === id ? { ...s, name: series.name } : s,
         );
@@ -470,7 +484,10 @@ export class ChapterCatalogService {
     }
     const tokens = words(query).map((w) => w.slice(0, MAX_KEY_LENGTH));
     if (tokens.length === 0) return [];
-    const longest = tokens.reduce((a, b) => (b.length > a.length ? b : a));
+    const longest = tokens.reduce(
+      (a, b) => (b.length > a.length ? b : a),
+      tokens[0]!,
+    );
     const candidates = await this.store.findByKey(kind, longest, 200);
     return candidates
       .filter((r) => tokens.every((t) => r.searchKeys.includes(t)))

@@ -606,7 +606,7 @@ export function dominant(
     bin.b += b * w;
   }
   if (all.n === 0) return null;
-  const best = bins.reduce((a, b) => (b.w > a.w ? b : a));
+  const best = bins.reduce((a, b) => (b.w > a.w ? b : a), bins[0]!);
   // A cover with hardly any colour keeps its overall tone.
   if (best.w < all.n * 0.03)
     return [all.r / all.n, all.g / all.n, all.b / all.n];
