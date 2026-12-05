@@ -2,5 +2,14 @@
   "projects": {
     "default": "demo-chapter",
     "prod": "chapter-reads-prod"
+  },
+  "targets": {
+    "chapter-reads-prod": {
+      "hosting": {
+        "admin": [
+          "chapter-admin"
+        ]
+      }
+    }
   }
 }
