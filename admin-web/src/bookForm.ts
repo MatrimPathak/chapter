@@ -145,6 +145,56 @@ const PLAIN = [
   "coverUrl",
 ] as const;
 
+/** Reads the form: trimmed values, what changed, and what to send. */
+interface Reader {
+  v(f: TextField): string;
+  changed(f: TextField): boolean;
+  use(f: TextField): boolean;
+}
+
+/** The fields to set: every filled one when adding, changed ones when editing. */
+function setFields(
+  r: Reader,
+  format: string,
+  parsed: Parsed,
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const f of PLAIN) {
+    if (r.use(f) && r.v(f).length > 0) fields[f] = r.v(f);
+  }
+  if (r.use("authors")) fields.authors = list(r.v("authors"));
+  if (r.use("genres")) fields.genres = list(r.v("genres"));
+  if (seriesChanged(r) && r.v("seriesName").length > 0) {
+    fields.series = {
+      name: r.v("seriesName"),
+      position: parsed.seriesPosition,
+    };
+  }
+  if (r.use("pageCount") && parsed.pageCount !== null) {
+    fields.pageCount = parsed.pageCount;
+  }
+  if (r.v("isbn").length > 0) {
+    fields.isbn = r.v("isbn");
+    fields.format = format;
+  }
+  if (r.v("publisher").length > 0) fields.publisher = r.v("publisher");
+  return fields;
+}
+
+/** For an edit: the fields that were emptied, set to null to clear them. */
+function clearedFields(r: Reader): Record<string, null> {
+  const cleared: Record<string, null> = {};
+  for (const f of CLEARABLE) {
+    if (r.changed(f) && r.v(f).length === 0) cleared[f] = null;
+  }
+  if (seriesChanged(r) && r.v("seriesName").length === 0) cleared.series = null;
+  return cleared;
+}
+
+function seriesChanged(r: Reader): boolean {
+  return r.use("seriesName") || r.use("seriesPosition");
+}
+
 /**
  * Checks [values] and builds the callable's `fields`. [initial] is what the
  * form opened with; `isNew` when adding a book.
@@ -156,33 +206,18 @@ export function buildFields(
 ): FieldsResult {
   const v = (f: TextField) => values[f].trim();
   const changed = (f: TextField) => v(f) !== initial[f].trim();
-  const use = (f: TextField) => (isNew ? v(f).length > 0 : changed(f));
-
+  const r: Reader = {
+    v,
+    changed,
+    use: (f) => (isNew ? v(f).length > 0 : changed(f)),
+  };
   const checked = validate(v);
   if (!checked.ok) return checked;
-
-  const fields: Record<string, unknown> = {};
-  for (const f of PLAIN) if (use(f) && v(f).length > 0) fields[f] = v(f);
-  if (use("authors")) fields.authors = list(v("authors"));
-  if (use("genres")) fields.genres = list(v("genres"));
-  const seriesChanged = use("seriesName") || use("seriesPosition");
-  if (seriesChanged && v("seriesName").length > 0)
-    fields.series = { name: v("seriesName"), position: checked.seriesPosition };
-  if (use("pageCount") && checked.pageCount !== null)
-    fields.pageCount = checked.pageCount;
-  if (v("isbn").length > 0) {
-    fields.isbn = v("isbn");
-    fields.format = values.format;
-  }
-  if (v("publisher").length > 0) fields.publisher = v("publisher");
-
-  // An edit clears what was emptied.
-  if (!isNew) {
-    for (const f of CLEARABLE)
-      if (changed(f) && v(f).length === 0) fields[f] = null;
-    if (seriesChanged && v("seriesName").length === 0) fields.series = null;
-  }
-  return { ok: true, fields };
+  const fields = setFields(r, values.format, checked);
+  return {
+    ok: true,
+    fields: isNew ? fields : { ...fields, ...clearedFields(r) },
+  };
 }
 
 /** True when an edit would send nothing. */
