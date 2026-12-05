@@ -57,7 +57,7 @@ void main() {
 
     await tester.tap(find.text('The Deal').last);
     await settle(tester);
-    expect(find.text('The international sensation'), findsNothing);
+    expect(find.text('The international sensation'), findsOneWidget);
     expect(find.text('Book 1 of Off-Campus'), findsOneWidget);
     expect(find.text('374 pages · 2015'), findsOneWidget);
     expect(find.text('Add to library'), findsOneWidget);

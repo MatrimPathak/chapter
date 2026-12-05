@@ -164,8 +164,19 @@ void main() {
     expect(find.text('Writes books.'), findsOneWidget);
   });
 
-  testWidgets('does not show the provider subtitle', (tester) async {
+  testWidgets('shows the subtitle under the title', (tester) async {
     await _pump(tester);
-    expect(find.text('Flammen und Finsternis'), findsNothing);
+    expect(find.byKey(const Key('book-subtitle')), findsOneWidget);
+    expect(find.text('Flammen und Finsternis'), findsOneWidget);
+  });
+
+  testWidgets('leaves out the subtitle when there is none', (tester) async {
+    await _pump(tester, work: _work.copyWith(subtitle: null));
+    expect(find.byKey(const Key('book-subtitle')), findsNothing);
+  });
+
+  testWidgets('leaves out a blank subtitle', (tester) async {
+    await _pump(tester, work: _work.copyWith(subtitle: '   '));
+    expect(find.byKey(const Key('book-subtitle')), findsNothing);
   });
 }

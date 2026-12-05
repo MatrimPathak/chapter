@@ -244,6 +244,18 @@ class _WorkView extends ConsumerWidget {
             style: context.textTheme.displayMedium,
           ),
         ),
+        if (work.subtitle?.trim() case final subtitle? when subtitle.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: ChapterSpacing.xs, bottom: ChapterSpacing.sm),
+            child: Text(
+              key: const Key('book-subtitle'),
+              subtitle,
+              textAlign: TextAlign.center,
+              style: context.textTheme.titleMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         Wrap(
           alignment: WrapAlignment.center,
           spacing: ChapterSpacing.sm,
