@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
+import '../domain/chapter_catalogue.dart';
 
 final adminRepositoryProvider = Provider<AdminRepository>(
   (ref) => AdminRepository(ref.watch(catalogRemoteProvider)),
@@ -22,3 +23,40 @@ final adminStatsProvider = FutureProvider.autoDispose<AdminStats>(
 final adminReportsProvider = FutureProvider.autoDispose.family<List<CatalogReport>, ReportStatus>(
   (ref, status) => ref.watch(adminRepositoryProvider).reports(status),
 );
+
+// ─── Chapter's own catalogue ───
+
+/// Your books matching the text; the newest when it's empty.
+final chapterBooksProvider = FutureProvider.autoDispose.family<List<ChapterBook>, String>(
+  (ref, text) => ref.watch(adminRepositoryProvider).findBooks(text),
+);
+
+final chapterAuthorsProvider = FutureProvider.autoDispose.family<List<ChapterAuthor>, String>(
+  (ref, text) => ref.watch(adminRepositoryProvider).findAuthors(text),
+);
+
+final chapterSeriesListProvider = FutureProvider.autoDispose.family<List<ChapterSeries>, String>(
+  (ref, text) => ref.watch(adminRepositoryProvider).findSeries(text),
+);
+
+final chapterBookProvider = FutureProvider.autoDispose.family<ChapterBook, String>(
+  (ref, id) => ref.watch(adminRepositoryProvider).chapterBook(id),
+);
+
+final chapterAuthorPageProvider = FutureProvider.autoDispose.family<ChapterAuthorPage, String>(
+  (ref, id) => ref.watch(adminRepositoryProvider).authorPage(id),
+);
+
+final chapterSeriesPageProvider = FutureProvider.autoDispose.family<ChapterSeriesPage, String>(
+  (ref, id) => ref.watch(adminRepositoryProvider).seriesPage(id),
+);
+
+/// After a save or delete: every list, and the counts, show it.
+void refreshChapterCatalogue(WidgetRef ref) => ref
+  ..invalidate(chapterBooksProvider)
+  ..invalidate(chapterAuthorsProvider)
+  ..invalidate(chapterSeriesListProvider)
+  ..invalidate(chapterBookProvider)
+  ..invalidate(chapterAuthorPageProvider)
+  ..invalidate(chapterSeriesPageProvider)
+  ..invalidate(adminStatsProvider);

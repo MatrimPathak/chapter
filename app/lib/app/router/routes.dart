@@ -29,9 +29,25 @@ abstract final class AppRoutes {
   static const adminBookPattern = '/admin/book';
   static const adminMergePattern = '/admin/merge';
 
-  /// Add a book ([workId] `null`) or correct one.
-  static String adminBook({String? workId}) =>
-      workId == null ? adminBookPattern : '$adminBookPattern?work=${Uri.encodeComponent(workId)}';
+  // Chapter's own catalogue: lists, and the forms (`?id=` to edit).
+  static const adminBooks = '/admin/books';
+  static const adminAuthors = '/admin/authors';
+  static const adminSeriesList = '/admin/series';
+  static const adminChapterBookPattern = '/admin/books/edit';
+  static const adminChapterAuthorPattern = '/admin/authors/edit';
+  static const adminChapterSeriesPattern = '/admin/series/edit';
+
+  static String _withId(String path, String? id) =>
+      id == null ? path : '$path?id=${Uri.encodeComponent(id)}';
+
+  /// Add a book to your catalogue ([id] `null`) or edit one.
+  static String adminChapterBook(String? id) => _withId(adminChapterBookPattern, id);
+  static String adminChapterAuthor(String? id) => _withId(adminChapterAuthorPattern, id);
+  static String adminChapterSeries(String? id) => _withId(adminChapterSeriesPattern, id);
+
+  /// Correct book [workId] of the Hardcover catalog.
+  static String adminBook({required String workId}) =>
+      '$adminBookPattern?work=${Uri.encodeComponent(workId)}';
 
   static String adminMerge({String? keepId, String? duplicateId}) {
     final q = {'keep': ?keepId, 'duplicate': ?duplicateId};

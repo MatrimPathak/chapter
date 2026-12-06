@@ -52,19 +52,52 @@ class AdminScreen extends ConsumerWidget {
               data: (s) => _StatsGrid(stats: s),
             ),
             const SizedBox(height: ChapterSpacing.xl),
-            ChapterSectionHeader(title: l10n.adminCatalog),
+            ChapterSectionHeader(title: l10n.adminYourCatalogue),
             ChapterCard(
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
+                  _CatalogueTile(
+                    tileKey: const Key('admin-your-books'),
+                    icon: Icons.menu_book_outlined,
+                    title: l10n.adminYourBooks,
+                    body: l10n.adminYourBooksBody,
+                    count: stats.value?.chapterBooks,
+                    route: AppRoutes.adminBooks,
+                  ),
+                  _CatalogueTile(
+                    tileKey: const Key('admin-authors'),
+                    icon: Icons.person_outline_rounded,
+                    title: l10n.adminAuthorsTitle,
+                    body: l10n.adminAuthorsBody,
+                    count: stats.value?.chapterAuthors,
+                    route: AppRoutes.adminAuthors,
+                  ),
+                  _CatalogueTile(
+                    tileKey: const Key('admin-series'),
+                    icon: Icons.layers_outlined,
+                    title: l10n.adminSeriesTitle,
+                    body: l10n.adminSeriesBody,
+                    count: stats.value?.chapterSeries,
+                    route: AppRoutes.adminSeriesList,
+                  ),
                   ListTile(
                     key: const Key('admin-add-book'),
                     leading: const Icon(Icons.library_add_outlined),
                     title: Text(l10n.adminAddBook),
                     subtitle: Text(l10n.adminAddBookBody),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push(AppRoutes.adminBook()),
+                    onTap: () => context.push(AppRoutes.adminChapterBook(null)),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: ChapterSpacing.xl),
+            ChapterSectionHeader(title: l10n.adminCatalog),
+            ChapterCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
                   ListTile(
                     key: const Key('admin-reports'),
                     leading: const Icon(Icons.flag_outlined),
@@ -91,6 +124,41 @@ class AdminScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A part of your catalogue, with how many it holds.
+class _CatalogueTile extends StatelessWidget {
+  const _CatalogueTile({
+    required this.tileKey,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.count,
+    required this.route,
+  });
+
+  final Key tileKey;
+  final IconData icon;
+  final String title;
+  final String body;
+  final int? count;
+  final String route;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    key: tileKey,
+    leading: Icon(icon),
+    title: Text(title),
+    subtitle: Text(body),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (count != null) Text('$count', style: context.textTheme.titleMedium),
+        const Icon(Icons.chevron_right),
+      ],
+    ),
+    onTap: () => context.push(route),
+  );
 }
 
 /// The stats as tiles filling the width, two or three to a row. With no
@@ -180,19 +248,18 @@ class _StatsGrid extends StatelessWidget {
   }
 }
 
-/// Adds a book to your own catalogue ([workId] `null`), or corrects a book
-/// of the Hardcover catalog. Corrections win over every metadata provider
-/// from then on.
+/// Corrects a book of the Hardcover catalog. Corrections win over every
+/// metadata provider from then on. (Books of your own catalogue have their
+/// own form: ChapterBookScreen.)
 class AdminBookFormScreen extends ConsumerWidget {
-  const AdminBookFormScreen({super.key, this.workId});
+  const AdminBookFormScreen({required this.workId, super.key});
 
-  final String? workId;
+  final String workId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final id = workId;
-    if (id == null) return const _BookForm(work: null);
     return ref
         .watch(workDetailProvider('id:$id'))
         .when(
@@ -212,7 +279,7 @@ class AdminBookFormScreen extends ConsumerWidget {
 class _BookForm extends ConsumerStatefulWidget {
   const _BookForm({required this.work});
 
-  final CatalogWork? work;
+  final CatalogWork work;
 
   @override
   ConsumerState<_BookForm> createState() => _BookFormState();
@@ -245,19 +312,19 @@ class _BookFormState extends ConsumerState<_BookForm> {
   void initState() {
     super.initState();
     final w = widget.work;
-    final series = w?.series.where((s) => s.isPrimary).firstOrNull ?? w?.series.firstOrNull;
+    final series = w.series.where((s) => s.isPrimary).firstOrNull ?? w.series.firstOrNull;
     _initial = {
-      'title': w?.title ?? '',
-      'subtitle': w?.subtitle ?? '',
-      'authors': w?.authors.map((a) => a.name).join(', ') ?? '',
+      'title': w.title,
+      'subtitle': w.subtitle ?? '',
+      'authors': w.authors.map((a) => a.name).join(', '),
       'seriesName': series?.name ?? '',
       'seriesPosition': formatSeriesNumber(series?.position) ?? '',
-      'pageCount': w?.pageCount?.toString() ?? '',
-      'firstPublishedDate': w?.firstPublishedDate ?? '',
-      'language': w?.language ?? '',
-      'genres': w?.genres.join(', ') ?? '',
-      'coverUrl': w?.coverUrl ?? '',
-      'description': w?.description ?? '',
+      'pageCount': w.pageCount?.toString() ?? '',
+      'firstPublishedDate': w.firstPublishedDate ?? '',
+      'language': w.language ?? '',
+      'genres': w.genres.join(', '),
+      'coverUrl': w.coverUrl ?? '',
+      'description': w.description ?? '',
       'isbn': '',
       'publisher': '',
     };
@@ -279,15 +346,13 @@ class _BookFormState extends ConsumerState<_BookForm> {
       if (p.trim().isNotEmpty) p.trim(),
   ];
 
-  /// Only what the admin changed (everything, for a new book). An emptied
-  /// field is cleared. `null` when something is invalid; [_error] says what.
+  /// Only what the admin changed. An emptied field is cleared. `null` when
+  /// something is invalid; [_error] says what.
   AdminBookInput? _input(AppLocalizations l10n) {
-    final isNew = widget.work == null;
-    bool use(String f) => isNew ? _v(f).isNotEmpty : _changed(f);
+    bool use(String f) => _changed(f);
     final clear = <String>{
-      if (!isNew)
-        for (final f in ['subtitle', 'description', 'firstPublishedDate', 'language', 'coverUrl'])
-          if (_changed(f) && _v(f).isEmpty) f,
+      for (final f in ['subtitle', 'description', 'firstPublishedDate', 'language', 'coverUrl'])
+        if (_changed(f) && _v(f).isEmpty) f,
     };
     if (_v('title').isEmpty) {
       _error = l10n.adminTitleNeeded;
@@ -299,7 +364,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
       _error = l10n.adminInvalidPages;
       return null;
     }
-    if (!isNew && _changed('pageCount') && pages.isEmpty) clear.add('pageCount');
+    if (_changed('pageCount') && pages.isEmpty) clear.add('pageCount');
     final position = _v('seriesPosition');
     final seriesPosition = position.isEmpty ? null : double.tryParse(position);
     if (position.isNotEmpty && (seriesPosition == null || seriesPosition < 0)) {
@@ -317,7 +382,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
       return null;
     }
     final seriesChanged = use('seriesName') || use('seriesPosition');
-    if (!isNew && seriesChanged && _v('seriesName').isEmpty) clear.add('series');
+    if (seriesChanged && _v('seriesName').isEmpty) clear.add('series');
     _error = null;
     return AdminBookInput(
       title: use('title') ? _v('title') : null,
@@ -347,19 +412,8 @@ class _BookFormState extends ConsumerState<_BookForm> {
     }
     setState(() => _saving = true);
     final repo = ref.read(adminRepositoryProvider);
-    final workId = widget.work?.id;
+    final workId = widget.work.id;
     try {
-      if (workId == null) {
-        // Your own catalogue: readers can't open it yet, so go back.
-        await repo.addBook(input);
-        ref.invalidate(adminStatsProvider);
-        if (!mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.adminAddedToCatalogue)));
-        context.pop();
-        return;
-      }
       final id = await repo.correctBook(input, workId: workId);
       ref.invalidate(workDetailProvider('id:$id'));
       if (!mounted) return;
@@ -369,12 +423,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
       setState(() {
         _saving = false;
         _error = switch (e.code) {
-          // Your catalogue names the book of yours that has the ISBN.
-          'already-exists' when workId == null => e.message ?? l10n.adminIsbnTaken,
           'already-exists' => l10n.adminIsbnTaken,
-          // Several authors or series share a typed name.
-          'failed-precondition' when workId == null =>
-            '${e.message ?? l10n.genericError} ${l10n.adminChooseOnWebsite}',
           _ => e.message ?? l10n.genericError,
         };
       });
@@ -389,7 +438,6 @@ class _BookFormState extends ConsumerState<_BookForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isNew = widget.work == null;
     Widget field(String f, String label, {String? hint, TextInputType? type, int lines = 1}) =>
         Padding(
           padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
@@ -404,15 +452,14 @@ class _BookFormState extends ConsumerState<_BookForm> {
           ),
         );
     return Scaffold(
-      appBar: AppBar(title: Text(isNew ? l10n.adminAddBook : l10n.adminEditBook)),
+      appBar: AppBar(title: Text(l10n.adminEditBook)),
       body: ListView(
         padding: const EdgeInsets.all(ChapterSpacing.gutter),
         children: [
-          if (!isNew)
-            Padding(
-              padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-              child: Text(l10n.adminEditNote, style: context.textTheme.bodySmall),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+            child: Text(l10n.adminEditNote, style: context.textTheme.bodySmall),
+          ),
           field('title', l10n.adminBookTitle),
           field('subtitle', l10n.adminSubtitle),
           field('authors', l10n.adminAuthors, hint: l10n.adminCommaHint),
@@ -443,7 +490,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
           field('genres', l10n.adminGenres, hint: l10n.adminCommaHint),
           field('coverUrl', l10n.adminCoverUrl, hint: 'https://', type: TextInputType.url),
           field('description', l10n.adminDescription, lines: 5),
-          ChapterSectionHeader(title: isNew ? l10n.adminEdition : l10n.adminAddEdition),
+          ChapterSectionHeader(title: l10n.adminAddEdition),
           field('isbn', 'ISBN', type: TextInputType.number),
           field('publisher', l10n.adminPublisher),
           DropdownButtonFormField<String>(
@@ -469,7 +516,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
           const SizedBox(height: ChapterSpacing.xl),
           ChapterButton(
             key: const Key('admin-save'),
-            label: isNew ? l10n.adminAddToCatalogue : l10n.adminSave,
+            label: l10n.adminSave,
             expand: true,
             onPressed: _saving ? null : () => unawaited(_save()),
           ),

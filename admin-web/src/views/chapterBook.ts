@@ -10,6 +10,7 @@ import {
   editionValues,
   formatDuration,
   formatLabel,
+  isTranslation,
   languageLabel,
   richField,
   sameList,
@@ -706,6 +707,11 @@ interface EditionLink {
   note: string;
   /** Saved even when nothing is typed (Edition 1 is the book's own). */
   keep?: boolean;
+  /**
+   * The book's original language. Translators are asked for only when the
+   * edition's differs; absent for the original itself (Edition 1).
+   */
+  original?: () => string;
 }
 
 /** Left empty when the same as the book's: the app shows the book's then. */
@@ -817,6 +823,18 @@ function editionInputs(
   format.addEventListener("change", showAudio);
   showAudio();
 
+  // Translators: only for an edition in another language than the original.
+  const languageSelect = controls.language as HTMLSelectElement;
+  const language = () =>
+    languageSelect.value ||
+    (link.keys.includes("language") ? (link.base().values.language ?? "") : "");
+  const translated = () => isTranslation(language(), link.original?.() ?? "");
+  const showTranslators = () => {
+    els.translators!.hidden = !translated();
+  };
+  languageSelect.addEventListener("change", showTranslators);
+  showTranslators();
+
   /** Brings the placeholder text up to date with what it shows. */
   const sync = () => {
     const base = link.base();
@@ -827,6 +845,7 @@ function editionInputs(
         coverBox.dispatchEvent(new Event("refresh"));
     }
     description.setPlaceholder(plainText(base.description));
+    showTranslators();
   };
 
   const fieldsets = [
@@ -850,6 +869,10 @@ function editionInputs(
     audioHours: isAudio() ? hours.value : "",
     audioMinutes: isAudio() ? minutes.value : "",
     narrators: isAudio() ? (controls.narrators!.value ?? "") : "",
+    // Hidden: left as it was.
+    translators: translated()
+      ? (controls.translators!.value ?? "")
+      : (initial.translators ?? ""),
   });
 
   /** What this edition is: typed values, with greyed-out ones filled in. */
@@ -991,6 +1014,7 @@ function draftEditions(
           base: () => first.inputs.asBase(),
           keys: PLACEHOLDER_KEYS,
           from: "Edition 1",
+          original: () => first.inputs.asBase().values.language ?? "",
           note: "The grey placeholder text is Edition 1's details. It's used unless you type something else.",
         }
       : {
@@ -1252,6 +1276,7 @@ function editionForm(
       base: () => (isNew ? leadBase : bookBase),
       keys: isNew ? PLACEHOLDER_KEYS : FALLBACK_KEYS,
       from: isNew ? "the main edition" : "the book",
+      original: () => book.language ?? book.editions[0]?.language ?? "",
       note: isNew
         ? "The grey placeholder text is the main edition's details. It's used unless you type something else."
         : "The grey placeholder text is the book's details. Leave a field empty to keep the book's.",

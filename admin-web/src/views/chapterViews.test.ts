@@ -293,6 +293,36 @@ describe("Add a book", () => {
     }
   });
 
+  it("asks for translators only when an edition's language differs from Edition 1's", async () => {
+    const { ctx } = context(reply);
+    const view = chapterAddView(ctx);
+    document.body.replaceChildren(view);
+    const translators = (n: number) =>
+      view
+        .querySelector<HTMLElement>(`#de-${n}-translators`)!
+        .closest<HTMLElement>(".field")!;
+    const setLanguage = (n: number, code: string) => {
+      const select = view.querySelector<HTMLSelectElement>(
+        `#de-${n}-language`,
+      )!;
+      select.value = code;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    setLanguage(0, "en");
+    // Edition 1 is the original.
+    expect(translators(0).hidden).toBe(true);
+    [...view.querySelectorAll("button")]
+      .find((b) => b.textContent === "Add another edition")!
+      .click();
+    await wait(160);
+    // Same language as Edition 1 (its greyed-out choice).
+    expect(translators(1).hidden).toBe(true);
+    setLanguage(1, "fr");
+    expect(translators(1).hidden).toBe(false);
+    setLanguage(1, "en");
+    expect(translators(1).hidden).toBe(true);
+  });
+
   it("previews the page as the app shows it", async () => {
     const { ctx } = context(reply);
     const view = chapterAddView(ctx);
