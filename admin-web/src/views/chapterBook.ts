@@ -503,6 +503,35 @@ function bookForm(
   form.addEventListener("input", touch);
   form.addEventListener("change", touch);
 
+  /** Adds the authors, genres, tropes and moods that need saving. */
+  const addLists = (fields: Record<string, unknown>) => {
+    const was = (before: string[]) => (isNew ? null : before);
+    const picked = authors.read();
+    const pickedIds = picked.map((a) => a.id);
+    if (listChanged(pickedIds, was(initialAuthors.map((a) => a.id))))
+      fields.authors = buildAuthors(picked);
+    const lists: [string, string[], string[]][] = [
+      ["genres", genres.read(), book?.genres ?? []],
+      ["tropes", tropes.read(), book?.tropes ?? []],
+      ["moods", moods.read(), book?.moods ?? []],
+    ];
+    for (const [key, now, before] of lists)
+      if (listChanged(now, was(before))) fields[key] = now;
+  };
+
+  /** Adds new editions and the default edition; false after an error. */
+  const addEditions = (fields: Record<string, unknown>): boolean => {
+    const e = drafts?.build();
+    if (e && !e.ok) {
+      showError(error, e.error, e.control);
+      return false;
+    }
+    if (e?.editions.length) fields.editions = e.editions;
+    if (defaultEdition && defaultEdition.value !== book?.defaultEditionId)
+      fields.defaultEditionId = defaultEdition.value;
+    return true;
+  };
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const built = buildFields(
@@ -513,32 +542,16 @@ function bookForm(
     );
     if (!built.ok) return showError(error, built.error, controls[built.field]);
     const fields = built.fields;
-
-    const picked = authors.read();
-    const pickedIds = picked.map((a) => a.id);
-    if (listChanged(pickedIds, isNew ? null : initialAuthors.map((a) => a.id)))
-      fields.authors = buildAuthors(picked);
+    addLists(fields);
 
     const s = buildSeries(series.read(), seriesRows(book), isNew);
     if (!s.ok) return showError(error, s.error, series.numberInput(s.index));
     if (s.series) fields.series = s.series;
 
-    const lists: [string, string[], string[]][] = [
-      ["genres", genres.read(), book?.genres ?? []],
-      ["tropes", tropes.read(), book?.tropes ?? []],
-      ["moods", moods.read(), book?.moods ?? []],
-    ];
-    for (const [key, now, before] of lists)
-      if (listChanged(now, isNew ? null : before)) fields[key] = now;
-
     const rich = richField(description.read(), descriptionBefore, isNew);
     if (rich !== undefined) fields.descriptionRich = rich;
 
-    const e = drafts?.build();
-    if (e && !e.ok) return showError(error, e.error, e.control);
-    if (e?.editions.length) fields.editions = e.editions;
-    if (defaultEdition && defaultEdition.value !== book?.defaultEditionId)
-      fields.defaultEditionId = defaultEdition.value;
+    if (!addEditions(fields)) return;
     if (!isNew && Object.keys(fields).length === 0) {
       toast("Nothing changed");
       return;
