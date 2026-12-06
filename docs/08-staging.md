@@ -9,7 +9,7 @@ after it has been tried (TD-71).
 |---|---|---|---|
 | Firebase project | `demo-chapter` (emulators) | `chapter-reads-staging` | `chapter-reads-prod` |
 | `--project` alias | `default` | `staging` | `prod` |
-| Admin website | `npm run dev:emulators` | `npm run dev:staging`, or https://chapter-reads-staging.web.app | `npm run build`, deployed to the production Hosting site |
+| Admin website | `npm run dev:emulators` | `npm run dev:staging`, or https://chapter-reads-staging.web.app | `npm run build`, deployed to https://chapter-admin.web.app (Hosting site `chapter-admin`) |
 | App | `--flavor dev -t lib/main_dev.dart` | `--flavor staging -t lib/main_staging.dart` ("Chapter Staging", installs beside the real app on Android) | `--flavor prod -t lib/main_prod.dart` |
 | Data | Empty each run | Its own, kept | Readers' |
 
@@ -17,7 +17,8 @@ after it has been tried (TD-71).
 
 1. Firebase console → **Add project** → ID `chapter-reads-staging`. Its
    default Hosting site is https://chapter-reads-staging.web.app. If that ID
-   is taken, pick another and change it in `.firebaserc`,
+   is taken, pick another and change it in `.firebaserc` (the project and
+   its `admin` Hosting target, which names the site),
    `admin-web/scripts/deploy-mode.mjs`, `admin-web/.env.staging` and
    `app/lib/core/firebase/firebase_options_staging.dart`.
 2. Move it to the **Blaze** plan (Cloud Functions need it) and set a low budget
