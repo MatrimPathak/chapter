@@ -3,5 +3,21 @@
     "default": "demo-chapter",
     "prod": "chapter-reads-prod",
     "staging": "chapter-reads-staging"
+  },
+  "targets": {
+    "chapter-reads-prod": {
+      "hosting": {
+        "admin": [
+          "chapter-admin"
+        ]
+      }
+    },
+    "chapter-reads-staging": {
+      "hosting": {
+        "admin": [
+          "chapter-reads-staging"
+        ]
+      }
+    }
   }
 }
