@@ -1,5 +1,6 @@
 import '../../catalog/data/catalog_remote.dart';
 import '../domain/admin_models.dart';
+import '../domain/chapter_catalogue.dart';
 
 /// Chapter's catalog tools, through the admin callables. The server checks the
 /// `admin` claim on every call; [reportIssue] is open to every reader.
@@ -8,12 +9,81 @@ class AdminRepository {
 
   final CatalogRemote _remote;
 
-  /// Adds a book to your own catalogue (`chapter_works`), apart from the
-  /// Hardcover catalog. Returns its id. Readers don't see it yet.
-  Future<String> addBook(AdminBookInput input) async {
-    final res = await _remote.call('chapterUpsertBook', {'fields': input.toChapterFields()});
-    return (res['work'] as Map<String, dynamic>)['id'] as String;
+  // ─── Chapter's own catalogue (`chapter*` callables) ───
+
+  /// Adds a book (no [id]) or edits one. Returns the saved book.
+  Future<ChapterBook> saveChapterBook(Map<String, Object?> fields, {String? id}) async {
+    final res = await _remote.call('chapterUpsertBook', {'workId': ?id, 'fields': fields});
+    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>);
   }
+
+  /// Adds an edition (no [editionId]) or edits one. Returns the book.
+  Future<ChapterBook> saveEdition(
+    String workId,
+    Map<String, Object?> fields, {
+    String? editionId,
+  }) async {
+    final res = await _remote.call('chapterSaveEdition', {
+      'workId': workId,
+      'editionId': ?editionId,
+      'fields': fields,
+    });
+    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>);
+  }
+
+  Future<ChapterBook> removeEdition(String workId, String editionId) async {
+    final res = await _remote.call('chapterRemoveEdition', {
+      'workId': workId,
+      'editionId': editionId,
+    });
+    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>);
+  }
+
+  Future<ChapterAuthor> saveAuthor(Map<String, Object?> fields, {String? id}) async {
+    final res = await _remote.call('chapterUpsertAuthor', {'id': ?id, 'fields': fields});
+    return ChapterAuthor.fromJson(res['author'] as Map<String, dynamic>);
+  }
+
+  Future<ChapterSeries> saveSeries(Map<String, Object?> fields, {String? id}) async {
+    final res = await _remote.call('chapterUpsertSeries', {'id': ?id, 'fields': fields});
+    return ChapterSeries.fromJson(res['series'] as Map<String, dynamic>);
+  }
+
+  Future<ChapterBook> chapterBook(String id) async {
+    final res = await _remote.call('chapterGet', {'kind': 'books', 'id': id});
+    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>);
+  }
+
+  Future<ChapterAuthorPage> authorPage(String id) async =>
+      ChapterAuthorPage.fromJson(await _remote.call('chapterGet', {'kind': 'authors', 'id': id}));
+
+  Future<ChapterSeriesPage> seriesPage(String id) async =>
+      ChapterSeriesPage.fromJson(await _remote.call('chapterGet', {'kind': 'series', 'id': id}));
+
+  /// Records of [kind] matching [text]; the newest when it's empty.
+  Future<List<Map<String, dynamic>>> _find(ChapterKind kind, String text) async {
+    final res = await _remote.call('chapterFind', {'kind': kind.name, 'text': text});
+    return [
+      for (final r in res['results'] as List<Object?>? ?? const [])
+        if (r is Map<String, dynamic>) r,
+    ];
+  }
+
+  Future<List<ChapterBook>> findBooks(String text) async => [
+    for (final r in await _find(ChapterKind.books, text)) ChapterBook.fromJson(r),
+  ];
+
+  Future<List<ChapterAuthor>> findAuthors(String text) async => [
+    for (final r in await _find(ChapterKind.authors, text)) ChapterAuthor.fromJson(r),
+  ];
+
+  Future<List<ChapterSeries>> findSeries(String text) async => [
+    for (final r in await _find(ChapterKind.series, text)) ChapterSeries.fromJson(r),
+  ];
+
+  /// Deletes a book, or an author or series no book names. Permanent.
+  Future<void> deleteChapter(ChapterKind kind, String id) =>
+      _remote.call('chapterDelete', {'kind': kind.name, 'id': id});
 
   /// Corrects book [workId] of the Hardcover catalog. Returns the work id.
   Future<String> correctBook(AdminBookInput input, {required String workId}) async {

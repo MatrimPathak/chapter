@@ -10,45 +10,10 @@ void main() {
 
   setUp(() {
     remote = FakeCatalogRemote();
-    remote.handlers['chapterUpsertBook'] = (_) => {
-      'work': {'id': 'mine'},
-    };
     remote.handlers['adminUpsertWork'] = (_) => {
       'work': {'id': 'hc'},
     };
     repo = AdminRepository(remote);
-  });
-
-  test('adding a book goes to your own catalogue, with its series and first edition', () async {
-    final id = await repo.addBook(
-      const AdminBookInput(
-        title: 'The Deal',
-        authors: ['Elle Kennedy'],
-        seriesName: 'Off-Campus',
-        seriesPosition: 1,
-        isbn: '0306406152',
-        format: 'audiobook',
-      ),
-    );
-    expect(id, 'mine');
-    expect(remote.calls.single.$1, 'chapterUpsertBook');
-    expect(remote.calls.single.$2, {
-      'fields': {
-        'title': 'The Deal',
-        'authors': ['Elle Kennedy'],
-        'series': [
-          {'name': 'Off-Campus', 'position': 1.0},
-        ],
-        'edition': {'isbn': '0306406152', 'format': 'audiobook'},
-      },
-    });
-  });
-
-  test('a book without an ISBN or publisher has no first edition', () async {
-    await repo.addBook(const AdminBookInput(title: 'T'));
-    expect(remote.calls.single.$2, {
-      'fields': {'title': 'T'},
-    });
   });
 
   test('correcting a Hardcover book still uses adminUpsertWork', () async {
@@ -61,8 +26,10 @@ void main() {
     });
   });
 
-  test('stats include how many books your catalogue has', () {
-    expect(AdminStats.fromJson({'chapterBooks': 12}).chapterBooks, 12);
-    expect(AdminStats.fromJson({}).chapterBooks, 0);
+  test('stats include how many books, authors and series your catalogue has', () {
+    final s = AdminStats.fromJson({'chapterBooks': 12, 'chapterAuthors': 4, 'chapterSeries': 2});
+    expect((s.chapterBooks, s.chapterAuthors, s.chapterSeries), (12, 4, 2));
+    final empty = AdminStats.fromJson({});
+    expect((empty.chapterBooks, empty.chapterAuthors, empty.chapterSeries), (0, 0, 0));
   });
 }
