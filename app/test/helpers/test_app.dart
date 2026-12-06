@@ -5,9 +5,9 @@ import 'package:chapter/app/app_config.dart';
 import 'package:chapter/app/providers.dart';
 import 'package:chapter/app/telemetry.dart';
 import 'package:chapter/core/database/app_database.dart';
+import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/core/utils/clock.dart';
 import 'package:chapter/features/catalog/domain/catalog_repository.dart';
-import 'package:chapter/features/catalog/presentation/author_screen.dart';
 import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -38,32 +38,36 @@ Future<FakeAuthRepository> pumpChapterApp(
   final remote = FakeSyncRemote();
   addTearDown(remote.dispose);
   await tester.pumpWidget(
-    ProviderScope(
-      retry: (retryCount, error) => null,
-      overrides: [
-        ...extraOverrides,
-        appConfigProvider.overrideWithValue(config ?? AppConfig.dev()),
-        authRepositoryProvider.overrideWithValue(fakeAuth),
-        syncRemoteProvider.overrideWithValue(remote),
-        connectivityProvider.overrideWith((ref) => Stream.value(true)),
-        telemetryControllerProvider.overrideWith((ref) {}),
-        catalogRepositoryProvider.overrideWithValue(catalog ?? FakeCatalogRepository()),
-        // No network in tests: covers keep the normal theme unless a test says otherwise.
-        coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
-        // No disk cache in tests either: author photos are a blank picture.
-        authorPhotoProvider.overrideWithValue((_) => MemoryImage(_blankPng)),
-        clockProvider.overrideWithValue(clock ?? FakeClock(DateTime(2026, 11, 4, 9))),
-        sessionNotificationsProvider.overrideWithValue(notifications ?? FakeSessionNotifications()),
-        focusModeProvider.overrideWithValue(focus ?? FakeFocusMode()),
-        appDatabaseProvider.overrideWith((ref) {
-          ref.watch(currentUserIdProvider);
-          if (database != null) return database; // shared across "launches"
-          final db = AppDatabase(NativeDatabase.memory());
-          ref.onDispose(db.close);
-          return db;
-        }),
-      ],
-      child: const ChapterApp(),
+    // No network or disk cache in tests: covers and photos are a blank picture.
+    ChapterImages(
+      imageFor: (_) => MemoryImage(_blankPng),
+      child: ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          ...extraOverrides,
+          appConfigProvider.overrideWithValue(config ?? AppConfig.dev()),
+          authRepositoryProvider.overrideWithValue(fakeAuth),
+          syncRemoteProvider.overrideWithValue(remote),
+          connectivityProvider.overrideWith((ref) => Stream.value(true)),
+          telemetryControllerProvider.overrideWith((ref) {}),
+          catalogRepositoryProvider.overrideWithValue(catalog ?? FakeCatalogRepository()),
+          // No network in tests: covers keep the normal theme unless a test says otherwise.
+          coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
+          clockProvider.overrideWithValue(clock ?? FakeClock(DateTime(2026, 11, 4, 9))),
+          sessionNotificationsProvider.overrideWithValue(
+            notifications ?? FakeSessionNotifications(),
+          ),
+          focusModeProvider.overrideWithValue(focus ?? FakeFocusMode()),
+          appDatabaseProvider.overrideWith((ref) {
+            ref.watch(currentUserIdProvider);
+            if (database != null) return database; // shared across "launches"
+            final db = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(db.close);
+            return db;
+          }),
+        ],
+        child: const ChapterApp(),
+      ),
     ),
   );
   await settle(tester);

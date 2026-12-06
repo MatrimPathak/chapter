@@ -1,12 +1,9 @@
-import 'dart:io';
-
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/core/error/result.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import '../../helpers/fake_auth_repository.dart';
 import '../../helpers/fake_catalog.dart';
@@ -206,10 +203,6 @@ void main() {
   double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text).last).dy;
 
   testWidgets("series screen takes its colours from book 1's cover", (tester) async {
-    // Covers are cached on disk; give the cache a temporary folder.
-    final dir = Directory.systemTemp.createTempSync('covers');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    PathProviderPlatform.instance = _Paths(dir.path);
     final red = ColorScheme.fromSeed(
       seedColor: const Color(0xFFB3261E),
       dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
@@ -353,16 +346,4 @@ void main() {
     expect(find.text('Coming 2099'), findsOneWidget);
     await unmountApp(tester);
   });
-}
-
-class _Paths extends PathProviderPlatform {
-  _Paths(this.dir);
-
-  final String dir;
-
-  @override
-  Future<String?> getTemporaryPath() async => dir;
-
-  @override
-  Future<String?> getApplicationSupportPath() async => dir;
 }

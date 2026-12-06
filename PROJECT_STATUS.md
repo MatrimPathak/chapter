@@ -868,6 +868,13 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-06 — PR MatrimPathak/chapter#23: flaky picture tests, fixed for every picture (Auto-fix)
+
+- **Sonar.** The quality gate passes with 0 issues.
+- **Android release build.** It failed because Maven Central answered 429 "Too Many Requests" while Gradle was downloading Kotlin, not because of the code. The job was rerun at your request.
+- **Flutter app.** The series-cover test failed on CI with the same disk-cache timer the author-photo test had. The fix now covers every picture. A new design-system widget, `ChapterImages`, can replace network pictures for everything below it, and the test app puts a blank in-memory picture there. It's used by `BookCover`, the reading card's blurred backdrop and the author photo, and it replaces the earlier author-only `authorPhotoProvider`. The app itself doesn't use it and still loads and caches pictures as before. The path stand-in is gone from the catalogue flow tests.
+- **Checks.** `flutter analyze` and `dart format` are clean, and the full app suite passes (805, 24 skipped).
+
 ### 2026-12-06 — PR MatrimPathak/chapter#23: the book form's save handler, still too complex for Sonar (COMPLETED)
 
 Sonar still flagged the admin book form's save handler at Cognitive Complexity 18 (the limit is 15). The list checks (authors, genres, tropes and moods) and the edition checks are now their own small functions, `addLists` and `addEditions`. No behaviour change. The admin checks are clean, its 146 tests pass, and it builds.

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/chapter_theme.dart';
 import '../tokens/chapter_tokens.dart';
+import 'chapter_images.dart';
 
 /// A book cover at a fixed 2:3 aspect ratio. Falls back to a typographic
 /// monogram cover (title + author on a muted colour) when there is no
@@ -27,6 +28,7 @@ class BookCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final fallback = _MonogramCover(title: title, author: author, width: width);
     final url = imageUrl;
+    final swapped = ChapterImages.maybeOf(context);
     return Semantics(
       image: true,
       label: author == null ? 'Cover of $title' : 'Cover of $title by $author',
@@ -43,6 +45,8 @@ class BookCover extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: url == null || url.isEmpty
               ? fallback
+              : swapped != null
+              ? Image(image: swapped(url), fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback)
               : CachedNetworkImage(
                   imageUrl: url,
                   fit: BoxFit.cover,

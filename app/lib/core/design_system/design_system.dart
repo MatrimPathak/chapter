@@ -5,6 +5,7 @@ export 'components/badges.dart';
 export 'components/book_card.dart';
 export 'components/book_cover.dart';
 export 'components/chapter_button.dart';
+export 'components/chapter_images.dart';
 export 'components/chapter_nav_bar.dart';
 export 'components/chapter_overlays.dart';
 export 'components/chapter_progress.dart';
