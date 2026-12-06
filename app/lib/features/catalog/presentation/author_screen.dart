@@ -15,6 +15,12 @@ import 'cover_palette.dart';
 /// Author details: photo (with credit), dates, biography and known works,
 /// in the colours of the author's photo.
 /// "Books in your library" is added with the library in Phase 4.
+/// The image for an author's photo at a URL, cached on disk. Tests swap
+/// it for an in-memory picture: there is no network or disk cache there.
+final authorPhotoProvider = Provider<ImageProvider Function(String url)>(
+  (_) => CachedNetworkImageProvider.new,
+);
+
 class AuthorScreen extends ConsumerWidget {
   const AuthorScreen({required this.authorKey, super.key});
 
@@ -75,7 +81,7 @@ class _AuthorView extends ConsumerWidget {
                     backgroundColor: colors.accentSoft,
                     foregroundImage: author.photoUrl == null
                         ? null
-                        : CachedNetworkImageProvider(author.photoUrl!),
+                        : ref.watch(authorPhotoProvider)(author.photoUrl!),
                     // A photo that won't load leaves the initial, quietly.
                     onForegroundImageError: author.photoUrl == null ? null : (_, _) {},
                     child: Text(initial, style: context.textTheme.headlineLarge),

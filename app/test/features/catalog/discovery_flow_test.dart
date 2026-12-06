@@ -81,10 +81,6 @@ void main() {
   });
 
   testWidgets("the author page takes its colours from the author's photo", (tester) async {
-    // The photo is cached on disk; give the cache a temporary folder.
-    final dir = Directory.systemTemp.createTempSync('photos');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    PathProviderPlatform.instance = _Paths(dir.path);
     final red = ColorScheme.fromSeed(
       seedColor: const Color(0xFFB3261E),
       dynamicSchemeVariant: DynamicSchemeVariant.fidelity,

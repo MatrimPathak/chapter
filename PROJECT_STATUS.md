@@ -868,6 +868,11 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-06 — PR MatrimPathak/chapter#23: flaky author-photo test and the last Sonar issue (Auto-fix)
+
+- **CI failure.** The "Flutter app" check failed on the author-photo test. On CI, the photo's disk cache left a timer running after the test ended. The author page now gets its photo through `authorPhotoProvider`, and the test app swaps in a blank in-memory picture. The path stand-in is no longer needed in that test. `flutter analyze` is clean and the catalogue flow tests pass (10).
+- **Sonar.** `listChanged` no longer takes an `isNew` flag: a new book passes `null` as its "before" list. The admin checks are clean and its 146 tests pass.
+
 ### 2026-12-06 — PR MatrimPathak/chapter#23: the 52 SonarCloud maintainability issues (COMPLETED)
 
 You asked for the 52 new issues SonarCloud raised on the PR to be fixed. No behaviour change was intended.

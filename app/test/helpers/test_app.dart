@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:chapter/app/app.dart';
 import 'package:chapter/app/app_config.dart';
 import 'package:chapter/app/providers.dart';
@@ -5,6 +7,7 @@ import 'package:chapter/app/telemetry.dart';
 import 'package:chapter/core/database/app_database.dart';
 import 'package:chapter/core/utils/clock.dart';
 import 'package:chapter/features/catalog/domain/catalog_repository.dart';
+import 'package:chapter/features/catalog/presentation/author_screen.dart';
 import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -47,6 +50,8 @@ Future<FakeAuthRepository> pumpChapterApp(
         catalogRepositoryProvider.overrideWithValue(catalog ?? FakeCatalogRepository()),
         // No network in tests: covers keep the normal theme unless a test says otherwise.
         coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
+        // No disk cache in tests either: author photos are a blank picture.
+        authorPhotoProvider.overrideWithValue((_) => MemoryImage(_blankPng)),
         clockProvider.overrideWithValue(clock ?? FakeClock(DateTime(2026, 11, 4, 9))),
         sessionNotificationsProvider.overrideWithValue(notifications ?? FakeSessionNotifications()),
         focusModeProvider.overrideWithValue(focus ?? FakeFocusMode()),
@@ -80,3 +85,13 @@ Future<void> unmountApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await settle(tester);
 }
+
+/// A 1×1 transparent PNG.
+final _blankPng = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, //
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);

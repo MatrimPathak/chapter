@@ -516,13 +516,7 @@ function bookForm(
 
     const picked = authors.read();
     const pickedIds = picked.map((a) => a.id);
-    if (
-      listChanged(
-        isNew,
-        pickedIds,
-        initialAuthors.map((a) => a.id),
-      )
-    )
+    if (listChanged(pickedIds, isNew ? null : initialAuthors.map((a) => a.id)))
       fields.authors = buildAuthors(picked);
 
     const s = buildSeries(series.read(), seriesRows(book), isNew);
@@ -535,7 +529,7 @@ function bookForm(
       ["moods", moods.read(), book?.moods ?? []],
     ];
     for (const [key, now, before] of lists)
-      if (listChanged(isNew, now, before)) fields[key] = now;
+      if (listChanged(now, isNew ? null : before)) fields[key] = now;
 
     const rich = richField(description.read(), descriptionBefore, isNew);
     if (rich !== undefined) fields.descriptionRich = rich;
@@ -560,9 +554,9 @@ function bookForm(
   return form;
 }
 
-/** A new book sets a list with anything in it; an old one, a changed list. */
-function listChanged(isNew: boolean, now: string[], before: string[]): boolean {
-  return isNew ? now.length > 0 : !sameList(now, before);
+/** Whether to save a list: changed, or for a new book (no [before]) not empty. */
+function listChanged(now: string[], before: string[] | null): boolean {
+  return before === null ? now.length > 0 : !sameList(now, before);
 }
 
 /** Rows of series the book is in: the series, its number, main or extra. */
