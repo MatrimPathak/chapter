@@ -18,6 +18,8 @@ class ChapterTextField extends StatelessWidget {
     this.autofocus = false,
     this.enabled = true,
     this.maxLines = 1,
+    this.minLines,
+    this.labelAbove = false,
   });
 
   final TextEditingController? controller;
@@ -32,7 +34,16 @@ class ChapterTextField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
   final bool autofocus;
   final bool enabled;
-  final int maxLines;
+
+  /// `null` grows with the text.
+  final int? maxLines;
+
+  /// The height to start at, in lines, for a field that grows.
+  final int? minLines;
+
+  /// Keeps [label] above the box, so [hint] shows while the field is empty
+  /// (otherwise the label sits in the box and hides it until focused).
+  final bool labelAbove;
 
   @override
   Widget build(BuildContext context) => TextField(
@@ -40,6 +51,7 @@ class ChapterTextField extends StatelessWidget {
     autofocus: autofocus,
     enabled: enabled,
     maxLines: maxLines,
+    minLines: minLines,
     keyboardType: keyboardType,
     textInputAction: textInputAction,
     onChanged: onChanged,
@@ -50,6 +62,7 @@ class ChapterTextField extends StatelessWidget {
       errorText: errorText,
       prefixIcon: prefixIcon,
       suffixIcon: suffixIcon,
+      floatingLabelBehavior: labelAbove ? FloatingLabelBehavior.always : null,
     ),
   );
 }

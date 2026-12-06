@@ -1,0 +1,362 @@
+import 'package:meta/meta.dart';
+
+/// Chapter's own catalogue as the `chapter*` callables send it
+/// (functions/src/chapterCatalog, admin-web/src/types.ts). Only the fields
+/// the app's admin screens read are kept. Descriptions and bios are read as
+/// plain text; the website keeps their formatting.
+
+String? _s(Object? v) => v is String && v.trim().isNotEmpty ? v : null;
+int? _i(Object? v) => (v as num?)?.toInt();
+double? _d(Object? v) => (v as num?)?.toDouble();
+List<String> _strings(Object? v) => [
+  for (final x in v as List<Object?>? ?? const [])
+    if (x is String) x,
+];
+List<Map<String, dynamic>> _maps(Object? v) => [
+  for (final x in v as List<Object?>? ?? const [])
+    if (x is Map<String, dynamic>) x,
+];
+
+enum ContributorRole { narrator, illustrator, translator }
+
+@immutable
+class Contributor {
+  const Contributor(this.name, this.role);
+
+  final String name;
+  final ContributorRole role;
+
+  Map<String, Object?> toJson() => {'name': name, 'role': role.name};
+}
+
+/// Formats an edition can have, with the website's labels.
+const chapterFormats = [
+  'paperback',
+  'hardcover',
+  'massMarket',
+  'ebook',
+  'kindle',
+  'epub',
+  'audiobook',
+  'audible',
+  'other',
+];
+
+bool isAudioFormat(String format) => format == 'audiobook' || format == 'audible';
+
+@immutable
+class ChapterEdition {
+  const ChapterEdition({
+    required this.id,
+    this.format = 'paperback',
+    this.isbn,
+    this.publisher,
+    this.publishedDate,
+    this.pageCount,
+    this.language,
+    this.coverUrl,
+    this.audioDurationSec,
+    this.title,
+    this.subtitle,
+    this.description,
+    this.contributors = const [],
+  });
+
+  factory ChapterEdition.fromJson(Map<String, dynamic> j) => ChapterEdition(
+    id: j['id'] as String,
+    format: j['format'] as String? ?? 'paperback',
+    isbn: _s(j['isbn13']) ?? _s(j['isbn10']),
+    publisher: _s(j['publisher']),
+    publishedDate: _s(j['publishedDate']),
+    pageCount: _i(j['pageCount']),
+    language: _s(j['language']),
+    coverUrl: _s(j['coverUrl']),
+    audioDurationSec: _i(j['audioDurationSec']),
+    title: _s(j['title']),
+    subtitle: _s(j['subtitle']),
+    description: _s(j['description']),
+    contributors: [
+      for (final c in _maps(j['contributors']))
+        if (ContributorRole.values.where((r) => r.name == c['role']).firstOrNull case final role?)
+          Contributor(c['name'] as String? ?? '', role),
+    ],
+  );
+
+  final String id;
+  final String format;
+  final String? isbn;
+  final String? publisher;
+  final String? publishedDate;
+  final int? pageCount;
+  final String? language;
+  final String? coverUrl;
+  final int? audioDurationSec;
+
+  /// This edition's own; `null` = the book's.
+  final String? title;
+  final String? subtitle;
+  final String? description;
+  final List<Contributor> contributors;
+
+  List<String> people(ContributorRole role) => [
+    for (final c in contributors)
+      if (c.role == role) c.name,
+  ];
+}
+
+@immutable
+class ChapterSeriesLink {
+  const ChapterSeriesLink({
+    required this.name,
+    this.seriesId,
+    this.position,
+    this.positionLabel,
+    this.isPrimary = true,
+  });
+
+  factory ChapterSeriesLink.fromJson(Map<String, dynamic> j) => ChapterSeriesLink(
+    seriesId: _s(j['seriesId']),
+    name: j['name'] as String? ?? '',
+    position: _d(j['position']),
+    positionLabel: _s(j['positionLabel']),
+    isPrimary: j['isPrimary'] as bool? ?? true,
+  );
+
+  final String? seriesId;
+  final String name;
+  final double? position;
+  final String? positionLabel;
+  final bool isPrimary;
+}
+
+/// An author or series picked by id, with the name to show.
+@immutable
+class PickedRecord {
+  const PickedRecord({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is PickedRecord && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
+@immutable
+class ChapterBook {
+  const ChapterBook({
+    required this.id,
+    required this.title,
+    this.subtitle,
+    this.authors = const [],
+    this.description,
+    this.language,
+    this.firstPublishedDate,
+    this.genres = const [],
+    this.tropes = const [],
+    this.moods = const [],
+    this.series = const [],
+    this.coverUrl,
+    this.editions = const [],
+    this.defaultEditionId,
+  });
+
+  factory ChapterBook.fromJson(Map<String, dynamic> j) => ChapterBook(
+    id: j['id'] as String,
+    title: j['title'] as String? ?? '',
+    subtitle: _s(j['subtitle']),
+    authors: [
+      for (final a in _maps(j['authors']))
+        if (_s(a['id']) case final id?) PickedRecord(id: id, name: a['name'] as String? ?? ''),
+    ],
+    description: _s(j['description']),
+    language: _s(j['language']),
+    firstPublishedDate: _s(j['firstPublishedDate']),
+    genres: _strings(j['genres']),
+    tropes: _strings(j['tropes']),
+    moods: _strings(j['moods']),
+    series: [for (final s in _maps(j['series'])) ChapterSeriesLink.fromJson(s)],
+    coverUrl: _s(j['coverUrl']),
+    editions: [for (final e in _maps(j['editions'])) ChapterEdition.fromJson(e)],
+    defaultEditionId: _s(j['defaultEditionId']),
+  );
+
+  final String id;
+  final String title;
+  final String? subtitle;
+
+  /// Authors linked by id (the catalogue links every author).
+  final List<PickedRecord> authors;
+  final String? description;
+
+  /// The original publication language (from Edition 1 when it was added).
+  final String? language;
+  final String? firstPublishedDate;
+  final List<String> genres;
+  final List<String> tropes;
+  final List<String> moods;
+  final List<ChapterSeriesLink> series;
+  final String? coverUrl;
+  final List<ChapterEdition> editions;
+  final String? defaultEditionId;
+
+  String get authorLine => authors.map((a) => a.name).join(', ');
+
+  /// The edition the app shows first.
+  ChapterEdition? get shownEdition =>
+      editions.where((e) => e.id == defaultEditionId).firstOrNull ?? editions.firstOrNull;
+
+  /// The language the book was first published in: its own, else the
+  /// first edition's.
+  String? get originalLanguage => language ?? editions.firstOrNull?.language;
+
+  /// The cover to show in lists: the book's, else its shown edition's.
+  String? get listCover => coverUrl ?? shownEdition?.coverUrl;
+}
+
+@immutable
+class ChapterAuthor {
+  const ChapterAuthor({
+    required this.id,
+    required this.name,
+    this.disambiguation,
+    this.bio,
+    this.photoUrl,
+    this.photoCredit,
+    this.birthDate,
+    this.deathDate,
+  });
+
+  factory ChapterAuthor.fromJson(Map<String, dynamic> j) => ChapterAuthor(
+    id: j['id'] as String,
+    name: j['name'] as String? ?? '',
+    disambiguation: _s(j['disambiguation']),
+    bio: _s(j['bio']),
+    photoUrl: _s(j['photoUrl']),
+    photoCredit: _s(j['photoCredit']),
+    birthDate: _s(j['birthDate']),
+    deathDate: _s(j['deathDate']),
+  );
+
+  final String id;
+  final String name;
+
+  /// Tells two authors of the same name apart.
+  final String? disambiguation;
+  final String? bio;
+  final String? photoUrl;
+  final String? photoCredit;
+  final String? birthDate;
+  final String? deathDate;
+
+  PickedRecord get picked => PickedRecord(id: id, name: name);
+}
+
+@immutable
+class ChapterSeries {
+  const ChapterSeries({
+    required this.id,
+    required this.name,
+    this.description,
+    this.isCompleted,
+    this.plannedCount,
+  });
+
+  factory ChapterSeries.fromJson(Map<String, dynamic> j) => ChapterSeries(
+    id: j['id'] as String,
+    name: j['name'] as String? ?? '',
+    description: _s(j['description']),
+    isCompleted: j['isCompleted'] as bool?,
+    plannedCount: _i(j['plannedCount']),
+  );
+
+  final String id;
+  final String name;
+  final String? description;
+
+  /// `null` when not known.
+  final bool? isCompleted;
+  final int? plannedCount;
+
+  PickedRecord get picked => PickedRecord(id: id, name: name);
+}
+
+/// A book in an author's or series' list.
+@immutable
+class ChapterBookSummary {
+  const ChapterBookSummary({
+    required this.id,
+    required this.title,
+    this.authors = const [],
+    this.coverUrl,
+    this.firstPublishedYear,
+  });
+
+  factory ChapterBookSummary.fromJson(Map<String, dynamic> j) => ChapterBookSummary(
+    id: j['id'] as String,
+    title: j['title'] as String? ?? '',
+    authors: _strings(j['authors']),
+    coverUrl: _s(j['coverUrl']),
+    firstPublishedYear: _i(j['firstPublishedYear']),
+  );
+
+  final String id;
+  final String title;
+  final List<String> authors;
+  final String? coverUrl;
+  final int? firstPublishedYear;
+}
+
+@immutable
+class ChapterAuthorPage {
+  const ChapterAuthorPage({required this.author, this.books = const []});
+
+  factory ChapterAuthorPage.fromJson(Map<String, dynamic> j) => ChapterAuthorPage(
+    author: ChapterAuthor.fromJson(j['author'] as Map<String, dynamic>),
+    books: [for (final b in _maps(j['books'])) ChapterBookSummary.fromJson(b)],
+  );
+
+  final ChapterAuthor author;
+  final List<ChapterBookSummary> books;
+}
+
+@immutable
+class ChapterSeriesEntry {
+  const ChapterSeriesEntry({
+    required this.book,
+    this.position,
+    this.positionLabel,
+    this.isPrimary = true,
+  });
+
+  final ChapterBookSummary book;
+  final double? position;
+  final String? positionLabel;
+  final bool isPrimary;
+}
+
+@immutable
+class ChapterSeriesPage {
+  const ChapterSeriesPage({required this.series, this.entries = const []});
+
+  factory ChapterSeriesPage.fromJson(Map<String, dynamic> j) => ChapterSeriesPage(
+    series: ChapterSeries.fromJson(j['series'] as Map<String, dynamic>),
+    entries: [
+      for (final e in _maps(j['entries']))
+        ChapterSeriesEntry(
+          book: ChapterBookSummary.fromJson(e['book'] as Map<String, dynamic>),
+          position: _d(e['position']),
+          positionLabel: _s(e['positionLabel']),
+          isPrimary: e['isPrimary'] as bool? ?? true,
+        ),
+    ],
+  );
+
+  final ChapterSeries series;
+  final List<ChapterSeriesEntry> entries;
+}
+
+/// What `chapterFind` and `chapterDelete` take.
+enum ChapterKind { books, authors, series }

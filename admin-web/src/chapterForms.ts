@@ -518,6 +518,17 @@ export function buildEdition(
   return base;
 }
 
+/**
+ * Whether an edition in [language] is a translation of a book first
+ * published in [original]: both known and different. Only then do the forms
+ * (here and in the app) ask for translators.
+ */
+export function isTranslation(language: string, original: string): boolean {
+  const a = language.trim().toLowerCase();
+  const b = original.trim().toLowerCase();
+  return a !== "" && b !== "" && a !== b;
+}
+
 /** Lower-case and single-spaced, to match a typed name to a pick. */
 export function nameKey(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");

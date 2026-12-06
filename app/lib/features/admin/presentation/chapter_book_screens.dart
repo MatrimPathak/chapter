@@ -1,0 +1,1150 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/router/routes.dart';
+import '../../../core/design_system/design_system.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/domain/book_language.dart';
+import '../../library/domain/series_number.dart';
+import '../domain/chapter_catalogue.dart';
+import '../domain/chapter_forms.dart';
+import 'admin_providers.dart';
+import 'chapter_widgets.dart';
+
+/// Your books, authors or series: the newest, or those matching a search,
+/// each opening its form; Add makes a new one.
+class ChapterListScreen extends ConsumerStatefulWidget {
+  const ChapterListScreen({required this.kind, super.key});
+
+  final ChapterKind kind;
+
+  @override
+  ConsumerState<ChapterListScreen> createState() => _ChapterListScreenState();
+}
+
+class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
+  final _search = TextEditingController();
+  String _query = '';
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final (title, hint, empty, add, addRoute) = switch (widget.kind) {
+      ChapterKind.books => (
+        l10n.adminYourBooks,
+        l10n.adminSearchBooksHint,
+        l10n.adminBooksEmpty,
+        l10n.adminAddBook,
+        AppRoutes.adminChapterBook(null),
+      ),
+      ChapterKind.authors => (
+        l10n.adminAuthorsTitle,
+        l10n.adminSearchAuthorsHint,
+        l10n.adminAuthorsEmpty,
+        l10n.adminAddAuthor,
+        AppRoutes.adminChapterAuthor(null),
+      ),
+      ChapterKind.series => (
+        l10n.adminSeriesTitle,
+        l10n.adminSearchSeriesHint,
+        l10n.adminSeriesEmpty,
+        l10n.adminAddSeries,
+        AppRoutes.adminChapterSeries(null),
+      ),
+    };
+    final AsyncValue<List<Widget>> rows = switch (widget.kind) {
+      ChapterKind.books =>
+        ref
+            .watch(chapterBooksProvider(_query))
+            .whenData((l) => [for (final b in l) _bookRow(context, b)]),
+      ChapterKind.authors =>
+        ref
+            .watch(chapterAuthorsProvider(_query))
+            .whenData((l) => [for (final a in l) _authorRow(context, a)]),
+      ChapterKind.series =>
+        ref
+            .watch(chapterSeriesListProvider(_query))
+            .whenData((l) => [for (final s in l) _seriesRow(context, s)]),
+    };
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('chapter-add'),
+        onPressed: () => context.push(addRoute),
+        icon: const Icon(Icons.add_rounded),
+        label: Text(add),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ChapterSpacing.gutter,
+              ChapterSpacing.sm,
+              ChapterSpacing.gutter,
+              ChapterSpacing.sm,
+            ),
+            child: ChapterTextField(
+              key: const Key('chapter-search'),
+              controller: _search,
+              hint: hint,
+              prefixIcon: const Icon(Icons.search_rounded),
+              textInputAction: TextInputAction.search,
+              onChanged: (v) {
+                _debounce?.cancel();
+                _debounce = Timer(const Duration(milliseconds: 300), () {
+                  if (mounted) setState(() => _query = v.trim());
+                });
+              },
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async => refreshChapterCatalogue(ref),
+              child: rows.when(
+                loading: () => const SkeletonList(),
+                error: (e, _) => ErrorState(
+                  message: remoteMessage(l10n, e),
+                  retryLabel: l10n.retry,
+                  onRetry: () => refreshChapterCatalogue(ref),
+                ),
+                data: (list) => list.isEmpty
+                    ? ListView(
+                        children: [
+                          EmptyState(
+                            icon: Icons.menu_book_outlined,
+                            title: _query.isEmpty ? empty : l10n.adminNoMatches,
+                            body: '',
+                          ),
+                        ],
+                      )
+                    : ListView(padding: const EdgeInsets.only(bottom: 96), children: list),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bookRow(BuildContext context, ChapterBook b) {
+    final l10n = AppLocalizations.of(context);
+    final s = b.series.where((x) => x.isPrimary).firstOrNull ?? b.series.firstOrNull;
+    final number = s?.positionLabel ?? formatSeriesNumber(s?.position);
+    final isbn = b.editions.map((e) => e.isbn).nonNulls.firstOrNull;
+    return BookListTile(
+      key: ValueKey('chapter-book-${b.id}'),
+      data: BookCardData(
+        title: b.title,
+        author: b.authorLine.isEmpty ? null : b.authorLine,
+        coverUrl: b.listCover,
+        seriesLine: s == null ? null : (number == null ? s.name : '${s.name} #$number'),
+        caption: [
+          b.firstPublishedDate?.substring(0, 4),
+          if (isbn != null) 'ISBN $isbn',
+          if (b.editions.length > 1) l10n.adminEditionsCount(b.editions.length),
+        ].nonNulls.join(' · '),
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.adminChapterBook(b.id)),
+    );
+  }
+
+  Widget _authorRow(BuildContext context, ChapterAuthor a) => ListTile(
+    key: ValueKey('chapter-author-${a.id}'),
+    leading: AuthorPhoto(url: a.photoUrl, name: a.name, radius: 22),
+    title: Text(a.name),
+    subtitle: a.disambiguation == null ? null : Text(a.disambiguation!),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => context.push(AppRoutes.adminChapterAuthor(a.id)),
+  );
+
+  Widget _seriesRow(BuildContext context, ChapterSeries s) {
+    final l10n = AppLocalizations.of(context);
+    final status = switch (s.isCompleted) {
+      true => l10n.adminSeriesStatusComplete,
+      false => l10n.adminSeriesStatusOngoing,
+      null => null,
+    };
+    final planned = s.plannedCount == null ? null : l10n.adminPlannedBooks(s.plannedCount!);
+    final line = [status, planned].nonNulls.join(' · ');
+    return ListTile(
+      key: ValueKey('chapter-series-${s.id}'),
+      leading: const Icon(Icons.layers_outlined),
+      title: Text(s.name),
+      subtitle: line.isEmpty ? null : Text(line),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.adminChapterSeries(s.id)),
+    );
+  }
+}
+
+/// Adds a book to your catalogue ([id] `null`) with its editions, or edits
+/// one: its details, series and editions, as on the admin website.
+class ChapterBookScreen extends ConsumerWidget {
+  const ChapterBookScreen({required this.id, super.key});
+
+  final String? id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final bookId = id;
+    if (bookId == null) return const _BookForm(book: null);
+    return ref
+        .watch(chapterBookProvider(bookId))
+        .when(
+          loading: () => Scaffold(
+            appBar: AppBar(title: Text(l10n.adminEditBook)),
+            body: LoadingState(label: l10n.loading),
+          ),
+          error: (e, _) => Scaffold(
+            appBar: AppBar(title: Text(l10n.adminEditBook)),
+            body: ErrorState(
+              message: remoteMessage(l10n, e),
+              retryLabel: l10n.retry,
+              onRetry: () => ref.invalidate(chapterBookProvider(bookId)),
+            ),
+          ),
+          data: (book) => _BookForm(key: ValueKey(book), book: book),
+        );
+  }
+}
+
+class _BookForm extends ConsumerStatefulWidget {
+  const _BookForm({required this.book, super.key});
+
+  final ChapterBook? book;
+
+  @override
+  ConsumerState<_BookForm> createState() => _BookFormState();
+}
+
+class _BookFormState extends ConsumerState<_BookForm> {
+  late final BookDraft? _before = widget.book == null ? null : BookDraft.of(widget.book!);
+  late final _title = TextEditingController(text: _before?.title);
+  late final _subtitle = TextEditingController(text: _before?.subtitle);
+  late final _published = TextEditingController(text: _before?.firstPublishedDate);
+  late final _cover = TextEditingController(text: _before?.coverUrl);
+  late final _description = TextEditingController(text: _before?.description);
+  final _genreText = TextEditingController();
+  final _tropeText = TextEditingController();
+  final _moodText = TextEditingController();
+  late List<PickedRecord> _authors = [...?_before?.authors];
+  late List<String> _genres = [...?_before?.genres];
+  late List<String> _tropes = [...?_before?.tropes];
+  late List<String> _moods = [...?_before?.moods];
+  late List<SeriesRowDraft> _series = [...?_before?.series];
+  late String? _defaultEdition = _before?.defaultEditionId;
+
+  /// The add page's editions.
+  final List<EditionDraft> _drafts = [const EditionDraft()];
+
+  /// Keeps each draft's fields when one above it is removed.
+  final List<int> _draftIds = [0];
+  int _nextDraftId = 1;
+  bool _saving = false;
+  String? _error;
+
+  static const _maxSeries = 5;
+
+  @override
+  void initState() {
+    super.initState();
+    // Edition 1's greyed-out details follow the book's.
+    for (final c in [_title, _subtitle, _published, _cover, _description]) {
+      c.addListener(_bookChanged);
+    }
+  }
+
+  void _bookChanged() {
+    if (widget.book == null) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _title,
+      _subtitle,
+      _published,
+      _cover,
+      _description,
+      _genreText,
+      _tropeText,
+      _moodText,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  BookDraft get _draft => BookDraft(
+    title: _title.text,
+    subtitle: _subtitle.text,
+    firstPublishedDate: _published.text,
+    coverUrl: _cover.text,
+    description: _description.text,
+    authors: _authors,
+    genres: withPending(_genres, _genreText.text),
+    tropes: withPending(_tropes, _tropeText.text),
+    moods: withPending(_moods, _moodText.text),
+    series: _series,
+    defaultEditionId: _defaultEdition,
+  );
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context);
+    final book = widget.book;
+    final draft = _draft;
+    var editions = const <Map<String, Object?>>[];
+    if (book == null) {
+      final built = buildDraftEditions(_drafts, draft);
+      if (built is FormProblem) {
+        final n = int.parse(built.field.substring(7, built.field.indexOf('.'))) + 1;
+        setState(
+          () => _error = l10n.adminEditionProblem(
+            n,
+            formErrorText(l10n, built.error, built.field.split('.').last),
+          ),
+        );
+        return;
+      }
+      editions = [
+        for (final e in (built as FormFields).fields['editions']! as List<Object?>)
+          e! as Map<String, Object?>,
+      ];
+    }
+    final built = buildBookFields(draft, before: _before, editions: editions);
+    if (built is FormProblem) {
+      setState(() => _error = formErrorText(l10n, built.error, built.field));
+      return;
+    }
+    final fields = (built as FormFields).fields;
+    if (book != null && fields.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminNothingChanged)));
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final saved = await ref.read(adminRepositoryProvider).saveChapterBook(fields, id: book?.id);
+      refreshChapterCatalogue(ref);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.adminSavedToCatalogue)));
+      if (book == null) {
+        context.pushReplacement(AppRoutes.adminChapterBook(saved.id));
+      } else {
+        setState(() => _saving = false);
+      }
+    } on Object catch (e) {
+      setState(() {
+        _saving = false;
+        _error = remoteMessage(l10n, e);
+      });
+    }
+  }
+
+  Future<void> _pickAuthor() async {
+    final picked = await showRecordPicker(context, PickerKind.author);
+    if (picked != null && !_authors.contains(picked)) {
+      setState(() => _authors = [..._authors, picked]);
+    }
+  }
+
+  Future<void> _pickSeries(int index) async {
+    final picked = await showRecordPicker(context, PickerKind.series);
+    if (picked != null) {
+      setState(() => _series = [..._series]..[index] = _series[index].copyWith(series: picked));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final book = widget.book;
+    final isNew = book == null;
+    final enabled = !_saving;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isNew ? l10n.adminAddBook : l10n.adminEditBook),
+        actions: [
+          if (book != null)
+            IconButton(
+              key: const Key('chapter-delete'),
+              tooltip: l10n.adminDelete,
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () async {
+                final router = GoRouter.of(context);
+                final deleted = await confirmAndDelete(
+                  context,
+                  ref,
+                  title: l10n.adminDeleteBookTitle,
+                  body: l10n.adminDeleteBookBody,
+                  delete: () =>
+                      ref.read(adminRepositoryProvider).deleteChapter(ChapterKind.books, book.id),
+                );
+                if (deleted) router.pop();
+              },
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(ChapterSpacing.gutter),
+        children: [
+          ChapterSectionHeader(title: l10n.adminTheBook),
+          CatalogueField(
+            id: 'title',
+            controller: _title,
+            label: l10n.adminBookTitle,
+            enabled: enabled,
+          ),
+          CatalogueField(
+            id: 'subtitle',
+            controller: _subtitle,
+            label: l10n.adminSubtitle,
+            enabled: enabled,
+          ),
+          _AuthorsField(
+            authors: _authors,
+            onAdd: enabled ? () => unawaited(_pickAuthor()) : null,
+            onRemove: (a) => setState(() => _authors = [..._authors]..remove(a)),
+          ),
+          CatalogueField(
+            id: 'firstPublishedDate',
+            controller: _published,
+            label: l10n.adminPublished,
+            hint: l10n.adminDateHint,
+            enabled: enabled,
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: CatalogueField(
+                  id: 'coverUrl',
+                  controller: _cover,
+                  label: l10n.adminCoverUrl,
+                  hint: l10n.adminCoverHint,
+                  type: TextInputType.url,
+                  enabled: enabled,
+                ),
+              ),
+              const SizedBox(width: ChapterSpacing.md),
+              CoverPreview(
+                controller: _cover,
+                title: _title.text,
+                fallback: book?.shownEdition?.coverUrl,
+              ),
+            ],
+          ),
+          ChipListField(
+            id: 'genres',
+            label: l10n.adminGenres,
+            hint: l10n.adminGenresHint,
+            values: _genres,
+            text: _genreText,
+            onChanged: (v) => setState(() => _genres = v),
+          ),
+          ChipListField(
+            id: 'tropes',
+            label: l10n.adminTropes,
+            hint: l10n.adminTropesHint,
+            values: _tropes,
+            text: _tropeText,
+            quiet: true,
+            onChanged: (v) => setState(() => _tropes = v),
+          ),
+          ChipListField(
+            id: 'moods',
+            label: l10n.adminMoods,
+            hint: l10n.adminMoodsHint,
+            values: _moods,
+            text: _moodText,
+            quiet: true,
+            onChanged: (v) => setState(() => _moods = v),
+          ),
+          CatalogueField(
+            id: 'description',
+            controller: _description,
+            label: l10n.adminDescription,
+            lines: 6,
+            enabled: enabled,
+          ),
+          Text(l10n.adminPlainTextNote, style: context.textTheme.bodySmall),
+          if (book != null && book.editions.length > 1) ...[
+            const SizedBox(height: ChapterSpacing.md),
+            DropdownButtonFormField<String>(
+              key: const Key('chapter-default-edition'),
+              initialValue: _defaultEdition ?? book.editions.first.id,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: l10n.adminDefaultEdition,
+                helperText: l10n.adminDefaultEditionHint,
+              ),
+              items: [
+                for (final e in book.editions)
+                  DropdownMenuItem(value: e.id, child: Text(editionLabel(l10n, e, book))),
+              ],
+              onChanged: enabled ? (v) => setState(() => _defaultEdition = v) : null,
+            ),
+          ],
+          const SizedBox(height: ChapterSpacing.xl),
+          ChapterSectionHeader(title: l10n.adminSeries),
+          for (final (i, row) in _series.indexed) _seriesRow(context, i, row),
+          if (_series.length < _maxSeries)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('chapter-add-series-row'),
+                onPressed: enabled
+                    ? () => setState(() => _series = [..._series, const SeriesRowDraft()])
+                    : null,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(_series.isEmpty ? l10n.adminAddToSeries : l10n.adminAddAnotherSeries),
+              ),
+            ),
+          const SizedBox(height: ChapterSpacing.xl),
+          ChapterSectionHeader(title: l10n.adminEditions),
+          if (book == null) ..._draftEditions(context) else _ExistingEditions(book: book),
+          FormErrorText(_error),
+          const SizedBox(height: ChapterSpacing.xl),
+          ChapterButton(
+            key: const Key('chapter-save'),
+            label: isNew ? l10n.adminAddToCatalogue : l10n.adminSaveChanges,
+            expand: true,
+            isLoading: _saving,
+            onPressed: () => unawaited(_save()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _seriesRow(BuildContext context, int i, SeriesRowDraft row) {
+    final l10n = AppLocalizations.of(context);
+    void update(SeriesRowDraft next) => setState(() => _series = [..._series]..[i] = next);
+    return ChapterCard(
+      key: ValueKey('chapter-series-row-$i'),
+      padding: const EdgeInsets.all(ChapterSpacing.md),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: ValueKey('chapter-series-pick-$i'),
+                  style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft),
+                  onPressed: _saving ? null : () => unawaited(_pickSeries(i)),
+                  icon: const Icon(Icons.layers_outlined),
+                  label: Text(
+                    row.series?.name ?? l10n.adminChooseSeries,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.adminRemove,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => setState(() => _series = [..._series]..removeAt(i)),
+              ),
+            ],
+          ),
+          const SizedBox(height: ChapterSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 2,
+                child: TextFormField(
+                  key: ValueKey('chapter-series-number-$i'),
+                  initialValue: row.position,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: l10n.adminSeriesNumber),
+                  onChanged: (v) => _series[i] = _series[i].copyWith(position: v),
+                ),
+              ),
+              const SizedBox(width: ChapterSpacing.md),
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<SeriesRole>(
+                  initialValue: row.role,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: l10n.adminSeriesRole),
+                  items: [
+                    DropdownMenuItem(value: SeriesRole.auto, child: Text(l10n.adminRoleAuto)),
+                    DropdownMenuItem(value: SeriesRole.main, child: Text(l10n.adminRoleMain)),
+                    DropdownMenuItem(value: SeriesRole.extra, child: Text(l10n.adminRoleExtra)),
+                  ],
+                  onChanged: (v) => update(row.copyWith(role: v)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _draftEditions(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final book = _draft;
+    return [
+      for (var i = 0; i < _drafts.length; i++)
+        Padding(
+          key: ValueKey('chapter-draft-edition-$i'),
+          padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+          child: ChapterCard(
+            padding: const EdgeInsets.all(ChapterSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(l10n.adminEditionN(i + 1), style: context.textTheme.titleMedium),
+                    ),
+                    if (i > 0)
+                      IconButton(
+                        tooltip: l10n.adminRemove,
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => setState(() {
+                          _drafts.removeAt(i);
+                          _draftIds.removeAt(i);
+                        }),
+                      ),
+                  ],
+                ),
+                Text(
+                  i == 0 ? l10n.adminEditionFirstNote : l10n.adminEditionOtherNote,
+                  style: context.textTheme.bodySmall,
+                ),
+                const SizedBox(height: ChapterSpacing.md),
+                EditionFields(
+                  key: ValueKey('draft-${_draftIds[i]}'),
+                  prefix: 'edition$i',
+                  initial: _drafts[i],
+                  shown: i == 0 ? bookAsEdition(book) : effectiveDraft(_drafts, 0, book),
+                  shownKeys: i == 0 ? editionBookKeys : editionFirstKeys,
+                  originalLanguage: i == 0 ? null : effectiveDraft(_drafts, 0, book).language,
+                  title: _title.text,
+                  enabled: !_saving,
+                  onChanged: (d) {
+                    _drafts[i] = d;
+                    // Later editions grey out Edition 1's details.
+                    if (i == 0 && _drafts.length > 1) setState(() {});
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const Key('chapter-add-draft-edition'),
+          onPressed: _saving
+              ? null
+              : () => setState(() {
+                  _drafts.add(const EditionDraft());
+                  _draftIds.add(_nextDraftId++);
+                }),
+          icon: const Icon(Icons.add_rounded),
+          label: Text(l10n.adminAddAnotherEdition),
+        ),
+      ),
+    ];
+  }
+}
+
+/// "Paperback · Penguin · 2015" for an edition.
+String editionLabel(AppLocalizations l10n, ChapterEdition e, ChapterBook book) => [
+  e.title,
+  formatLabel(l10n, e.format),
+  e.publisher,
+  e.publishedDate?.substring(0, 4),
+  if (e.language != null) languageName(e.language) ?? e.language,
+].nonNulls.join(' · ');
+
+String formatLabel(AppLocalizations l10n, String format) => switch (format) {
+  'paperback' => l10n.adminFormatPaperback,
+  'hardcover' => l10n.adminFormatHardcover,
+  'massMarket' => l10n.adminFormatMassMarket,
+  'ebook' => l10n.adminFormatEbook,
+  'kindle' => l10n.adminFormatKindle,
+  'epub' => l10n.adminFormatEpub,
+  'audiobook' => l10n.adminFormatAudiobook,
+  'audible' => l10n.adminFormatAudible,
+  _ => l10n.adminFormatOther,
+};
+
+/// The picked authors as chips, and a button to pick another.
+class _AuthorsField extends StatelessWidget {
+  const _AuthorsField({required this.authors, required this.onAdd, required this.onRemove});
+
+  final List<PickedRecord> authors;
+  final VoidCallback? onAdd;
+  final ValueChanged<PickedRecord> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.adminAuthors, style: context.textTheme.labelLarge),
+          const SizedBox(height: ChapterSpacing.xs),
+          Wrap(
+            spacing: ChapterSpacing.xs,
+            runSpacing: ChapterSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final a in authors)
+                InputChip(
+                  key: ValueKey('chapter-author-chip-${a.id}'),
+                  avatar: const Icon(Icons.person_outline_rounded, size: 18),
+                  label: Text(a.name),
+                  onDeleted: onAdd == null ? null : () => onRemove(a),
+                ),
+              ActionChip(
+                key: const Key('chapter-add-author'),
+                avatar: const Icon(Icons.add_rounded, size: 18),
+                label: Text(l10n.adminAddAuthor),
+                onPressed: onAdd,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One edition's fields, shared by the add page's editions and the edition
+/// screen. Empty fields in [shownKeys] show [shown]'s value as their hint
+/// (what the edition uses unless something else is typed).
+class EditionFields extends StatefulWidget {
+  const EditionFields({
+    required this.prefix,
+    required this.initial,
+    required this.onChanged,
+    super.key,
+    this.shown,
+    this.shownKeys = const {},
+    this.title = '',
+    this.enabled = true,
+    this.originalLanguage,
+    this.shownFrom,
+  });
+
+  final String prefix;
+
+  /// Whose details [shown] are, for the language list ("Edition 1").
+  final String? shownFrom;
+
+  /// The book's original language; translators are asked for only when
+  /// this edition's differs. `null` for the original itself.
+  final String? originalLanguage;
+  final EditionDraft initial;
+  final EditionDraft? shown;
+  final Set<String> shownKeys;
+  final String title;
+  final bool enabled;
+  final ValueChanged<EditionDraft> onChanged;
+
+  @override
+  State<EditionFields> createState() => _EditionFieldsState();
+}
+
+class _EditionFieldsState extends State<EditionFields> {
+  late final Map<String, TextEditingController> _c = {
+    for (final (k, v) in [
+      ('title', widget.initial.title),
+      ('subtitle', widget.initial.subtitle),
+      ('isbn', widget.initial.isbn),
+      ('publisher', widget.initial.publisher),
+      ('publishedDate', widget.initial.publishedDate),
+      ('pageCount', widget.initial.pageCount),
+      ('coverUrl', widget.initial.coverUrl),
+      ('audioHours', widget.initial.audioHours),
+      ('audioMinutes', widget.initial.audioMinutes),
+      ('narrators', widget.initial.narrators),
+      ('illustrators', widget.initial.illustrators),
+      ('translators', widget.initial.translators),
+      ('description', widget.initial.description),
+    ])
+      k: TextEditingController(text: v),
+  };
+  late String _format = widget.initial.format;
+  late String _language = widget.initial.language;
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  EditionDraft get _draft => EditionDraft(
+    title: _c['title']!.text,
+    subtitle: _c['subtitle']!.text,
+    format: _format,
+    isbn: _c['isbn']!.text,
+    publisher: _c['publisher']!.text,
+    publishedDate: _c['publishedDate']!.text,
+    pageCount: _c['pageCount']!.text,
+    language: _language,
+    coverUrl: _c['coverUrl']!.text,
+    audioHours: _c['audioHours']!.text,
+    audioMinutes: _c['audioMinutes']!.text,
+    narrators: _c['narrators']!.text,
+    illustrators: _c['illustrators']!.text,
+    translators: _c['translators']!.text,
+    description: _c['description']!.text,
+  );
+
+  void _changed() => widget.onChanged(_draft);
+
+  /// The hint for [key]: what the edition shows when it's left empty.
+  String? _shown(String key, String? hint) {
+    final s = widget.shown;
+    if (s == null) return hint;
+    final v = switch (key) {
+      'title' => s.title,
+      'subtitle' => s.subtitle,
+      'coverUrl' => s.coverUrl,
+      'publishedDate' => s.publishedDate,
+      'publisher' => s.publisher,
+      'pageCount' => s.pageCount,
+      'description' => s.description,
+      _ => '',
+    };
+    final uses = key == 'description' || widget.shownKeys.contains(key);
+    return uses && v.trim().isNotEmpty ? v.trim() : hint;
+  }
+
+  Widget _field(String key, String label, {String? hint, TextInputType? type, int lines = 1}) =>
+      CatalogueField(
+        id: '${widget.prefix}-$key',
+        controller: _c[key]!,
+        label: label,
+        hint: _shown(key, hint),
+        type: type,
+        lines: lines,
+        enabled: widget.enabled,
+        onChanged: (_) => _changed(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isAudio = isAudioFormat(_format);
+    final shownLanguage = widget.shownKeys.contains('language') ? widget.shown?.language ?? '' : '';
+    final translated = isTranslation(
+      _language.isEmpty ? shownLanguage : _language,
+      widget.originalLanguage,
+    );
+    final languages = {...knownLanguageCodes, if (_language.isNotEmpty) _language}.toList()
+      ..sort((a, b) => (languageName(a) ?? a).compareTo(languageName(b) ?? b));
+    languages
+      ..remove('en')
+      ..insert(0, 'en');
+    Widget pair(Widget a, Widget b) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: a),
+        const SizedBox(width: ChapterSpacing.md),
+        Expanded(child: b),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _field('title', l10n.adminEditionTitle),
+        _field('subtitle', l10n.adminEditionSubtitle),
+        Padding(
+          padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+          child: DropdownButtonFormField<String>(
+            key: ValueKey('chapter-field-${widget.prefix}-format'),
+            initialValue: _format,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.adminFormat),
+            items: [
+              for (final f in chapterFormats)
+                DropdownMenuItem(value: f, child: Text(formatLabel(l10n, f))),
+            ],
+            onChanged: widget.enabled
+                ? (v) {
+                    setState(() => _format = v ?? _format);
+                    _changed();
+                  }
+                : null,
+          ),
+        ),
+        pair(
+          _field('isbn', l10n.adminIsbn, hint: l10n.adminIsbnHint, type: TextInputType.number),
+          _field('publisher', l10n.adminPublisher),
+        ),
+        pair(
+          _field('publishedDate', l10n.adminEditionPublished, hint: l10n.adminDateHint),
+          _field('pageCount', l10n.adminPages, type: TextInputType.number),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+          child: DropdownButtonFormField<String>(
+            key: ValueKey('chapter-field-${widget.prefix}-language'),
+            initialValue: _language,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.adminLanguage),
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(
+                  shownLanguage.isEmpty
+                      ? l10n.adminLanguageNotSet
+                      : l10n.adminLanguageSame(
+                          widget.shownFrom ?? l10n.adminFromEditionOne,
+                          languageName(shownLanguage) ?? shownLanguage,
+                        ),
+                ),
+              ),
+              for (final code in languages)
+                DropdownMenuItem(value: code, child: Text(languageName(code) ?? code)),
+            ],
+            onChanged: widget.enabled
+                ? (v) {
+                    setState(() => _language = v ?? '');
+                    _changed();
+                  }
+                : null,
+          ),
+        ),
+        if (isAudio) ...[
+          pair(
+            _field('audioHours', l10n.adminAudioHours, type: TextInputType.number),
+            _field('audioMinutes', l10n.adminAudioMinutes, type: TextInputType.number),
+          ),
+          _field('narrators', l10n.adminNarrators, hint: l10n.adminCommaHint),
+        ],
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _field(
+                'coverUrl',
+                l10n.adminCoverUrl,
+                hint: 'https://',
+                type: TextInputType.url,
+              ),
+            ),
+            const SizedBox(width: ChapterSpacing.md),
+            CoverPreview(
+              controller: _c['coverUrl']!,
+              title: widget.title,
+              fallback: widget.shownKeys.contains('coverUrl') ? widget.shown?.coverUrl : null,
+            ),
+          ],
+        ),
+        _field('description', l10n.adminEditionDescription, lines: 4),
+        if (translated)
+          pair(
+            _field('illustrators', l10n.adminIllustrators, hint: l10n.adminCommaHint),
+            _field('translators', l10n.adminTranslators, hint: l10n.adminCommaHint),
+          )
+        else
+          _field('illustrators', l10n.adminIllustrators, hint: l10n.adminCommaHint),
+      ],
+    );
+  }
+}
+
+/// A saved book's editions: each opens the edition screen; Add an edition.
+class _ExistingEditions extends StatelessWidget {
+  const _ExistingEditions({required this.book});
+
+  final ChapterBook book;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    void open(ChapterEdition? e) => unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChapterEditionScreen(book: book, edition: e),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final e in book.editions)
+          ListTile(
+            key: ValueKey('chapter-edition-${e.id}'),
+            contentPadding: EdgeInsets.zero,
+            leading: BookCover(
+              title: e.title ?? book.title,
+              imageUrl: e.coverUrl ?? book.coverUrl,
+              width: 40,
+            ),
+            title: Text(e.title ?? book.title),
+            subtitle: Text(
+              [
+                editionLabel(l10n, e, book),
+                if (e.isbn != null) 'ISBN ${e.isbn}',
+                if (formatDuration(e.audioDurationSec) case final d when d.isNotEmpty) d,
+                if (e.people(ContributorRole.narrator) case final n when n.isNotEmpty)
+                  l10n.adminNarratedBy(n.join(', ')),
+                if (e.id == book.shownEdition?.id) l10n.adminShownFirst,
+              ].join(' · '),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => open(e),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('chapter-add-edition'),
+            onPressed: () => open(null),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(l10n.adminAddEditionButton),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Adds an edition to a saved [book] ([edition] `null`), or edits or
+/// removes one.
+class ChapterEditionScreen extends ConsumerStatefulWidget {
+  const ChapterEditionScreen({required this.book, required this.edition, super.key});
+
+  final ChapterBook book;
+  final ChapterEdition? edition;
+
+  @override
+  ConsumerState<ChapterEditionScreen> createState() => _ChapterEditionScreenState();
+}
+
+class _ChapterEditionScreenState extends ConsumerState<ChapterEditionScreen> {
+  late final EditionDraft? _before = widget.edition == null
+      ? null
+      : EditionDraft.of(widget.edition!);
+  late EditionDraft _draft = _before ?? const EditionDraft();
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context);
+    final built = buildSavedEditionFields(widget.book, _draft, before: _before);
+    if (built is FormProblem) {
+      setState(() => _error = formErrorText(l10n, built.error, built.field));
+      return;
+    }
+    final fields = (built as FormFields).fields;
+    if (_before != null && fields.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminNothingChanged)));
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(adminRepositoryProvider)
+          .saveEdition(widget.book.id, fields, editionId: widget.edition?.id);
+      refreshChapterCatalogue(ref);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.adminSavedToCatalogue)));
+      Navigator.of(context).pop();
+    } on Object catch (e) {
+      setState(() {
+        _saving = false;
+        _error = remoteMessage(l10n, e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final edition = widget.edition;
+    final book = widget.book;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(edition == null ? l10n.adminAddEditionButton : l10n.adminEditEdition),
+        actions: [
+          if (edition != null)
+            IconButton(
+              key: const Key('chapter-remove-edition'),
+              tooltip: l10n.adminRemove,
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () async {
+                final navigator = Navigator.of(context);
+                final removed = await confirmAndDelete(
+                  context,
+                  ref,
+                  title: l10n.adminRemoveEditionTitle,
+                  body: l10n.adminRemoveEditionBody,
+                  delete: () =>
+                      ref.read(adminRepositoryProvider).removeEdition(book.id, edition.id),
+                );
+                if (removed) navigator.pop();
+              },
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(ChapterSpacing.gutter),
+        children: [
+          Text(
+            edition == null ? l10n.adminEditionMainNote : l10n.adminEditionBookNote,
+            style: context.textTheme.bodySmall,
+          ),
+          const SizedBox(height: ChapterSpacing.md),
+          EditionFields(
+            prefix: 'edition',
+            initial: _draft,
+            // A new edition starts from the main one; an existing one only
+            // falls back to the book's (as on the website).
+            shown: edition == null ? mainEditionBase(book) : savedBookAsEdition(book),
+            shownKeys: edition == null ? editionFirstKeys : const {'title', 'subtitle', 'coverUrl'},
+            shownFrom: edition == null ? l10n.adminFromMainEdition : l10n.adminFromEditionOne,
+            originalLanguage: book.originalLanguage,
+            title: book.title,
+            enabled: !_saving,
+            onChanged: (d) => _draft = d,
+          ),
+          FormErrorText(_error),
+          const SizedBox(height: ChapterSpacing.xl),
+          ChapterButton(
+            key: const Key('chapter-save-edition'),
+            label: edition == null ? l10n.adminAddEditionButton : l10n.adminSaveChanges,
+            expand: true,
+            isLoading: _saving,
+            onPressed: () => unawaited(_save()),
+          ),
+        ],
+      ),
+    );
+  }
+}

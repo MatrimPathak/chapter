@@ -1,0 +1,324 @@
+import 'dart:typed_data';
+
+import 'package:chapter/app/router/routes.dart';
+import 'package:chapter/core/design_system/design_system.dart';
+import 'package:chapter/features/admin/data/admin_repository.dart';
+import 'package:chapter/features/admin/domain/chapter_catalogue.dart';
+import 'package:chapter/features/admin/presentation/admin_providers.dart';
+import 'package:chapter/features/admin/presentation/admin_screens.dart';
+import 'package:chapter/features/admin/presentation/chapter_book_screens.dart';
+import 'package:chapter/features/admin/presentation/chapter_people_screens.dart';
+import 'package:chapter/l10n/generated/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../helpers/fake_catalog.dart';
+
+final _blankPng = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, //
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+  0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+  0x42, 0x60, 0x82,
+]);
+
+const _bookId = '01a1a6e7-6503-7188-8dc5-12ed96efef6a';
+
+Map<String, dynamic> _book({String id = _bookId, String title = 'The Deal'}) => {
+  'id': id,
+  'title': title,
+  'authors': [
+    {'id': 'a1', 'name': 'Elle Kennedy'},
+  ],
+  'genres': ['Romance'],
+  'series': [
+    {'seriesId': 's1', 'name': 'Off-Campus', 'position': 1, 'isPrimary': true},
+  ],
+  'editions': [
+    {'id': 'e1', 'format': 'paperback', 'isbn13': '9780306406157'},
+  ],
+  'defaultEditionId': 'e1',
+};
+
+/// Pumps the admin screens at [location] with [remote] behind them.
+Future<void> pumpAdmin(WidgetTester tester, FakeCatalogRemote remote, String location) async {
+  final router = GoRouter(
+    initialLocation: location,
+    routes: [
+      GoRoute(path: AppRoutes.admin, builder: (_, _) => const AdminScreen()),
+      GoRoute(
+        path: AppRoutes.adminBooks,
+        builder: (_, _) => const ChapterListScreen(kind: ChapterKind.books),
+      ),
+      GoRoute(
+        path: AppRoutes.adminAuthors,
+        builder: (_, _) => const ChapterListScreen(kind: ChapterKind.authors),
+      ),
+      GoRoute(
+        path: AppRoutes.adminSeriesList,
+        builder: (_, _) => const ChapterListScreen(kind: ChapterKind.series),
+      ),
+      GoRoute(
+        path: AppRoutes.adminChapterBookPattern,
+        builder: (_, s) => ChapterBookScreen(id: s.uri.queryParameters['id']),
+      ),
+      GoRoute(
+        path: AppRoutes.adminChapterAuthorPattern,
+        builder: (_, s) => ChapterAuthorScreen(id: s.uri.queryParameters['id']),
+      ),
+      GoRoute(
+        path: AppRoutes.adminChapterSeriesPattern,
+        builder: (_, s) => ChapterSeriesScreen(id: s.uri.queryParameters['id']),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  tester.view.physicalSize = const Size(1200, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ChapterImages(
+      imageFor: (_) => MemoryImage(_blankPng),
+      child: ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          adminRepositoryProvider.overrideWithValue(AdminRepository(remote)),
+          isAdminProvider.overrideWith((ref) async => true),
+        ],
+        child: MaterialApp.router(
+          theme: ChapterTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  late FakeCatalogRemote remote;
+
+  setUp(() {
+    remote = FakeCatalogRemote();
+    remote.handlers['adminStats'] = (_) => {
+      'chapterBooks': 12,
+      'chapterAuthors': 4,
+      'chapterSeries': 2,
+    };
+    remote.handlers['chapterFind'] = (data) => switch (data['kind']) {
+      'books' => {
+        'results': [_book()],
+      },
+      'authors' => {
+        'results': [
+          {'id': 'a1', 'name': 'Elle Kennedy', 'disambiguation': 'the romance writer'},
+        ],
+      },
+      _ => {
+        'results': [
+          {'id': 's1', 'name': 'Off-Campus', 'isCompleted': true, 'plannedCount': 5},
+        ],
+      },
+    };
+  });
+
+  testWidgets('Admin shows your books, authors and series with their counts', (tester) async {
+    await pumpAdmin(tester, remote, AppRoutes.admin);
+    for (final (key, count) in [
+      ('admin-your-books', '12'),
+      ('admin-authors', '4'),
+      ('admin-series', '2'),
+    ]) {
+      expect(find.descendant(of: find.byKey(Key(key)), matching: find.text(count)), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const Key('admin-authors')));
+    await tester.pumpAndSettle();
+    expect(find.text('Elle Kennedy'), findsOneWidget);
+    expect(find.text('the romance writer'), findsOneWidget);
+  });
+
+  testWidgets('the lists search your catalogue and open each record', (tester) async {
+    await pumpAdmin(tester, remote, AppRoutes.adminSeriesList);
+    expect(find.text('Off-Campus'), findsOneWidget);
+    expect(find.text('Complete · 5 main books'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('chapter-search')), 'off');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(remote.calls.where((c) => c.$1 == 'chapterFind').last.$2, {
+      'kind': 'series',
+      'text': 'off',
+    });
+
+    remote.handlers['chapterGet'] = (_) => {
+      'series': {'id': 's1', 'name': 'Off-Campus', 'isCompleted': true, 'plannedCount': 5},
+      'entries': [
+        {
+          'book': {
+            'id': _bookId,
+            'title': 'The Deal',
+            'authors': ['Elle Kennedy'],
+          },
+          'position': 1,
+          'isPrimary': true,
+        },
+      ],
+    };
+    await tester.tap(find.text('Off-Campus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit series'), findsOneWidget);
+    expect(find.text('Books in order'), findsOneWidget);
+    expect(find.textContaining('Book 1'), findsOneWidget);
+  });
+
+  testWidgets('adding a book with a new author made from the picker', (tester) async {
+    remote.handlers['chapterUpsertAuthor'] = (data) => {
+      'author': {'id': 'a9', 'name': (data['fields']! as Map)['name']},
+    };
+    remote.handlers['chapterUpsertBook'] = (_) => {'work': _book(id: 'new-book')};
+    remote.handlers['chapterGet'] = (_) => {'work': _book(id: 'new-book')};
+    await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(null));
+    expect(find.text('Edition 1'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('chapter-field-title')), 'The Mistake');
+    await tester.enterText(find.byKey(const Key('chapter-field-genres')), 'Romance;Sports;');
+    await tester.pump();
+    expect(find.byKey(const Key('chip-genres-Romance')), findsOneWidget);
+    expect(find.byKey(const Key('chip-genres-Sports')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chapter-add-author')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('record-picker-search')), 'Jane Doe');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Add “Jane Doe” as a new author'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pick-add-new')));
+    await tester.pumpAndSettle();
+    // The full author form, with the typed name.
+    expect(find.text('Add an author'), findsWidgets);
+    await tester.enterText(find.byKey(const Key('chapter-field-birthDate')), '1980');
+    await tester.tap(find.byKey(const Key('chapter-save')));
+    await tester.pumpAndSettle();
+    expect(remote.calls.firstWhere((c) => c.$1 == 'chapterUpsertAuthor').$2, {
+      'fields': {'name': 'Jane Doe', 'birthDate': '1980'},
+    });
+    expect(find.byKey(const Key('chapter-author-chip-a9')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('chapter-field-edition0-isbn')), '9780306406157');
+    await tester.ensureVisible(find.byKey(const Key('chapter-save')));
+    await tester.tap(find.byKey(const Key('chapter-save')));
+    await tester.pumpAndSettle();
+    expect(remote.calls.firstWhere((c) => c.$1 == 'chapterUpsertBook').$2, {
+      'fields': {
+        'title': 'The Mistake',
+        'authors': [
+          {'name': 'Jane Doe', 'id': 'a9'},
+        ],
+        'genres': ['Romance', 'Sports'],
+        'editions': [
+          {'isbn': '9780306406157', 'format': 'paperback'},
+        ],
+      },
+    });
+    // Then the saved book opens, with its editions to manage.
+    expect(find.text('Edit book'), findsOneWidget);
+    expect(find.byKey(const Key('chapter-add-edition')), findsOneWidget);
+  });
+
+  testWidgets('editions show what they use when empty as placeholders', (tester) async {
+    await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(null));
+    String? hintOf(String key) => tester
+        .widget<TextField>(
+          find.descendant(
+            of: find.byKey(Key('chapter-field-$key')),
+            matching: find.byType(TextField),
+          ),
+        )
+        .decoration
+        ?.hintText;
+    InputDecoration decorationOf(String key) => tester
+        .widget<TextField>(
+          find.descendant(
+            of: find.byKey(Key('chapter-field-$key')),
+            matching: find.byType(TextField),
+          ),
+        )
+        .decoration!;
+
+    await tester.enterText(find.byKey(const Key('chapter-field-title')), 'The Deal');
+    await tester.enterText(find.byKey(const Key('chapter-field-subtitle')), 'Off-Campus 1');
+    await tester.pump();
+    // Edition 1 follows the book, with its label kept above so the hint shows.
+    expect(hintOf('edition0-title'), 'The Deal');
+    expect(hintOf('edition0-subtitle'), 'Off-Campus 1');
+    expect(decorationOf('edition0-title').floatingLabelBehavior, FloatingLabelBehavior.always);
+
+    await tester.enterText(find.byKey(const Key('chapter-field-edition0-publisher')), 'Piatkus');
+    await tester.ensureVisible(find.byKey(const Key('chapter-add-draft-edition')));
+    await tester.tap(find.byKey(const Key('chapter-add-draft-edition')));
+    await tester.pumpAndSettle();
+    // Edition 2 shows Edition 1's details.
+    expect(hintOf('edition1-title'), 'The Deal');
+    expect(hintOf('edition1-publisher'), 'Piatkus');
+  });
+
+  testWidgets('translators show only when an edition is in another language', (tester) async {
+    await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(null));
+    Future<void> setLanguage(int edition, String name) async {
+      final key = find.byKey(Key('chapter-field-edition$edition-language'));
+      await tester.ensureVisible(key);
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    final translators0 = find.byKey(const Key('chapter-field-edition0-translators'));
+    final translators1 = find.byKey(const Key('chapter-field-edition1-translators'));
+    await setLanguage(0, 'English');
+    expect(translators0, findsNothing); // Edition 1 is the original
+    await tester.ensureVisible(find.byKey(const Key('chapter-add-draft-edition')));
+    await tester.tap(find.byKey(const Key('chapter-add-draft-edition')));
+    await tester.pumpAndSettle();
+    expect(translators1, findsNothing); // same language as Edition 1
+    await setLanguage(1, 'French');
+    expect(translators1, findsOneWidget);
+  });
+
+  testWidgets('descriptions grow with their text', (tester) async {
+    await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(null));
+    final field = find.byKey(const Key('chapter-field-description'));
+    final box = find.descendant(of: field, matching: find.byType(TextField));
+    expect(tester.widget<TextField>(box).maxLines, isNull);
+    final before = tester.getSize(field).height;
+    await tester.enterText(field, List.generate(20, (i) => 'Line ${i + 1}').join('\n'));
+    await tester.pump();
+    expect(tester.getSize(field).height, greaterThan(before * 2));
+  });
+
+  testWidgets('editing a book sends only what changed', (tester) async {
+    remote.handlers['chapterGet'] = (_) => {'work': _book()};
+    remote.handlers['chapterUpsertBook'] = (_) => {'work': _book(title: 'The Deal!')};
+    await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(_bookId));
+    expect(find.text('Off-Campus'), findsOneWidget);
+    expect(find.byKey(const Key('chapter-author-chip-a1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chapter-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing changed'), findsOneWidget);
+    expect(remote.calls.where((c) => c.$1 == 'chapterUpsertBook'), isEmpty);
+
+    await tester.enterText(find.byKey(const Key('chapter-field-title')), 'The Deal!');
+    await tester.ensureVisible(find.byKey(const Key('chapter-save')));
+    await tester.tap(find.byKey(const Key('chapter-save')));
+    await tester.pumpAndSettle();
+    expect(remote.calls.firstWhere((c) => c.$1 == 'chapterUpsertBook').$2, {
+      'workId': _bookId,
+      'fields': {'title': 'The Deal!'},
+    });
+  });
+}

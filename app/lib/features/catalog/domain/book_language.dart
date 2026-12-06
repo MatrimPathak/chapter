@@ -56,6 +56,9 @@ String? _canonical(String code) {
   return _threeLetter[c] ?? (c == 'english' ? 'en' : null);
 }
 
+/// The language codes [languageName] knows.
+Iterable<String> get knownLanguageCodes => _names.keys;
+
 const _names = {
   'ar': 'Arabic',
   'bn': 'Bengali',

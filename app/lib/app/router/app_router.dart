@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/admin/domain/chapter_catalogue.dart';
 import '../../features/admin/presentation/admin_screens.dart';
+import '../../features/admin/presentation/chapter_book_screens.dart';
+import '../../features/admin/presentation/chapter_people_screens.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/catalog/presentation/author_screen.dart';
@@ -98,7 +101,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.adminBookPattern,
         parentNavigatorKey: _rootKey,
-        builder: (_, state) => AdminBookFormScreen(workId: state.uri.queryParameters['work']),
+        builder: (_, state) => AdminBookFormScreen(workId: state.uri.queryParameters['work'] ?? ''),
+      ),
+      for (final (path, kind) in [
+        (AppRoutes.adminBooks, ChapterKind.books),
+        (AppRoutes.adminAuthors, ChapterKind.authors),
+        (AppRoutes.adminSeriesList, ChapterKind.series),
+      ])
+        GoRoute(
+          path: path,
+          parentNavigatorKey: _rootKey,
+          builder: (_, _) => ChapterListScreen(kind: kind),
+        ),
+      GoRoute(
+        path: AppRoutes.adminChapterBookPattern,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => ChapterBookScreen(id: state.uri.queryParameters['id']),
+      ),
+      GoRoute(
+        path: AppRoutes.adminChapterAuthorPattern,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => ChapterAuthorScreen(id: state.uri.queryParameters['id']),
+      ),
+      GoRoute(
+        path: AppRoutes.adminChapterSeriesPattern,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => ChapterSeriesScreen(id: state.uri.queryParameters['id']),
       ),
       GoRoute(
         path: AppRoutes.adminMergePattern,

@@ -15,6 +15,7 @@ import {
   buildSeriesFields,
   editionValues,
   formatDuration,
+  isTranslation,
   seriesRows,
   richField,
   sameList,
@@ -288,6 +289,15 @@ describe("narrators, illustrators and translators", () => {
         false,
       ),
     ).toEqual({ ok: true, fields: { contributors: [] } });
+  });
+});
+
+describe("translations", () => {
+  it("is a translation only when both languages are known and differ", () => {
+    expect(isTranslation("fr", "en")).toBe(true);
+    expect(isTranslation("EN", "en")).toBe(false);
+    expect(isTranslation("fr", "")).toBe(false);
+    expect(isTranslation("", "en")).toBe(false);
   });
 });
 

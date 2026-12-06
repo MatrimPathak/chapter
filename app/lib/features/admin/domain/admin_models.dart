@@ -58,6 +58,8 @@ class AdminStats {
     required this.addedByAdmin,
     required this.chapterBooks,
     required this.openReports,
+    this.chapterAuthors = 0,
+    this.chapterSeries = 0,
     required this.isbnLookups,
     required this.searches,
     required this.providerFailures,
@@ -70,6 +72,8 @@ class AdminStats {
       catalogWorks: n('catalogWorks'),
       addedByAdmin: n('addedByAdmin'),
       chapterBooks: n('chapterBooks'),
+      chapterAuthors: n('chapterAuthors'),
+      chapterSeries: n('chapterSeries'),
       openReports: n('openReports'),
       isbnLookups: n('isbnLookups'),
       searches: n('searches'),
@@ -83,6 +87,8 @@ class AdminStats {
 
   /// Books in your own catalogue (`chapter_works`), apart from Hardcover's.
   final int chapterBooks;
+  final int chapterAuthors;
+  final int chapterSeries;
   final int openReports;
 
   /// Last 7 days.
@@ -147,25 +153,5 @@ class AdminBookInput {
     'publisher': ?publisher,
     'format': ?format,
     for (final f in clear) f: null,
-  };
-
-  /// The `fields` of `chapterUpsertBook`, for a new book in your own
-  /// catalogue: its series as a list and its first edition as `edition`.
-  Map<String, Object?> toChapterFields() => {
-    'title': ?title,
-    'subtitle': ?subtitle,
-    'authors': ?authors,
-    'description': ?description,
-    'firstPublishedDate': ?firstPublishedDate,
-    'language': ?language,
-    'genres': ?genres,
-    if (seriesName != null)
-      'series': [
-        {'name': seriesName, 'position': seriesPosition},
-      ],
-    'coverUrl': ?coverUrl,
-    'pageCount': ?pageCount,
-    if (isbn != null || publisher != null)
-      'edition': {'isbn': ?isbn, 'publisher': ?publisher, 'format': format ?? 'paperback'},
   };
 }
