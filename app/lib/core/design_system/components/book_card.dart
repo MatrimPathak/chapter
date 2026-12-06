@@ -8,6 +8,7 @@ import '../tokens/chapter_tokens.dart';
 import 'badges.dart';
 import 'book_cover.dart';
 import 'chapter_button.dart';
+import 'chapter_images.dart';
 import 'chapter_progress.dart';
 import 'chapter_surfaces.dart';
 
@@ -281,12 +282,19 @@ class ContinueReadingCard extends StatelessWidget {
             child: ExcludeSemantics(
               child: ImageFiltered(
                 imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.decal),
-                child: CachedNetworkImage(
-                  imageUrl: url,
-                  fit: BoxFit.cover,
-                  fadeInDuration: ChapterMotion.fast,
-                  errorWidget: (_, _, _) => const SizedBox.shrink(),
-                ),
+                child: switch (ChapterImages.maybeOf(context)) {
+                  final swapped? => Image(
+                    image: swapped(url),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                  null => CachedNetworkImage(
+                    imageUrl: url,
+                    fit: BoxFit.cover,
+                    fadeInDuration: ChapterMotion.fast,
+                    errorWidget: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                },
               ),
             ),
           ),

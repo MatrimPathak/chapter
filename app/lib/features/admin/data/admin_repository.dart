@@ -8,10 +8,17 @@ class AdminRepository {
 
   final CatalogRemote _remote;
 
-  /// Adds a book ([workId] `null`) or corrects one. Returns the work id.
-  Future<String> saveBook(AdminBookInput input, {String? workId}) async {
+  /// Adds a book to your own catalogue (`chapter_works`), apart from the
+  /// Hardcover catalog. Returns its id. Readers don't see it yet.
+  Future<String> addBook(AdminBookInput input) async {
+    final res = await _remote.call('chapterUpsertBook', {'fields': input.toChapterFields()});
+    return (res['work'] as Map<String, dynamic>)['id'] as String;
+  }
+
+  /// Corrects book [workId] of the Hardcover catalog. Returns the work id.
+  Future<String> correctBook(AdminBookInput input, {required String workId}) async {
     final res = await _remote.call('adminUpsertWork', {
-      'workId': ?workId,
+      'workId': workId,
       'fields': input.toFields(),
     });
     return (res['work'] as Map<String, dynamic>)['id'] as String;

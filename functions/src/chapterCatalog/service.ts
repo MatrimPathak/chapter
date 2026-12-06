@@ -1,0 +1,993 @@
+/**
+ * Adds, edits and finds books, authors and series in Chapter's own catalogue
+ * (see store.ts). It never touches the provider catalog, so an ISBN
+ * Hardcover already has is no conflict here: only another book of Chapter's
+ * catalogue can hold it.
+ */
+import { AdminError } from "../admin/service";
+import { uuidv7 } from "../catalog/ids";
+import { isbn13To10, normalizeIsbn } from "../catalog/isbn";
+import {
+  CHAPTER_SOURCE,
+  type CatalogAuthorRef,
+  type CatalogSeriesRef,
+  type EditionFormat,
+} from "../catalog/types";
+import { richValues, type RichDocument } from "./rich";
+import {
+  ChapterIsbnTaken,
+  type ChapterAuthor,
+  type ChapterBook,
+  type ChapterEdition,
+  type ChapterKind,
+  type Contributor,
+  type ChapterSeries,
+  type ChapterStore,
+} from "./store";
+
+// ─── Inputs (absent fields are left as they are; null clears) ───
+
+export interface SeriesLinkInput {
+  name: string;
+  position: number | null;
+  /** How the number is shown when it isn't plain, e.g. "0.5" or "1-3". */
+  label?: string | null;
+  /** A main entry (counted in the series); defaults to a whole number. */
+  isPrimary?: boolean;
+  /** The series meant, when several share the name; "new" for a new one. */
+  seriesId?: string;
+}
+
+/** A name, or a name with the author meant (an id, or "new" for a new one). */
+export type AuthorLinkInput = string | { name: string; id: string };
+
+/** One of several records sharing a typed name. */
+export interface NameChoice {
+  id: string;
+  name: string;
+  /** What tells it apart: a note, life dates or a description. */
+  detail: string | null;
+  bookCount: number;
+}
+
+export interface EditionInput {
+  format?: EditionFormat;
+  isbn?: string | null;
+  publisher?: string | null;
+  publishedDate?: string | null;
+  pageCount?: number | null;
+  audioDurationSec?: number | null;
+  language?: string | null;
+  coverUrl?: string | null;
+  contributors?: Contributor[];
+  /** This edition's own; null or empty falls back to the book's. */
+  title?: string | null;
+  subtitle?: string | null;
+  description?: string | null;
+  descriptionRich?: RichDocument | null;
+}
+
+export interface BookInput {
+  title?: string;
+  subtitle?: string | null;
+  authors?: AuthorLinkInput[];
+  description?: string | null;
+  /** Wins over [description], which then holds its plain text. */
+  descriptionRich?: RichDocument | null;
+  firstPublishedDate?: string | null;
+  language?: string | null;
+  genres?: string[];
+  tropes?: string[];
+  moods?: string[];
+  series?: SeriesLinkInput[];
+  coverUrl?: string | null;
+  pageCount?: number | null;
+  defaultEditionId?: string | null;
+  /** When adding a book: its editions, the first becoming the default. */
+  editions?: EditionInput[];
+  /** When adding a book: one edition (what the app sends). */
+  edition?: EditionInput;
+}
+
+export interface AuthorInput {
+  name?: string;
+  disambiguation?: string | null;
+  bio?: string | null;
+  bioRich?: RichDocument | null;
+  photoUrl?: string | null;
+  photoCredit?: string | null;
+  birthDate?: string | null;
+  deathDate?: string | null;
+}
+
+export interface SeriesInput {
+  name?: string;
+  description?: string | null;
+  descriptionRich?: RichDocument | null;
+  isCompleted?: boolean | null;
+  plannedCount?: number | null;
+}
+
+// ─── Outputs ───
+
+/** What the admin tools get back: a record without its search fields. */
+export type BookView = Omit<ChapterBook, "searchKeys">;
+export type AuthorView = Omit<ChapterAuthor, "searchKeys" | "nameKey">;
+export type SeriesView = Omit<ChapterSeries, "searchKeys" | "nameKey">;
+
+/** A book in a list: an author's books, a series' entries, search results. */
+export interface BookSummary {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  coverUrl: string | null;
+  firstPublishedYear: number | null;
+  seriesName: string | null;
+  seriesPosition: number | null;
+  pageCount: number | null;
+}
+
+export interface AuthorPage {
+  author: AuthorView;
+  /** Oldest first. */
+  books: BookSummary[];
+}
+
+export interface SeriesEntry {
+  book: BookSummary;
+  position: number | null;
+  positionLabel: string | null;
+  isPrimary: boolean;
+}
+
+export interface SeriesPage {
+  series: SeriesView;
+  /** In reading order; unnumbered last. */
+  entries: SeriesEntry[];
+  primaryCount: number;
+  /** The author of most main entries. */
+  author: string | null;
+}
+
+const MAX_EDITIONS = 50;
+const MAX_RESULTS = 50;
+/** An author or series with more books than this isn't listed in full. */
+const MAX_LINKED = 500;
+/** Longer words are matched on their first letters only. */
+const MAX_KEY_LENGTH = 20;
+const MAX_KEYS = 400;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOT_FOUND = {
+  books: "That book isn't in your catalogue.",
+  authors: "That author isn't in your catalogue.",
+  series: "That series isn't in your catalogue.",
+} as const;
+
+export class ChapterCatalogService {
+  constructor(
+    private readonly store: ChapterStore,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  // ─── Books ───
+
+  /** Adds a book ([id] absent) or edits one. */
+  async upsertBook(
+    admin: string,
+    id: string | undefined,
+    input: BookInput,
+  ): Promise<BookView> {
+    const at = this.now().toISOString();
+    let book: ChapterBook;
+    if (id) {
+      book = await this.mustGet("books", id);
+    } else {
+      const title = input.title?.trim();
+      if (!title)
+        throw new AdminError("invalid-argument", "A title is needed.");
+      book = {
+        id: uuidv7(this.now().getTime()),
+        title,
+        subtitle: null,
+        authors: [],
+        description: null,
+        descriptionRich: null,
+        firstPublishedDate: null,
+        language: null,
+        genres: [],
+        series: [],
+        coverUrl: null,
+        pageCount: null,
+        defaultEditionId: null,
+        editions: [],
+        providerIds: {},
+        provenance: {},
+        refreshedAt: at,
+        addedByAdmin: true,
+        tropes: [],
+        moods: [],
+        authorIds: [],
+        seriesIds: [],
+        createdAt: at,
+        createdBy: admin,
+        updatedAt: at,
+        updatedBy: admin,
+        searchKeys: [],
+      };
+    }
+    await this.applyBookInput(book, input, admin, at);
+    const firsts = input.editions ?? (input.edition ? [input.edition] : []);
+    if (!id && firsts.length > MAX_EDITIONS)
+      throw new AdminError(
+        "invalid-argument",
+        `A book can have at most ${MAX_EDITIONS} editions.`,
+      );
+    if (!id)
+      for (const e of firsts) {
+        // An edition without its own cover shows the book's, so a later
+        // change to the book's cover reaches it: none is copied here.
+        // One at a time: each checks its ISBN against the ones before it.
+        const edition = await this.editionFrom(book, undefined, e); // NOSONAR
+        book.editions.push(edition);
+        book.defaultEditionId ??= edition.id;
+      }
+    // A new book's page count, language and cover come from its first
+    // edition when the book itself doesn't give them.
+    const lead = !id ? book.editions[0] : undefined;
+    if (lead) {
+      book.pageCount ??= lead.pageCount ?? null;
+      book.language ??= lead.language ?? null;
+      book.coverUrl ??= lead.coverUrl ?? null;
+    }
+    return viewOfBook(await this.saveBook(book, admin, at));
+  }
+
+  /** Adds an edition ([editionId] absent) to a book, or edits one. */
+  async saveEdition(
+    admin: string,
+    workId: string,
+    editionId: string | undefined,
+    input: EditionInput,
+  ): Promise<BookView> {
+    const book = await this.mustGet("books", workId);
+    const at = this.now().toISOString();
+    const index = editionId
+      ? book.editions.findIndex((e) => e.id === editionId)
+      : -1;
+    if (editionId && index < 0)
+      throw new AdminError("not-found", "That edition isn't on this book.");
+    if (!editionId && book.editions.length >= MAX_EDITIONS)
+      throw new AdminError(
+        "failed-precondition",
+        `A book can have at most ${MAX_EDITIONS} editions.`,
+      );
+    const edition = await this.editionFrom(
+      book,
+      index >= 0 ? book.editions[index] : undefined,
+      input,
+    );
+    if (index >= 0) book.editions[index] = edition;
+    else book.editions.push(edition);
+    book.defaultEditionId ??= edition.id;
+    return viewOfBook(await this.saveBook(book, admin, at));
+  }
+
+  async removeEdition(
+    admin: string,
+    workId: string,
+    editionId: string,
+  ): Promise<BookView> {
+    const book = await this.mustGet("books", workId);
+    if (!book.editions.some((e) => e.id === editionId))
+      throw new AdminError("not-found", "That edition isn't on this book.");
+    book.editions = book.editions.filter((e) => e.id !== editionId);
+    if (book.defaultEditionId === editionId)
+      book.defaultEditionId = book.editions[0]?.id ?? null;
+    return viewOfBook(
+      await this.saveBook(book, admin, this.now().toISOString()),
+    );
+  }
+
+  // ─── Authors and series ───
+
+  /** Adds an author ([id] absent) or edits one; a new name reaches their books. */
+  async upsertAuthor(
+    admin: string,
+    id: string | undefined,
+    input: AuthorInput,
+  ): Promise<AuthorView> {
+    const at = this.now().toISOString();
+    const author = id
+      ? await this.mustGet("authors", id)
+      : this.newAuthor(admin, at, requireName(input.name));
+    const renamed =
+      input.name !== undefined && input.name.trim() !== author.name;
+    if (input.name !== undefined) setName(author, requireName(input.name));
+    for (const f of ["disambiguation", "photoUrl", "photoCredit"] as const)
+      if (input[f] !== undefined) author[f] = clean(input[f]);
+    const bio = richValues(input.bio, input.bioRich);
+    if (bio) {
+      author.bio = bio.plain;
+      author.bioRich = bio.rich;
+    }
+    if (input.birthDate !== undefined) author.birthDate = input.birthDate;
+    if (input.deathDate !== undefined) author.deathDate = input.deathDate;
+    stamp(author, admin, at);
+    await this.store.saveAuthor(author);
+    if (id && renamed) {
+      const books = await this.allLinkedBooks("authorIds", id);
+      await Promise.all(
+        books.map((book) => {
+          book.authors = book.authors.map((a) =>
+            a.id === id ? { ...a, name: author.name } : a,
+          );
+          return this.saveBook(book, admin, at);
+        }),
+      );
+    }
+    return viewOfNamed(author);
+  }
+
+  /** Every book linked to [id], read [MAX_LINKED] at a time. */
+  private async allLinkedBooks(
+    field: "authorIds" | "seriesIds",
+    id: string,
+  ): Promise<ChapterBook[]> {
+    const all: ChapterBook[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await this.store.booksLinkedTo(field, id, MAX_LINKED, after);
+      all.push(...page);
+      if (page.length < MAX_LINKED) return all;
+      after = page.at(-1)!.id;
+    }
+  }
+
+  /** Adds a series ([id] absent) or edits one; a new name reaches its books. */
+  async upsertSeries(
+    admin: string,
+    id: string | undefined,
+    input: SeriesInput,
+  ): Promise<SeriesView> {
+    const at = this.now().toISOString();
+    const series = id
+      ? await this.mustGet("series", id)
+      : this.newSeries(admin, at, requireName(input.name));
+    const renamed =
+      input.name !== undefined && input.name.trim() !== series.name;
+    if (input.name !== undefined) setName(series, requireName(input.name));
+    const description = richValues(input.description, input.descriptionRich);
+    if (description) {
+      series.description = description.plain;
+      series.descriptionRich = description.rich;
+    }
+    if (input.isCompleted !== undefined) series.isCompleted = input.isCompleted;
+    if (input.plannedCount !== undefined)
+      series.plannedCount = input.plannedCount;
+    stamp(series, admin, at);
+    await this.store.saveSeries(series);
+    if (id && renamed) {
+      const books = await this.allLinkedBooks("seriesIds", id);
+      await Promise.all(
+        books.map((book) => {
+          book.series = book.series.map((s) =>
+            s.seriesId === id ? { ...s, name: series.name } : s,
+          );
+          return this.saveBook(book, admin, at);
+        }),
+      );
+    }
+    return viewOfNamed(series);
+  }
+
+  // ─── Deleting ───
+
+  /**
+   * Deletes a book, freeing its ISBNs, or an author or series that no book
+   * names (otherwise refused, saying how many do). Permanent.
+   */
+  async remove(kind: ChapterKind, id: string): Promise<void> {
+    await this.mustGet(kind, id);
+    if (kind === "books") return this.store.deleteBook(id);
+    const field = kind === "authors" ? "authorIds" : "seriesIds";
+    const linked = await this.store.booksLinkedTo(field, id, MAX_LINKED);
+    if (linked.length > 0) {
+      const what = kind === "authors" ? "this author" : "this series";
+      const books =
+        linked.length === 1 ? "1 book names" : `${linked.length} books name`;
+      throw new AdminError(
+        "failed-precondition",
+        `${books} ${what}. Take ${what} off ${linked.length === 1 ? "it" : "them"} first.`,
+      );
+    }
+    await this.store.deleteRecord(kind, id);
+  }
+
+  // ─── Reading ───
+
+  async getBook(id: string): Promise<BookView> {
+    return viewOfBook(await this.mustGet("books", id));
+  }
+
+  async getAuthor(id: string): Promise<AuthorPage> {
+    const author = await this.mustGet("authors", id);
+    const books = await this.store.booksLinkedTo("authorIds", id, MAX_LINKED);
+    books.sort(
+      (a, b) =>
+        (a.firstPublishedDate ?? "9999").localeCompare(
+          b.firstPublishedDate ?? "9999",
+        ) || a.title.localeCompare(b.title),
+    );
+    return {
+      author: viewOfNamed(author),
+      books: books.map((book) => summaryOf(book)),
+    };
+  }
+
+  async getSeries(id: string): Promise<SeriesPage> {
+    const series = await this.mustGet("series", id);
+    const books = await this.store.booksLinkedTo("seriesIds", id, MAX_LINKED);
+    const entries: SeriesEntry[] = books
+      .map((book) => {
+        const link = book.series.find((s) => s.seriesId === id)!;
+        return {
+          book: summaryOf(book, link),
+          position: link.position,
+          positionLabel: link.positionLabel,
+          isPrimary: link.isPrimary,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (a.position ?? Infinity) - (b.position ?? Infinity) ||
+          a.book.title.localeCompare(b.book.title),
+      );
+    const counts = new Map<string, number>();
+    for (const e of entries)
+      if (e.isPrimary)
+        for (const name of e.book.authors)
+          counts.set(name, (counts.get(name) ?? 0) + 1);
+    const author = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return {
+      series: viewOfNamed(series),
+      entries,
+      primaryCount: entries.filter((e) => e.isPrimary).length,
+      author,
+    };
+  }
+
+  /**
+   * Books, authors or series matching [text]: the start of words in their
+   * name (for books: title, subtitle, authors and series), every word typed.
+   * For books an ISBN or id finds that book. Empty text lists the newest.
+   */
+  async find(
+    kind: ChapterKind,
+    text: string,
+  ): Promise<BookView[] | AuthorView[] | SeriesView[]> {
+    const view = (r: ChapterBook | ChapterAuthor | ChapterSeries) =>
+      kind === "books"
+        ? viewOfBook(r as ChapterBook)
+        : viewOfNamed(r as ChapterAuthor | ChapterSeries);
+    const query = text.trim();
+    if (!query)
+      return (await this.store.listNewest(kind, MAX_RESULTS)).map(
+        view,
+      ) as never;
+    if (UUID.test(query)) {
+      const r = await this.store.get(kind, query.toLowerCase());
+      return (r ? [view(r)] : []) as never;
+    }
+    if (kind === "books") {
+      const isbn = normalizeIsbn(query);
+      if (isbn) {
+        const hit = await this.store.findByIsbn(isbn);
+        const book = hit ? await this.store.get("books", hit.workId) : null;
+        return book ? [viewOfBook(book)] : [];
+      }
+    }
+    const tokens = words(query).map((w) => w.slice(0, MAX_KEY_LENGTH));
+    if (tokens.length === 0) return [];
+    const longest = tokens.reduce(
+      (a, b) => (b.length > a.length ? b : a),
+      tokens[0]!,
+    );
+    const candidates = await this.store.findByKey(kind, longest, 200);
+    return candidates
+      .filter((r) => tokens.every((t) => r.searchKeys.includes(t)))
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+      .slice(0, MAX_RESULTS)
+      .map(view) as never;
+  }
+
+  count(kind: ChapterKind): Promise<number> {
+    return this.store.count(kind);
+  }
+
+  // ─── Internals ───
+
+  private async mustGet<K extends ChapterKind>(kind: K, id: string) {
+    const r = await this.store.get(kind, id);
+    if (!r) throw new AdminError("not-found", NOT_FOUND[kind]);
+    return r;
+  }
+
+  private async applyBookInput(
+    book: ChapterBook,
+    input: BookInput,
+    admin: string,
+    at: string,
+  ): Promise<void> {
+    const mark = (field: string) => {
+      book.provenance[field] = { provider: CHAPTER_SOURCE, fetchedAt: at };
+    };
+    if (input.title !== undefined) {
+      const title = input.title.trim();
+      if (!title)
+        throw new AdminError("invalid-argument", "A title is needed.");
+      book.title = title;
+      mark("title");
+    }
+    for (const f of [
+      "subtitle",
+      "firstPublishedDate",
+      "language",
+      "coverUrl",
+    ] as const) {
+      if (input[f] === undefined) continue;
+      book[f] = clean(input[f]);
+      mark(f);
+    }
+    const description = richValues(input.description, input.descriptionRich);
+    if (description) {
+      book.description = description.plain;
+      book.descriptionRich = description.rich;
+      mark("description");
+    }
+    if (input.pageCount !== undefined) {
+      book.pageCount = input.pageCount;
+      mark("pageCount");
+    }
+    if (input.genres !== undefined) {
+      book.genres = cleanList(input.genres);
+      mark("genres");
+    }
+    if (input.tropes !== undefined) book.tropes = cleanList(input.tropes);
+    if (input.moods !== undefined) book.moods = cleanList(input.moods);
+    if (input.authors !== undefined) {
+      book.authors = await this.linkAuthors(book, input.authors, admin, at);
+      mark("authors");
+    }
+    if (input.series !== undefined) {
+      book.series = await this.linkSeries(book, input.series, admin, at);
+      mark("series");
+    }
+    if (input.defaultEditionId !== undefined)
+      setDefaultEdition(book, input.defaultEditionId);
+  }
+
+  /**
+   * Each author linked: the one picked by id; else the book's author of that
+   * name; else the only one of that name; else a new one. A name several
+   * authors share, with none picked, is refused with them as choices.
+   */
+  private async linkAuthors(
+    book: ChapterBook,
+    links: AuthorLinkInput[],
+    admin: string,
+    at: string,
+  ): Promise<CatalogAuthorRef[]> {
+    const current = book.authors.map((a) => ({ id: a.id, name: a.name }));
+    const resolve = (typed: string, picked: string | undefined) =>
+      this.resolveName("authors", current, typed, picked, admin, at);
+    const out: CatalogAuthorRef[] = [];
+    for (const link of links) {
+      const typed = (typeof link === "string" ? link : link.name).trim();
+      if (!typed) continue;
+      const picked = typeof link === "string" ? undefined : link.id;
+      // One at a time: a name typed twice must make one author, not two.
+      const record = await resolve(typed, picked); // NOSONAR
+      if (out.some((a) => a.id === record.id)) continue;
+      out.push({ id: record.id, name: record.name });
+    }
+    return out;
+  }
+
+  /** The author or series meant by [typed] (see linkAuthors). */
+  private async resolveName(
+    kind: "authors" | "series",
+    current: { id: string | null | undefined; name: string }[],
+    typed: string,
+    picked: string | undefined,
+    admin: string,
+    at: string,
+  ): Promise<{ id: string; name: string }> {
+    const create = async () => {
+      if (kind === "authors") {
+        const a = this.newAuthor(admin, at, typed);
+        await this.store.saveAuthor(a);
+        return a;
+      }
+      const s = this.newSeries(admin, at, typed);
+      await this.store.saveSeries(s);
+      return s;
+    };
+    if (picked === "new") return create();
+    if (picked) return this.mustGet(kind, picked);
+    const key = nameKeyOf(typed);
+    const linked = current.find((r) => r.id && nameKeyOf(r.name) === key);
+    if (linked) return { id: linked.id!, name: linked.name };
+    const found = (await this.store.findByName(kind, key)) as (
+      ChapterAuthor | ChapterSeries
+    )[];
+    if (found.length === 0) return create();
+    if (found.length === 1) return found[0]!;
+    const field = kind === "authors" ? "authorIds" : "seriesIds";
+    found.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const choices: NameChoice[] = await Promise.all(
+      found.map(async (r) => ({
+        id: r.id,
+        name: r.name,
+        detail: detailOf(r),
+        bookCount: (await this.store.booksLinkedTo(field, r.id, MAX_LINKED))
+          .length,
+      })),
+    );
+    const what = kind === "authors" ? "authors" : "series";
+    throw new AdminError(
+      "failed-precondition",
+      `There are ${found.length} ${what} called “${found[0]!.name}”. Choose which one you mean.`,
+      { ambiguous: { field: kind, name: typed, choices } },
+    );
+  }
+
+  private async linkSeries(
+    book: ChapterBook,
+    links: SeriesLinkInput[],
+    admin: string,
+    at: string,
+  ): Promise<CatalogSeriesRef[]> {
+    const current = book.series.map((s) => ({ id: s.seriesId, name: s.name }));
+    const resolve = (typed: string, picked: string | undefined) =>
+      this.resolveName("series", current, typed, picked, admin, at);
+    const out: CatalogSeriesRef[] = [];
+    for (const link of links) {
+      const name = link.name.trim();
+      if (!name) continue;
+      // One at a time: a name typed twice must make one series, not two.
+      const record = await resolve(name, link.seriesId); // NOSONAR
+      if (out.some((s) => s.seriesId === record.id)) continue;
+      out.push({
+        seriesId: record.id,
+        name: record.name,
+        position: link.position,
+        positionLabel: clean(link.label) ?? positionLabelOf(link.position),
+        isPrimary:
+          link.isPrimary ??
+          (link.position !== null && Number.isInteger(link.position)),
+      });
+    }
+    return out;
+  }
+
+  private async editionFrom(
+    book: ChapterBook,
+    previous: ChapterEdition | undefined,
+    input: EditionInput,
+  ): Promise<ChapterEdition> {
+    const edition: ChapterEdition = previous
+      ? structuredClone(previous)
+      : {
+          id: uuidv7(this.now().getTime()),
+          workId: book.id,
+          format: "paperback",
+          isbn10: null,
+          isbn13: null,
+          publisher: null,
+          publishedDate: null,
+          pageCount: null,
+          audioDurationSec: null,
+          language: null,
+          coverUrl: null,
+          providerIds: {},
+          title: null,
+          subtitle: null,
+          description: null,
+          descriptionRich: null,
+          contributors: [],
+        };
+    applyEditionFields(edition, input);
+    if (input.isbn !== undefined)
+      await this.setIsbn(book, edition, input.isbn?.trim() ?? "");
+    return edition;
+  }
+
+  /**
+   * Gives [edition] the ISBN [raw] (none when blank), refused when another
+   * edition of [book] or another book already has it.
+   */
+  private async setIsbn(
+    book: ChapterBook,
+    edition: ChapterEdition,
+    raw: string,
+  ): Promise<void> {
+    if (!raw) {
+      edition.isbn13 = null;
+      edition.isbn10 = null;
+      return;
+    }
+    const isbn13 = normalizeIsbn(raw);
+    if (!isbn13) throw new AdminError("invalid-argument", "Invalid ISBN.");
+    if (book.editions.some((e) => e.id !== edition.id && e.isbn13 === isbn13))
+      throw new AdminError(
+        "already-exists",
+        `Another edition of this book already has ISBN ${isbn13}.`,
+      );
+    const owner = await this.store.findByIsbn(isbn13);
+    if (owner && owner.workId !== book.id)
+      throw await this.isbnTaken(isbn13, owner.workId);
+    edition.isbn13 = isbn13;
+    edition.isbn10 = isbn13To10(isbn13);
+  }
+
+  /** Saves [book] with its links, search keys and stamp brought up to date. */
+  private async saveBook(
+    book: ChapterBook,
+    admin: string,
+    at: string,
+  ): Promise<ChapterBook> {
+    book.authorIds = book.authors.flatMap((a) => (a.id ? [a.id] : []));
+    book.seriesIds = book.series.flatMap((s) =>
+      s.seriesId ? [s.seriesId] : [],
+    );
+    book.searchKeys = searchKeysOf([
+      book.title,
+      book.subtitle ?? "",
+      ...book.authors.map((a) => a.name),
+      ...book.series.map((s) => s.name),
+      ...book.editions.map((e) => e.title ?? ""),
+      ...book.editions.flatMap((e) =>
+        (e.contributors ?? []).map((c) => c.name),
+      ),
+    ]);
+    book.refreshedAt = at;
+    book.updatedAt = at;
+    book.updatedBy = admin;
+    try {
+      await this.store.saveBook(book);
+    } catch (e) {
+      // Another admin saved the same ISBN in the meantime.
+      if (e instanceof ChapterIsbnTaken)
+        throw await this.isbnTaken(e.isbn13, e.workId);
+      throw e;
+    }
+    return book;
+  }
+
+  private async isbnTaken(isbn13: string, ownerId: string) {
+    const owner = await this.store.get("books", ownerId);
+    const name = owner ? `“${owner.title}”` : "Another book";
+    return new AdminError(
+      "already-exists",
+      `${name} in your catalogue already has ISBN ${isbn13}. Open that book to edit it instead.`,
+    );
+  }
+
+  private newAuthor(admin: string, at: string, name: string): ChapterAuthor {
+    const author: ChapterAuthor = {
+      id: uuidv7(this.now().getTime()),
+      name: "",
+      nameKey: "",
+      disambiguation: null,
+      bio: null,
+      bioRich: null,
+      photoUrl: null,
+      photoCredit: null,
+      birthDate: null,
+      deathDate: null,
+      createdAt: at,
+      createdBy: admin,
+      updatedAt: at,
+      updatedBy: admin,
+      searchKeys: [],
+    };
+    setName(author, name);
+    return author;
+  }
+
+  private newSeries(admin: string, at: string, name: string): ChapterSeries {
+    const series: ChapterSeries = {
+      id: uuidv7(this.now().getTime()),
+      name: "",
+      nameKey: "",
+      description: null,
+      descriptionRich: null,
+      isCompleted: null,
+      plannedCount: null,
+      createdAt: at,
+      createdBy: admin,
+      updatedAt: at,
+      updatedBy: admin,
+      searchKeys: [],
+    };
+    setName(series, name);
+    return series;
+  }
+}
+
+// ─── Helpers ───
+
+function clean(s: string | null | undefined): string | null {
+  return s?.trim() || null;
+}
+
+function cleanList(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of values) {
+    const t = v.trim();
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+/** Names trimmed, empty ones dropped, each name and role once. */
+function cleanContributors(list: Contributor[]): Contributor[] {
+  const seen = new Set<string>();
+  const out: Contributor[] = [];
+  for (const c of list) {
+    const name = c.name.trim();
+    const key = `${c.role}:${nameKeyOf(name)}`;
+    if (name && !seen.has(key)) {
+      seen.add(key);
+      out.push({ name, role: c.role });
+    }
+  }
+  return out;
+}
+
+function detailOf(r: ChapterAuthor | ChapterSeries): string | null {
+  if ("bio" in r) {
+    if (r.disambiguation) return r.disambiguation;
+    const born = r.birthDate?.slice(0, 4);
+    const died = r.deathDate?.slice(0, 4);
+    if (born || died) return `${born ?? "?"}–${died ?? ""}`;
+    return r.bio ? r.bio.slice(0, 80) : null;
+  }
+  return r.description ? r.description.slice(0, 80) : null;
+}
+
+function requireName(name: string | undefined): string {
+  const n = name?.trim();
+  if (!n) throw new AdminError("invalid-argument", "A name is needed.");
+  return n;
+}
+
+function setName(r: ChapterAuthor | ChapterSeries, name: string): void {
+  r.name = name.trim();
+  r.nameKey = nameKeyOf(name);
+  r.searchKeys = searchKeysOf([r.name]);
+}
+
+function stamp(r: ChapterAuthor | ChapterSeries, admin: string, at: string) {
+  r.updatedAt = at;
+  r.updatedBy = admin;
+}
+
+function nameOf(r: ChapterBook | ChapterAuthor | ChapterSeries): string {
+  return "title" in r ? r.title : r.name;
+}
+
+/** "3", "2.5", or null: how a series number is shown. */
+export function positionLabelOf(position: number | null): string | null {
+  if (position === null) return null;
+  return Number.isInteger(position)
+    ? String(position)
+    : String(Number(position.toFixed(2)));
+}
+
+/** Copies [input]'s fields other than the ISBN onto [edition]. */
+function applyEditionFields(edition: ChapterEdition, input: EditionInput) {
+  edition.contributors ??= [];
+  edition.title ??= null;
+  edition.subtitle ??= null;
+  edition.description ??= null;
+  edition.descriptionRich ??= null;
+  if (input.title !== undefined) edition.title = clean(input.title);
+  if (input.subtitle !== undefined) edition.subtitle = clean(input.subtitle);
+  const description = richValues(input.description, input.descriptionRich);
+  if (description) {
+    edition.description = description.plain;
+    edition.descriptionRich = description.rich;
+  }
+  if (input.format !== undefined) edition.format = input.format;
+  for (const f of [
+    "publisher",
+    "publishedDate",
+    "language",
+    "coverUrl",
+  ] as const)
+    if (input[f] !== undefined) edition[f] = clean(input[f]);
+  if (input.pageCount !== undefined) edition.pageCount = input.pageCount;
+  if (input.audioDurationSec !== undefined)
+    edition.audioDurationSec = input.audioDurationSec;
+  if (input.contributors !== undefined)
+    edition.contributors = cleanContributors(input.contributors);
+}
+
+/** Makes [id] the book's default edition; null means its first. */
+function setDefaultEdition(book: ChapterBook, id: string | null) {
+  if (id !== null && !book.editions.some((e) => e.id === id))
+    throw new AdminError(
+      "invalid-argument",
+      "The default edition must be one of the book's editions.",
+    );
+  book.defaultEditionId = id ?? book.editions[0]?.id ?? null;
+}
+
+/** A name lower-cased, without accents, punctuation or extra spaces. */
+export function nameKeyOf(name: string): string {
+  return words(name).join(" ");
+}
+
+/** [r] without the fields only the server's lookups use. */
+function without<T extends object, K extends keyof T>(
+  r: T,
+  ...keys: K[]
+): Omit<T, K> {
+  const hidden = new Set<PropertyKey>(keys);
+  return Object.fromEntries(
+    Object.entries(r).filter(([k]) => !hidden.has(k)),
+  ) as Omit<T, K>;
+}
+
+function viewOfBook(book: ChapterBook): BookView {
+  return without(book, "searchKeys");
+}
+
+function viewOfNamed<T extends ChapterAuthor | ChapterSeries>(
+  r: T,
+): Omit<T, "searchKeys" | "nameKey"> {
+  return without(r, "searchKeys", "nameKey");
+}
+
+function summaryOf(book: ChapterBook, link?: CatalogSeriesRef): BookSummary {
+  const series = link ?? book.series.find((s) => s.isPrimary) ?? book.series[0];
+  const year = Number(book.firstPublishedDate?.slice(0, 4));
+  return {
+    id: book.id,
+    title: book.title,
+    subtitle: book.subtitle,
+    authors: book.authors.map((a) => a.name),
+    coverUrl: book.coverUrl,
+    firstPublishedYear: Number.isFinite(year) && year > 0 ? year : null,
+    seriesName: series?.name ?? null,
+    seriesPosition: series?.position ?? null,
+    pageCount: book.pageCount,
+  };
+}
+
+/** Lower-case words without accents or punctuation. */
+export function words(text: string): string[] {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 0);
+}
+
+/** Every prefix (from 2 letters, up to 20) of every word, plus one-letter words whole. */
+export function searchKeysOf(texts: string[]): string[] {
+  const keys = new Set<string>();
+  for (const word of words(texts.join(" "))) {
+    const w = word.slice(0, MAX_KEY_LENGTH);
+    if (w.length === 1) keys.add(w);
+    for (let i = 2; i <= w.length; i++) keys.add(w.slice(0, i));
+  }
+  return [...keys].slice(0, MAX_KEYS);
+}

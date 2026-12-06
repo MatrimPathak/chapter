@@ -14,11 +14,13 @@ import '../../series_progress/domain/series_progress.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
+import 'cover_palette.dart';
 
 /// A series at a glance: its covers, author and facts (books, complete or
 /// ongoing, years, length, readers' rating), where the reader stands and
 /// what to read next, what it's about, then every book in reading order
 /// with its year, length, rating and blurb. Novellas and extras come last.
+/// The page takes its colours from book 1's cover.
 class SeriesScreen extends ConsumerWidget {
   const SeriesScreen({required this.seriesId, super.key});
 
@@ -28,22 +30,31 @@ class SeriesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final series = ref.watch(seriesDetailProvider(seriesId));
-    return Scaffold(
-      appBar: AppBar(),
-      body: series.when(
-        data: (s) => _SeriesView(series: s),
-        loading: () => LoadingState(label: l10n.loading),
-        error: (error, _) => error is NotFoundFailure
-            ? EmptyState(
-                icon: Icons.collections_bookmark_outlined,
-                title: l10n.seriesReadingOrder,
-                body: l10n.seriesUnavailable,
-              )
-            : ErrorState(
-                message: catalogErrorMessage(l10n, error),
-                retryLabel: l10n.retry,
-                onRetry: () => ref.invalidate(seriesDetailProvider(seriesId)),
-              ),
+    // Book 1's cover (the one on top of the header) sets the colours of the
+    // whole page, as a book's cover does on its page.
+    final first = switch (series.value) {
+      final s? => SeriesFacts.of(s, year: ref.watch(clockProvider).now().year).main.firstOrNull,
+      null => null,
+    };
+    return CoverThemed(
+      coverUrl: first == null ? null : coverOf(first.work, watchLibraryCovers(ref)),
+      child: Scaffold(
+        appBar: AppBar(),
+        body: series.when(
+          data: (s) => _SeriesView(series: s),
+          loading: () => LoadingState(label: l10n.loading),
+          error: (error, _) => error is NotFoundFailure
+              ? EmptyState(
+                  icon: Icons.collections_bookmark_outlined,
+                  title: l10n.seriesReadingOrder,
+                  body: l10n.seriesUnavailable,
+                )
+              : ErrorState(
+                  message: catalogErrorMessage(l10n, error),
+                  retryLabel: l10n.retry,
+                  onRetry: () => ref.invalidate(seriesDetailProvider(seriesId)),
+                ),
+        ),
       ),
     );
   }

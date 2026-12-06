@@ -9,7 +9,7 @@
   "hosting": {
     "public": "admin-web/dist",
     "ignore": ["**/.*", "**/*.map"],
-    "predeploy": ["npm --prefix \"$PROJECT_DIR/admin-web\" ci", "npm --prefix \"$PROJECT_DIR/admin-web\" run build"],
+    "predeploy": ["npm --prefix \"$PROJECT_DIR/admin-web\" ci", "npm --prefix \"$PROJECT_DIR/admin-web\" run build:deploy"],
     "rewrites": [{ "source": "**", "destination": "/index.html" }],
     "headers": [
       {

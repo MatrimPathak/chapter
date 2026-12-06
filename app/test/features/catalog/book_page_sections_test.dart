@@ -164,10 +164,35 @@ void main() {
     expect(find.text('Writes books.'), findsOneWidget);
   });
 
-  testWidgets('shows the subtitle under the title', (tester) async {
+  testWidgets('does not show a subtitle in another language', (tester) async {
     await _pump(tester);
+    expect(find.text('Flammen und Finsternis'), findsNothing);
+    expect(find.byKey(const Key('book-subtitle')), findsNothing);
+  });
+
+  testWidgets("shows a subtitle in the book's language", (tester) async {
+    await _pump(tester, work: _work.copyWith(subtitle: 'A Novel of the Saga'));
     expect(find.byKey(const Key('book-subtitle')), findsOneWidget);
+    expect(find.text('A Novel of the Saga'), findsOneWidget);
+  });
+
+  testWidgets("judges the subtitle by the shown edition's language", (tester) async {
+    await _pump(
+      tester,
+      work: _workWithCovers.copyWith(
+        editions: const [
+          CatalogEdition(
+            id: 'e1',
+            workId: 'w1',
+            language: 'ger',
+            coverUrl: 'https://covers.test/e1',
+          ),
+        ],
+      ),
+    );
     expect(find.text('Flammen und Finsternis'), findsOneWidget);
+    // Details writes the language in full.
+    expect(find.text('German'), findsOneWidget);
   });
 
   testWidgets('leaves out the subtitle when there is none', (tester) async {

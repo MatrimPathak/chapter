@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-06 (book subtitle on the book page completed, unstaged; earlier: admin website Dependabot alerts completed, unstaged; Dependabot alerts phase completed; standalone admin website merged from main; both in review)_
+_Last updated: 2026-12-06 (PR MatrimPathak/chapter#23 open for Chapter's catalogue, phone previews and cover colours; `main` merged in, with the subtitle (#22) and admin website Dependabot (#21) changes; staging BLOCKED on you creating the project)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -9,7 +9,7 @@ This is Chapter's **central development tracker**. It is governed by the `chapte
 | | |
 |---|---|
 | Last phase | **Bug-fix round: merged and deployed** as `4902a65` (PR #7, 2026-11-09). All 8 roadmap phases are complete. |
-| Active phase | **Admin website Dependabot alerts (2026-12-05): COMPLETED, in review**, unstaged on `claude/ecstatic-herschel-0f37a3` from `main` at `7c680af`. Earlier: **Dependabot alerts on `main` (2026-12-05): COMPLETED, in review**, committed onto this PR's branch (functions lock file only; not deployed). **Discover, wishlist and admin (2026-12-04): COMPLETED WITH WARNINGS, in review** on `claude/book-app-features-roadmap-778c05` from `main` at `71bcf12`. See the pre-phase record below. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). Also on `main`: **Standalone admin website (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/standalone-book-admin-site-e82aaf` from `main` at `71bcf12`. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). |
+| Active phase | **Chapter's catalogue, previews and cover colours: PR MatrimPathak/chapter#23 open**, with `main` merged in (book subtitle #22 and admin website Dependabot #21 are on `main`). **Chapter's catalogue part 4, the book form (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Staging environment (2026-12-05): COMPLETED WITH WARNINGS, in review; BLOCKED on you creating the project**, on top of **Chapter's catalogue part 3, the open items (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Chapter's catalogue part 2, authors, series and editions (2026-12-05): COMPLETED WITH WARNINGS, in review**, on top of **Chapter's own catalogue (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/isbn-conflict-admin-panel-cfa5fc` from `main` at `7c680af` (see the pre-phase record). **Dependabot alerts on `main` (2026-12-05): COMPLETED, in review**, committed onto this PR's branch (functions lock file only; not deployed). **Discover, wishlist and admin (2026-12-04): COMPLETED WITH WARNINGS, in review** on `claude/book-app-features-roadmap-778c05` from `main` at `71bcf12`. See the pre-phase record below. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). Also on `main`: **Standalone admin website (2026-12-05): COMPLETED WITH WARNINGS, in review** on `claude/standalone-book-admin-site-e82aaf` from `main` at `71bcf12`. Previously: **Home reading features (2026-12-02): COMPLETED WITH WARNINGS, in review** on `claude/home-screen-reading-features-589203` from `main` at `37405c4`. Earlier: **two phases in review (2026-12-01, both COMPLETED WITH WARNINGS):** Hardcover reliability for scans and imports (branch `hardcover-budget-fix`) and Series progress loading (branch `series-progress-all`, stacked on it). Both from `main` at `b008660`; functions not deployed. Release is BLOCKED on owner items: docs/07 Also in review: Choose a cover, parts 1 and 2, on `cover-choice` (PR #15). Also in review: Add it yourself on `manual-add` (PR #17). |
 | Last Spotify work | **Spotify account linking (Tier B): COMPLETED WITH WARNINGS, in review.** Built and tested with fakes. Live testing waits on your Spotify Client ID and secret. See the pre-phase record below. |
 | Git publishing authorization | Granted 2026-12-03 to commit and push `claude/home-screen-reading-features-589203` and open a ready-for-review PR to `main` ("Create PR"). Merge NOT GRANTED. Earlier: granted 2026-12-01 to commit and push `hardcover-budget-fix` and `series-progress-all` and open draft PRs ("Push the branches"). Merge and functions deploy NOT GRANTED. |
 | Repository | Public at `MatrimPathak/chapter`. `main` at `8dfa0c4`, four required CI checks. |
@@ -133,6 +133,95 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-62 | 2026-12-04 | Home | Recommended for you shows up to 5 picks (same scoring as TD-58) as a swipeable row; the order rotates by day so the first card changes daily. Continue your series uses the same row (up to 5 series) | recommendation.dart |
 | TD-11 | 2026-11-04 | Process | Tracked in Flowboard/Chronicle; `docs/` canonical; lifecycle governed by `chapter-phase-guard`; no Git staging or publishing without explicit approval | this file |
 | TD-67 | 2026-12-05 | Admin website | The catalog admin tools also run as a standalone website in `admin-web/` (Vite + TypeScript + Firebase JS SDK, no UI framework), served by Firebase Hosting. It has no backend: it calls the same callables as the app's Admin page, which check the `admin` claim; the site's own gate only decides what to show. App Check uses reCAPTCHA Enterprise on the web; emulator mode skips it. Strings are only ever inserted as text nodes, and covers load only over https | admin-web/, firebase.json |
+| TD-68 | 2026-12-05 | Catalog | Chapter's own catalogue is a separate pair of collections, `chapter_works` and `chapter_isbn`, with its own ISBN uniqueness; the provider catalog (`catalog_works`, `catalog_isbn`) is left exactly as it is. Admin-only until a switch-over phase points readers at it; the books added before stay in the provider catalog. Reason: you're building your own database to replace the Hardcover API eventually, and adding a book whose ISBN Hardcover had cached was refused as a duplicate. | docs/03 §2.1, §13 |
+| TD-69 | 2026-12-05 | Catalog | Chapter's catalogue keeps authors (`chapter_authors`) and series (`chapter_series`) as their own records, linked from books by id and by an exact (accent- and case-blind) name match when a name is typed; an author's books and a series' books are queried from the books (`authorIds`, `seriesIds`), not stored twice. Editions are managed one by one, and the ISBN index follows them. Reason: author pages, series pages, genre pills and multiple editions need the same data the app reads from the provider catalog, kept consistent by construction. | docs/03 §2.1, §13 |
+| TD-70 | 2026-12-05 | Catalog | In Chapter's catalogue, names are not unique: authors and series are identified by id, and a typed name that matches several is refused with the choices rather than guessed. Narrators, illustrators and translators are plain names on each edition, not linked records. Deleting is permanent and refused for an author or series a book still names. The app's in-app Add a book writes to this catalogue. Reason: the open items left by part 2. | docs/03 §13 |
+| TD-71 | 2026-12-05 | Release | A staging Firebase project, `chapter-reads-staging` (alias `staging`), mirrors production; every change is deployed and tried there before production and the merge. The admin website's Hosting build takes its settings from the project being deployed to and refuses others or empty settings; the app has a `staging` flavor (Android `com.chapterreads.chapter.staging`, no telemetry) whose options stop start-up until filled in. Reason: a test environment before deploying and merging. | docs/08-staging.md |
+| TD-72 | 2026-12-05 | Data | Descriptions and bios in Chapter's catalogue are stored as a checked rich-text document (`descriptionRich`, `bioRich`: paragraph, two heading levels, quote, bulleted and numbered lists whose items are `{content}` objects because Firestore can't hold a list inside a list, rule, line break; bold, italic, underline, strikethrough, https/mailto links; alignment), never HTML, with the plain text derived into `description`/`bio`. Tags split into `tropes` and `moods`. Editions carry their own title, subtitle and description, and a new book can be added with several (`editions[]`). Reason: a rich-text editor without an HTML sanitizer dependency (refused), so nothing unchecked is ever stored or shown. | docs/03-data-architecture.md |
+
+## Chapter's catalogue, part 4: the book form you asked for (pre-phase record)
+
+_Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc`, on top of the earlier phases (unstaged). Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request (after trying it in the test environment):** no "First edition": a book has several editions, each with its own title, subtitle, description, language, ISBN, format, publisher, cover, published date and pages. Pick authors and series from a dropdown as you type, with an "add" option that opens the add-author/add-series form in a modal. No box sets. Rich-text descriptions with every option. Genres, tropes and moods as pills, made when you type ";". The cover preview back. A phone preview of the page in the empty space on the right.
+- **Scope:**
+  1. **Editions:** each edition gains title, subtitle and a description (empty ones fall back to the book's). The add page has an Editions section where you add as many as you like before saving; `chapterUpsertBook` takes `editions[]` (still `edition` for the app).
+  2. **Rich text:** book, edition and series descriptions and author bios get a rich-text editor (headings, bold, italic, underline, strikethrough, bulleted and numbered lists, quote, link, alignment, horizontal rule, clear formatting, undo/redo). It is stored as a structured document (`descriptionRich` / `bioRich`: blocks and marks from a fixed list, links https or mailto only) that the server checks against a schema, never as HTML, and the plain text is derived into `description` / `bio`, so search and plain readers keep working. A plain description (the app sends one) becomes paragraphs.
+  3. **Pills:** genres, tropes and moods are three pill fields; ";" or Enter makes a pill; × removes it. The data's `tags` becomes `tropes` and `moods`.
+  4. **Pickers:** authors (several) and each series are chosen from a dropdown that searches your catalogue as you type; the last option adds a new one in a modal with the full author or series form, then selects it. Books are saved with the ids picked.
+  5. **No box sets:** the series "Shown as" label goes; a series entry is a series, a number and main/extra.
+  6. **Cover previews** beside every cover link (book and edition).
+  7. **Phone preview:** on wide screens, a phone-sized preview of the book page as the app shows it (cover, title, authors, series, pages and year, About this book, genre pills, Details from the default edition), updating as you type.
+- **No new dependencies:** adding a rich-text editor library and an HTML sanitizer was refused by the permission check, so the editor is built on the browser's own editing and the stored format is a checked document rather than HTML.
+- **Not in scope:** the app showing rich text (it shows the plain text until the switch-over); copying Hardcover books in.
+- **Acceptance criteria:** AC1 several editions with their own title, subtitle and description are saved on add and edit (unit tests). AC2 a rich document outside the schema (unknown blocks or marks, `javascript:` links) is refused, and the plain text is derived (unit tests). AC3 pills, pickers and the add-new modal send the right fields (view tests). AC4 the phone preview follows the form (view test). AC5 it works in the test environment. AC6 lint, typecheck, tests, emulator suites, build, `flutter analyze` and `flutter test` pass.
+- **Risks:** the editor relies on the browser's `execCommand`, which is old but supported everywhere; what it produces is converted through an allow-list, so nothing outside the schema is ever saved or shown. **Blockers:** none.
+
+## Staging environment (pre-phase record)
+
+_Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc`, on top of the catalogue phases (unstaged). Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** a test environment to try changes before deploying to production and merging.
+- **Scope:**
+  1. A staging Firebase project, proposed ID `chapter-reads-staging` (you create it; I can't create accounts). `.firebaserc` gets a `staging` alias.
+  2. Deploying to the right place: the admin website's Hosting build picks its settings from the project being deployed to (staging or production), and refuses an unknown project, so a staging deploy can't ship production settings or the reverse.
+  3. Admin website: `.env.staging` (public values only), `npm run dev:staging` and `npm run build:staging`.
+  4. App: a `staging` build (`--flavor staging -t lib/main_staging.dart`): Android app id `com.chapterreads.chapter.staging` named "Chapter Staging", so it installs beside the real app; its own Firebase options file, which stops with a clear message until the staging values are filled in; no telemetry.
+  5. `docs/08-staging.md`: creating the project, the one-time setup, and the "staging first, then production, then merge" checklist.
+- **Not in scope:** creating the project, its apps, secrets or the first deploy (yours, and deploying needs your approval); an iOS staging scheme (iOS runs the staging entry point with the production bundle id, registered in the staging project too); copying production data.
+- **Acceptance criteria:** AC1 the Hosting build chooses staging settings for the staging project, production settings for production, and fails for any other (unit test). AC2 the staging app config has no telemetry and isn't the emulators (Flutter test). AC3 an unfilled staging options file fails with instructions (Flutter test). AC4 lint, typecheck, tests, build, `flutter analyze` and `flutter test` pass.
+- **Dependencies:** none. **Risks:** the project ID may be taken (then I swap it in four places); staging needs its own secrets (Hardcover token etc.) before functions deploy. **Blockers:** the staging project doesn't exist yet.
+
+## Chapter's catalogue, part 3: the open items (pre-phase record)
+
+_Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc`, on top of parts 1 and 2 (unstaged). Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** "Do number 6": the open items left by part 2.
+- **Scope:**
+  1. **Deleting.** `chapterDeleteBook` removes a book and frees its ISBNs in one transaction. `chapterDeleteAuthor` / `chapterDeleteSeries` remove an author or series only when no book names it (otherwise refused, saying how many do). Delete buttons, with a confirmation, on the website's book, author and series pages.
+  2. **Two people with the same name.** An author can be added on its own even if one of that name exists, with a short "tells them apart" note (e.g. "the historian"). A book's author or series may be sent as a name or as name + id (or "new"). A typed name that matches more than one record is refused with the choices; the website then asks which one (or someone new) and saves again. Names already linked on a book keep their link.
+  3. **Narrators, illustrators and translators** on each edition (`contributors: [{name, role}]`), searchable, edited on the website's edition form and shown in the editions list.
+  4. **The app's in-app Admin page** adds books to your catalogue (`chapterUpsertBook`) instead of the Hardcover catalog, and shows how many books your catalogue has. Correcting a Hardcover book from its page is unchanged.
+  5. **End to end:** the admin website driven against the Auth, Firestore and Functions emulators with a signed-in admin.
+- **Not in scope:** deploying the functions (needs your separate approval); readers seeing the catalogue (switch-over); picking between same-name authors inside the app (the app shows the message; the choice is made on the website).
+- **Acceptance criteria:** AC1 deleting a book frees its ISBNs; an author/series with books can't be deleted, one without can (unit + emulator tests). AC2 a typed name matching two records is refused with both as choices; name + id links that record; "new" creates a second one (unit tests). AC3 contributors are saved, cleared and searchable (unit tests). AC4 the website sends the new inputs and shows the choice (view tests). AC5 the app's Add a book calls `chapterUpsertBook` with the right fields (Flutter test). AC6 adding, editing and deleting work on the website against the emulators. AC7 lint, typecheck, tests, emulator suites, build, `flutter analyze` and `flutter test` pass.
+- **Dependencies:** parts 1 and 2. **Risks:** deleting is permanent (no undo); a confirmation guards it. **Blockers:** none.
+
+## Chapter's catalogue, part 2: authors, series and editions (pre-phase record)
+
+_Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc`, on top of part 1 (unstaged). Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** the catalogue needs everything the app shows: author bios, series information, genre pills, multiple editions.
+- **What the app reads** (`app/lib/features/catalog/domain/catalog_models.dart`): book (title, subtitle, linked authors, description, first published, language, genres, series memberships with number, label and main/extra, cover, pages, default edition, editions); edition (format, ISBN-10/13, publisher, date, pages, audio length, language, cover); author (name, bio, photo, photo credit, birth and death dates, books); series (name, description, books in order, main-book count, completed, main author). Ratings and similar-books lists are readers'/Hardcover's data and are not kept by hand.
+- **Scope:**
+  1. `chapter_authors/{id}`: name, bio, photo link, photo credit, birth and death dates (searchable). `chapter_series/{id}`: name, description, completed (yes/no/unknown), planned number of books (searchable).
+  2. Books link to them: typing an author or series name on a book links the existing record with that exact name, or creates it. Renaming an author or series updates the name on their books. A book can be in several series, each with a number, an optional label (e.g. "0.5", "1-3") and main/extra.
+  3. Genres (pills) and tags (tropes and moods) on books.
+  4. Editions: add, edit and remove each edition (all edition fields, audiobook length), and choose the default edition. Removing or changing an ISBN frees it in `chapter_isbn`.
+  5. An author's books and a series' books in order are read from the books themselves (`authorIds`, `seriesIds`), so they can't drift.
+  6. Callables: `chapterUpsertBook`, `chapterSaveEdition`, `chapterRemoveEdition`, `chapterUpsertAuthor`, `chapterUpsertSeries`, `chapterGet` and `chapterFind` (books, authors or series); they replace part 1's `chapterGetBook` and `chapterFindBooks` (never deployed).
+  7. Admin website: Your books, Authors and Series pages (list and search); book page with editions; author page with photo and books; series page with its books in order.
+- **Out of scope:** deleting books, authors or series; narrators/illustrators; readers seeing the catalogue (switch-over).
+- **Acceptance criteria:** AC1 an author/series typed on a book is linked to the existing record or created (unit test). AC2 renaming an author or series updates their books (unit test). AC3 editions can be added, edited and removed; ISBNs follow (unit + emulator tests). AC4 an author's books and a series' books in order (main entries counted) are returned (unit test). AC5 genres, tags and several series per book are saved (unit test). AC6 the website pages call the right callables and render (view tests). AC7 lint, typecheck, tests, emulator suites and build pass.
+- **Dependencies:** part 1. **Risks:** two authors with the same name get linked to one record (rare; the admin can rename one later); rename updates are one transaction per book (fine for hundreds, not tens of thousands). **Blockers:** none.
+
+## Chapter's own catalogue plan (pre-phase record)
+
+_Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc` from `main` at `7c680af`. Status: **COMPLETED WITH WARNINGS** (see history)._
+
+- **Your request:** adding a book in the admin panel failed with "Another book already has this ISBN. Merge the two instead." because the books you add share one catalog and one ISBN index (`catalog_isbn`) with the books cached from Hardcover. You want your books kept as a separate database, built up slowly, that can later replace the Hardcover API; the Hardcover data stays exactly as it is.
+- **Your decisions (2026-12-05):** a separate catalogue; admin-only for now (readers keep using the Hardcover catalog until a later switch-over phase); the books already added to the shared catalog stay where they are and the new catalogue starts empty.
+- **Scope:**
+  1. Server: new collections `chapter_works/{id}` (same shape as a catalog work, plus `createdAt/By`, `updatedAt/By` and `searchKeys`) and `chapter_isbn/{isbn13}` (`workId, editionId`), written in one transaction. An ISBN is refused only when another book in *your* catalogue has it. No provider ever reads or writes them, and the reader callables don't read them.
+  2. Callables, all checking the `admin` claim: `chapterUpsertBook` (add or edit, same fields as `adminUpsertWork`), `chapterGetBook`, `chapterFindBooks` (an ISBN finds its book; other text matches the start of words in the title, subtitle, authors and series; empty text lists the newest).
+  3. Rules: both collections closed to clients (already covered by the catch-all; made explicit and tested).
+  4. Admin website: Add a book saves to your catalogue; a new Your catalogue page (newest first, search, open to edit); its own edit page (`#/book/<id>`). Find and edit (corrections to the Hardcover catalog) is unchanged. The ISBN conflict message names the book of yours that has it.
+  5. At a glance: an "In your catalogue" count.
+- **Out of scope:** readers seeing your catalogue (switch-over phase); the app's in-app Admin page (still adds to the shared catalog); deleting books or editions; copying Hardcover books into your catalogue; moving the books already added.
+- **Acceptance criteria:** AC1 adding a book whose ISBN a Hardcover-cached book has succeeds and leaves `catalog_works`/`catalog_isbn` untouched (unit test). AC2 a second book of yours with the same ISBN is refused with a message naming the first (unit test). AC3 edit sends only changed fields and clears emptied ones; an added ISBN becomes a new edition (unit tests). AC4 find by ISBN, by word prefix across title/author/series, and newest-first listing (unit tests). AC5 non-admins are refused (unit test). AC6 the website calls the new callables with the right inputs (unit tests). AC7 `npm run lint`, `typecheck`, `test` pass in `functions/` and `admin-web/`, plus `npm run build` in `admin-web/`.
+- **Dependencies:** none new. Live use needs a functions deploy (NOT GRANTED).
+- **Risks:** word-prefix search is simple (no typo tolerance, one Firestore query on the longest word, then filtered); the app's in-app Admin page keeps adding to the shared catalog until it is changed too.
+- **Blockers:** none for building.
 
 ## Book subtitle on the book page (pre-phase record)
 
@@ -779,6 +868,335 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-06 — PR MatrimPathak/chapter#23: flaky picture tests, fixed for every picture (Auto-fix)
+
+- **Sonar.** The quality gate passes with 0 issues.
+- **Android release build.** It failed because Maven Central answered 429 "Too Many Requests" while Gradle was downloading Kotlin, not because of the code. The job was rerun at your request.
+- **Flutter app.** The series-cover test failed on CI with the same disk-cache timer the author-photo test had. The fix now covers every picture. A new design-system widget, `ChapterImages`, can replace network pictures for everything below it, and the test app puts a blank in-memory picture there. It's used by `BookCover`, the reading card's blurred backdrop and the author photo, and it replaces the earlier author-only `authorPhotoProvider`. The app itself doesn't use it and still loads and caches pictures as before. The path stand-in is gone from the catalogue flow tests.
+- **Checks.** `flutter analyze` and `dart format` are clean, and the full app suite passes (805, 24 skipped).
+
+### 2026-12-06 — PR MatrimPathak/chapter#23: the book form's save handler, still too complex for Sonar (COMPLETED)
+
+Sonar still flagged the admin book form's save handler at Cognitive Complexity 18 (the limit is 15). The list checks (authors, genres, tropes and moods) and the edition checks are now their own small functions, `addLists` and `addEditions`. No behaviour change. The admin checks are clean, its 146 tests pass, and it builds.
+
+### 2026-12-06 — PR MatrimPathak/chapter#23: flaky author-photo test and the last Sonar issue (Auto-fix)
+
+- **CI failure.** The "Flutter app" check failed on the author-photo test. On CI, the photo's disk cache left a timer running after the test ended. The author page now gets its photo through `authorPhotoProvider`, and the test app swaps in a blank in-memory picture. The path stand-in is no longer needed in that test. `flutter analyze` is clean and the catalogue flow tests pass (10).
+- **Sonar.** `listChanged` no longer takes an `isNew` flag: a new book passes `null` as its "before" list. The admin checks are clean and its 146 tests pass.
+
+### 2026-12-06 — PR MatrimPathak/chapter#23: the 52 SonarCloud maintainability issues (COMPLETED)
+
+You asked for the 52 new issues SonarCloud raised on the PR to be fixed. No behaviour change was intended.
+- **Admin site.** Complex functions are split into small helpers: the book form's save, the edition placeholder sync, the phone preview's book page, series rows, the rich-text reader and routes. Other fixes: nested ternaries became `if` statements, `.at(-1)`, `?.`, `String.raw`, and duplicate CSS rules merged. The `execCommand` calls now go through two helpers, each marked `NOSONAR` because there's no replacement API.
+- **Functions.** The edition builder and the book builder are split up (`setIsbn`, `applyEditionFields`, `setDefaultEdition`). `void` was replaced with a `without()` helper, and `remove()` loses its unused admin argument. Renames now save the linked books together, and the name choices count their books together. Three loops stay one at a time on purpose, each with a comment and `NOSONAR`: new editions check ISBNs against the ones before them, and a name typed twice must make only one author or series. The memory store's nested ternary is gone.
+- **Checks.** Admin site: prettier, tsc and eslint clean, 146 tests pass, build OK. Functions: build, lint and format clean, 250 tests pass. The emulator integration tests weren't run, because they clear `demo-chapter`.
+
+### 2026-12-06 — PR MatrimPathak/chapter#23: SonarCloud gate and Codex review fixes (Auto-fix)
+
+- **SonarCloud quality gate** (it failed on security B and reliability C). The three findings behind it are fixed:
+  - `admin-web/scripts/build-for-deploy.mjs` runs the project's own `tsc` and `vite` with the same Node, instead of `npx` looked up on `PATH`
+  - `reduce()` calls in `phonePreview.ts` and `chapterCatalog/service.ts` get a starting value
+  - the 52 maintainability notes are left; they don't fail the gate
+- **Codex review:**
+  - **Renames past 500 books:** a new author or series name reached only the first 500 linked books. The store now reads linked books in id order a page at a time (`booksLinkedTo(…, after)`), and renames go through every page.
+  - **Inherited edition covers:** a new edition without its own cover no longer gets a copy of the book's cover, so a later change to the book's cover reaches it. The app and admin site already show the book's cover for an edition without one.
+- **Tests:**
+  - functions: 250 passed (new: renames reach 501 books; a new edition's cover stays empty and follows the book's), lint, build and formatting clean
+  - the paged query was checked against the Firestore emulator in a throwaway `demo-paging-check` project, without touching `demo-chapter`
+  - admin-web: 146 passed
+
+### 2026-12-06 — Merged `main` into PR MatrimPathak/chapter#23 (Auto-fix)
+
+- **Why:** GitHub reported merge conflicts. Auto-fix, which you turned on for this PR, merged `origin/main` at `6dfb64d` in (no rebase, no force-push).
+- **Subtitle, both intents kept:** `main` (MatrimPathak/chapter#22) shows the subtitle and leaves it out when missing or blank; this branch hides a subtitle that's clearly in another language. The merged book page does both:
+  - shown when present and in the book's language
+  - left out when missing, blank, or clearly another language
+  - styled as you approved in the admin preview (Newsreader italic, muted)
+- **Tests merged:** the three language tests stay, and `main`'s "no subtitle" and "blank subtitle" tests were added. `main`'s test showing "Flammen und Finsternis" on an English book was dropped, since that subtitle is hidden by the language rule. The library flow tests use `main`'s `revealOnPage` helper.
+- **Also from `main`:** admin website Dependabot updates (`happy-dom` 21 and others in `admin-web/package*.json`).
+- **This file:** both sides' history kept; the header combines them.
+
+### 2026-12-06 — Committed, pushed, PR opened; installed on the Android phone
+
+- **Asked:** "Okay commit", "push it once done", "open a PR", "Make sure the app changes are available on my samsung".
+- **Verified first:** `flutter analyze` and `dart format` clean, `flutter test` 803 passed and 24 skipped; admin-web 146 passed.
+- **Commit:** `f4a6a16` "Chapter's own catalogue in the admin site, phone previews, and cover colours on author and series pages". It has 67 paths, staged by name. `.claude/launch.json` (a local preview helper) was left out.
+- **Branch and PR:** `claude/isbn-conflict-admin-panel-cfa5fc` was pushed to `origin`, and PR MatrimPathak/chapter#23 opened into `main`. Not merged.
+- **Conflicts:** the branch conflicts with `main` in 5 files: `PROJECT_STATUS.md`, `book_detail_screen.dart`, `book_page_sections_test.dart`, `discovery_flow_test.dart` and `library_flow_test.dart`. MatrimPathak/chapter#22 on `main` shows every subtitle, while this branch hides subtitles in another language. The conflicts are left for the user's decision.
+- **Phone:** the prod build was installed over the existing `com.chapterreads.chapter` on the Galaxy S23 (SM-S911B), which keeps its data. Its signing key matched this Mac's debug key. It was built with `APP_CHECK_DEBUG=true` and the Google sign-in client id, as `docs/07-release-runbook.md` describes. It launched with the debug App Check provider and no errors. Backend changes (functions and rules) are not deployed to prod.
+- **This entry:** written after the commit; committed with the merge of `main`.
+
+### 2026-12-06 — App author and series pages: colours from the photo and book 1's cover (COMPLETED)
+
+- **Asked:** "Make the author page in the app use the cover colours". When asked which picture, the answer was "Author photo only". Then: "Make the series page use the cover colours too".
+- **Scope:**
+  - The app's `AuthorScreen` takes its colours from the author's photo.
+  - `SeriesScreen` takes its colours from book 1's cover: the first main book, the one on top of the header, and the reader's own cover when they have one.
+  - Both use `CoverThemed`, as the book page does. No photo or cover, or one that can't be read, keeps the normal colours.
+  - The admin site's author and series previews do the same.
+- **Acceptance criteria:**
+  - With a photo or cover, the page and its app bar use its colours; without one, the app theme stays.
+  - `flutter analyze`, `dart format`, `flutter test` and the admin-web checks pass.
+- **Built:**
+  - **App:**
+    - `author_screen.dart` and `series_screen.dart` wrap their `Scaffold` in `CoverThemed`.
+    - The series page picks book 1 with `SeriesFacts`, so a novella listed first doesn't set the colours.
+    - The author avatar now has `onForegroundImageError`. A photo that won't load leaves the initial quietly instead of reporting an image error.
+  - **Admin:**
+    - The author preview takes its colours from the photo, and the series preview from book 1's cover.
+    - The preview's cover colours now also include the app's highlight colours (Material's tertiary, about 60° round from the main colour) and the soft accent. So the series header card changes with the cover, as in the app.
+  - **Limit, admin preview only:** a browser can only read an image's colours when its host allows it. Hardcover's photo hosts (`assets.hardcover.app`, `production-img.hardcover.app`) don't, so Hardcover author photos keep the app's colours in the admin preview. The captions say so. The app isn't affected: it reads images directly.
+- **Files modified:**
+  - `app/lib/features/catalog/presentation/author_screen.dart`, `series_screen.dart`
+  - `app/test/features/catalog/discovery_flow_test.dart`
+  - `admin-web/src/views/peoplePreview.ts`, `phonePreview.ts`, `styles.css`
+  - this file
+- **Tests:**
+  - **App:** `discovery_flow_test.dart` 10 passed. New tests:
+    - the author page uses the photo's colours
+    - an author without a photo keeps the app's colours
+    - the series page uses book 1's cover, not a novella listed before it
+  - **Admin:** `admin-web/`: `npm test` 146 passed. tsc, lint and formatting are clean, and the build succeeded.
+  - **In the test environment:**
+    - Shatter Me's series preview took book 1's cover colours: a quiet grey, from a mostly grey cover
+    - the author preview took colours from a readable image put in the photo field (not saved, and put back after)
+    - Tahereh Mafi's Hardcover photo can't be read by the browser, as described above
+  - **Full app suite:** see the report.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-06 — Admin site: author and series previews; full description placeholder (COMPLETED)
+
+- **Asked:** "Add a preview for the author and series", then "The edition description placeholder text only shows 3 lines and not the entire thing".
+- **Scope:**
+  - **Author page** (adding or editing): a phone preview beside the form, laid out like the app's `AuthorScreen`: round photo or initial, name, dates, photo credit, bio card (or "No biography available."), then Books.
+  - **Series page** (adding or editing): a phone preview beside the form, laid out like the app's `SeriesScreen`: header card with fanned covers, name, "by" author, pills (books, Complete or Ongoing, years, pages in all), the "Start with" card, About the series (five lines, Show more), Reading order, then Novellas and extras.
+  - Both previews update as you type and use the app's own colours: these screens don't take colours from a cover.
+  - **Description placeholder:** an empty edition description shows the whole of the book's description as placeholder text, not a cut-off part.
+  - No new dependencies.
+- **Acceptance criteria:** both previews show and follow the form as you type; the empty description box shows the whole placeholder; tests, tsc, lint, formatting and build pass; checked in the browser without saving anything.
+- **Risks:** the app's progress card and library marks depend on the reader. The preview shows a reader who hasn't started the series and has none of its books.
+- **Built:**
+  - **Author preview:** a phone beside the author form, as the app's author page. It shows the round photo (or the name's first letter), the name, "Born …" or "… – …" (a death date alone isn't shown, as in the app), the photo credit (only with a photo), the bio in full in a card (or "No biography available."), then Books with cover and year. It updates as you type, including the bio.
+  - **Series preview:** a phone beside the series form, as the app's series page:
+    - the header card in the app's highlight colour, with up to four covers fanned
+    - the name and "by" author (the catalogue's, else most books' author)
+    - pills: books, Complete or Ongoing, years of books out so far, pages in all (only when every book's is known)
+    - the "Book 1 is where the story begins" card with "Start with …"
+    - About the series, five lines then Show more
+    - Reading order: "Book N", title, year and pages, "Coming YYYY" for books not out yet, and a chevron
+    - Novellas and extras
+    - Complete or Ongoing changes as soon as it's picked.
+  - **Shared:** both use the app's own colours (these screens don't take a cover's) and follow light and dark mode. Both show on "Add an author" and "Add a series" too. The phone frame, status bar and `withPreview` now come from `phonePreview.ts` and are shared with the book page.
+  - **Description placeholder:** an empty description box shows the whole placeholder. Before, the text was cut at 400 characters and clipped to the box's empty height. Now the box grows to fit it and scrolls past its tallest. This applies to every rich text box.
+- **Files created:** `admin-web/src/views/peoplePreview.ts`.
+- **Files modified:** `admin-web/src/views/phonePreview.ts`, `chapterPeople.ts`, `chapterBook.ts`, `widgets.ts`, `chapterViews.test.ts`, `styles.css`; this file.
+- **Tests:** `admin-web/`: `npm test` 146 passed (new: the author preview follows typing, the series preview with its pills, numbers and extras follows Complete, and the series facts with years, pages and "Coming"). tsc, lint and formatting are clean, and the build succeeded. In the test environment:
+  - Shatter Me's series page showed the fanned covers, "by Tahereh Mafi", the pills (4 books · Ongoing · 2011–2018) and the four reading-order cards, in light and dark mode
+  - Tahereh Mafi's author page showed the photo, dates, bio and Books
+  - Shatter Me's edition showed all 1,560 characters of the description placeholder
+  - nothing was saved
+- **Known:** the app shows an author's dates as stored, and the preview does the same (Tahereh Mafi's test data has "Born 2017-11-14"). The series rating pill isn't shown because the catalogue doesn't have ratings.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-06 — Admin site: delete an open edition (COMPLETED)
+
+- **Asked:** "when a book edition is expanded there is no delete option."
+- **Built:** an open edition's "Edit edition" box now has the trash icon in its top right corner ("Delete this edition"). It asks first, like the one on the row. The row's icon and the open form's icon share one `deleteEditionButton`. A new `corner()` helper puts it in place, and the draft edition's icon uses it too.
+- **Files modified:** `admin-web/src/views/chapterBook.ts`, `styles.css`, `views/chapterViews.test.ts`; this file.
+- **Tests:** `admin-web/`: `npm test` 143 passed (the edition test now also deletes from the open form and expects one delete call). tsc, lint and formatting are clean, and the build succeeded. In the test environment, opening Shatter Me's edition showed the icon top right of the box. It was not clicked, so nothing was deleted.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-06 — Admin site: rows open with a chevron; trash icons (COMPLETED)
+
+- **Asked:** "Remove the edit buttons and add right chevrons and should open when clicked anywhere. Remove the Remove button and add a delete trash icon."
+- **Built:**
+  - **Lists:** Your books, Authors, Series, the Hardcover catalog and a book's Editions have no Edit button. Each row ends in a › and opens wherever it's clicked: the chevron's click area covers the row, and the row lights up on hover. It's still one link or button, with a label such as "Edit The Deal", for keyboard and screen readers. The Hardcover catalog's "Keep in merge" and "Duplicate" buttons still work on their own.
+  - **Trash icons** replace the Remove buttons: on a series row ("Remove this series from the book"), on a draft edition (top right of its box, "Remove this edition"), and on a saved edition ("Delete this edition"). The saved edition still asks first, now titled "Delete this edition?". The icon turns red on hover.
+  - New `rowOpener` and `trashButton` in `views/kit.ts`.
+- **Files modified:** `admin-web/src/views/kit.ts`, `catalogue.ts`, `chapterPeople.ts`, `find.ts`, `chapterBook.ts`, `chapterViews.test.ts`, `styles.css`; this file.
+- **Tests:** `admin-web/`: `npm test` 143 passed (new: row chevron link, edition opens from its row and deletes after asking, series trash), tsc, lint and formatting clean, build succeeded. In the test environment:
+  - clicking a book row's text opened the book, and clicking an edition row opened its form
+  - the series and edition trash icons were in place, and Edition 2's sat top right
+  - nothing was deleted or saved
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-06 — App book page: subtitle in the book's language, full language names (COMPLETED)
+
+- **Asked:** "Yes, update the app" (show the subtitle and full language names, like the preview). Asked about the 10 Nov decision to hide subtitles (PR #9, wrong-language Hardcover subtitles), the answer was "Only keep if it matches the language".
+- **Scope:** `app/` book page (`book_detail_screen.dart`) shows the book's subtitle under the title only when it's in the book's language. Its language is told from common words and letters (English, German, French, Spanish, Italian, Dutch, Portuguese) and the alphabet. Clearly another language means hidden; can't tell means shown. Details writes language names in full (2- and 3-letter codes). The admin preview uses the same rule and names. No new dependencies.
+- **Acceptance criteria:** "Flammen und Finsternis" stays hidden on an English book (existing test kept); an English subtitle shows; language names are written in full; `flutter analyze`, `dart format`, `flutter test` and the admin-web checks pass.
+- **Risks:** the language guess is a heuristic; short subtitles can't be told and are shown.
+- **Built:**
+  - New `app/lib/features/catalog/domain/book_language.dart` with `languageName` (about 40 languages, 2- and 3-letter codes), `guessLanguage` and `subtitleMatchesLanguage`. The book page shows the subtitle (Newsreader italic, muted) under the title when it matches the shown edition's language (else the book's, else English), and Details writes the language in full ("German" for `ger`).
+  - The 10 Nov rule (TD from PR #9, hide every provider subtitle) is replaced by "hide a subtitle in another language". The common-word lists leave out words that are also everyday English ("as", "do", "die", "met", "la"), so English subtitles aren't hidden by mistake.
+  - The admin preview uses the same rules and names (`admin-web/src/languages.ts`, same test cases as the app's).
+- **Files:**
+  - created: `app/lib/features/catalog/domain/book_language.dart`, `app/test/features/catalog/book_language_test.dart`, `admin-web/src/languages.ts`, `admin-web/src/languages.test.ts`
+  - modified: `app/lib/features/catalog/presentation/book_detail_screen.dart`, `app/test/features/catalog/book_page_sections_test.dart`, `app/test/features/catalog/discovery_flow_test.dart` (an English subtitle on an English book is now shown), `app/test/features/library/library_flow_test.dart` (scrolls to items the extra line moved below the test screen), `admin-web/src/views/phonePreview.ts`, `admin-web/src/views/chapterViews.test.ts`, this file
+- **Tests:** `app/`: `dart format --set-exit-if-changed` clean, `flutter analyze` no issues, `flutter test` 800 passed (24 skipped, as before). `admin-web/`: `npm test` 141 passed; tsc, lint and formatting clean; build succeeded. Not run on a device or simulator.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-06 — Part 4 follow-up 4: series books and subtitle in the preview; language list (COMPLETED)
+
+- **Asked:** "Show the series books in the preview too. Also make the language a dropdown." and "Also show the subtitle in the preview".
+- **Built:**
+  - **In this series** in the preview, laid out like the app's row: 104 pt covers with title and "Book N", "Novella or extra" or "This book". The main series' books are loaded once per series, and the book being edited sits at the number typed in the form. Like the app, it's shown when the series has at least two books. New `withThisBook` in `chapterBook.ts`.
+  - **Subtitle** under the title in the preview (the book's, else the edition's). Note: the app's book page doesn't show subtitles yet.
+  - **Language list:** an edition's language is now picked from a list (English first, then about 40 languages by name, stored as ISO 639-1 codes). An edition saved with another code keeps it. Since a list can't show placeholder text, its empty choice says "Same as Edition 1 (French)" (or "the main edition") when that's what will be used.
+- **Files modified:** `admin-web/src/chapterForms.ts` (`LANGUAGE_OPTIONS`, `languageLabel`), `views/kit.ts` (keeps a saved value the list lacks), `views/chapterBook.ts`, `views/phonePreview.ts`, `views/chapterViews.test.ts`, `styles.css`; this file.
+- **Tests:** `admin-web/`: `npm test` 136 passed; tsc, lint and formatting clean; build succeeded. In the test environment (nothing saved): picking the "Shatter Me" series at number 2 showed its four books with this one after Book 2; the subtitle showed; Edition 2's language read "Same as Edition 1 (French)".
+- **Note:** like the app, the preview writes languages other than English as their code ("fr"); the app only names English.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-06 — Part 4 follow-up 3: sticky phone, light/dark mode, preview matches the app (COMPLETED WITH WARNINGS)
+
+- **Asked:** "Make the preview sticky even if I at the top of the screen… Also make a light and dark mode toggle. Also the preview does not match up properly with the existing UI of the mobile app."
+- **Built:**
+  - **Sticky from the top:** on the add and edit pages the phone now sits beside the page heading, so it's in view (and stays) from the top of the page. It's hidden while a book is loading or can't be found.
+  - **Light/dark toggle** in the sidebar (under Sign out). It follows the device's setting until used, then keeps the choice in this browser (`localStorage`). A small script in `index.html` sets it before the page draws, so there's no flash. The styles now key on `data-theme` instead of the system setting. New `src/theme.ts`.
+  - **Preview rebuilt from the app's book page** (`book_detail_screen.dart`) and design system:
+    - drawn at an iPhone's real size (390×844) and scaled down, so the app's sizes, type (Newsreader 400 for the title, Plus Jakarta Sans) and spacing apply as they are
+    - status bar and app bar with back arrow
+    - 176 pt cover with 4 pt corners, or the app's title-on-colour cover when there's no picture
+    - authors and "Book N of Series" as accent links without "by"
+    - pages · year
+    - Buy and Add to library, Add to wishlist and Report a problem
+    - About this book in a card, as plain text cut at six lines with Show more, as the app shows it
+    - genre chips only: the app doesn't show tropes or moods
+    - About the author with View author, or "No biography available."
+    - Details card with the app's 112 pt labels, dates written "12 Mar 2016", and language names as the app writes them
+    - like the app, the page takes its colours from the cover, and it follows the page's light or dark mode
+- **Bug found in the browser and fixed:** the cover's colours couldn't be read the first time, because the browser reused the visible image's cached copy, which isn't readable. It now retries once at a separate address.
+- **Files:**
+  - created: `admin-web/src/theme.ts`, `theme.test.ts`, `views/phonePreview.test.ts`
+  - modified: `admin-web/index.html` (theme script; Newsreader 400 and italic), `src/main.ts`, `src/views/phonePreview.ts`, `views/chapterBook.ts`, `views/chapterViews.test.ts`, `styles.css`, `README.md`, this file
+- **Tests:** `admin-web/`: `npm test` 134 passed; tsc, lint and formatting clean; build succeeded. In the test environment:
+  - the phone sat beside the heading at the top and stayed in view while scrolling
+  - the toggle switched to light and back, and the phone followed
+  - the cover's colours applied
+  - the edit page for "Shatter Me" showed it like the app (viewed only, nothing saved)
+- **Warnings:**
+  - Cover colours are a close approximation of Material's (the app uses Material's own colour generator). Covers whose servers don't allow reading the picture keep the app's normal colours.
+  - "In this series" (the other books in the series) isn't in the preview, because it needs the other books.
+  - The app shows descriptions as plain text, so rich formatting doesn't show there yet.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-05 — Part 4 follow-up 2: placeholder text only; narrators only for audio (COMPLETED)
+
+- **Asked:** "I said to show as placeholder text in text fields. These fields are filled. Also narrators must only be shown in audiobooks right?" Also asked why the edit page said "This book is yours: nothing from Hardcover changes it. Empty a field to clear it."
+- **Changed:**
+  - Edition 1 no longer fills in its fields. The book's title, subtitle, published date, cover and description show as placeholder text and are used unless something is typed. Edition 1 is always saved. The "mirror" mode from follow-up 1 was removed. Every edition now works the same way: Edition 1 takes its placeholders from the book, later ones from Edition 1, and on the edit page a new edition takes them from the main edition and an existing one from the book.
+  - Placeholder text is now italic and fainter, so it doesn't look like a filled-in value.
+  - Narrators moved into the audiobook row, which shows only for Audiobook and Audible. Hidden narrators aren't saved.
+  - Removed the "This book is yours…" note from the edit page. It was a leftover from part 1 (Chapter's books are never overwritten by Hardcover) and didn't help.
+- **Files modified:** `admin-web/src/views/chapterBook.ts`, `views/chapterViews.test.ts`, `styles.css`; this file; `admin-web/README.md`.
+- **Tests:** `admin-web/`: `npm test` 130 passed; tsc and lint clean, formatted. In the test environment, Edition 1's and Edition 2's fields were empty and showed the book's title, date and cover as placeholders. Narrators were hidden for Paperback and shown with hours and minutes for Audiobook.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-05 — Part 4 follow-up: Edition 1 follows the book; audiobook length only for audio (COMPLETED)
+
+- **Asked:** "Edition 1 should have the same details as the book… For other editions, show the details in the field as a placeholder", and "The Audiobook hours and minutes should only be shown for audiobooks".
+- **Built:**
+  - **Edition 1** copies the book's title, subtitle, published date, cover and description as you type them. A field you change in Edition 1 stops following the book. When saving, values that match the book are left blank, so the edition keeps using the book's.
+  - **Later editions** (and a new edition on the edit page) show Edition 1's title, subtitle, date, publisher, pages, language and cover as greyed-out placeholders. They're used unless you type something else. Existing editions show the book's values as placeholders.
+  - **Audiobook hours and minutes** are only shown when the format is Audiobook or Audible. Hidden values aren't saved.
+  - A short note in each edition explains which of these it does.
+- **Bug found in the browser and fixed:** the audio row was marked hidden but still showed, because the `.row` style overrode it. Added a global `[hidden] { display: none !important; }` in `styles.css`. The unit tests check the attribute, not the styling, so they couldn't catch it.
+- **Files modified:** `admin-web/src/views/chapterBook.ts`, `views/widgets.ts` (editor placeholder and `set`), `views/chapterViews.test.ts`, `chapterForms.ts`, `chapterForms.test.ts`, `styles.css`; `functions/src/chapterCatalog/service.ts` plus its test (a new book takes pages, language and cover from its first edition); `admin-web/README.md`; this file.
+- **Tests:** `admin-web/`: `npm test` 130 passed; tsc, lint, prettier and build clean. `functions/`: 248 passed. In the test environment: Edition 1 showed the book's title, date and cover; Edition 2 showed them greyed out; the audio row was hidden for Paperback and shown after switching to Audiobook.
+- **Git:** unstaged. NOT GRANTED.
+
+### 2026-12-05 — Chapter's catalogue, part 4: the book form (COMPLETED WITH WARNINGS)
+
+- **Built:** (TD-72)
+  - **Editions, no "First edition":** the add page has an Editions section where you add as many editions as you like, each with its own title, subtitle, description (rich text), format, ISBN, publisher, date, pages, language, audiobook length, cover and narrators/illustrators/translators. The first filled one is shown first in the app; empty ones are skipped. Existing editions are edited with the same fields. A new book takes its pages, language and cover from its first edition when it doesn't give them.
+  - **Pickers:** authors and series are chosen from a list that searches your catalogue as you type (arrow keys and Enter work). The last option, "Add “…” as a new author/series", opens the full author or series form in a dialog and picks the new record. Books are saved with the ids picked.
+  - **No box sets:** a series entry is now the series, its number and main/extra; the "Shown as" label is gone.
+  - **Rich text:** book, edition and series descriptions and author bios use an editor with text style (paragraph, heading, subheading, quote), bold, italic, underline, strikethrough, bulleted and numbered lists, links, left/centre/right/justify, divider, clear formatting, undo and redo. Pasted text keeps only those things.
+  - **Pills:** genres, tropes and moods become pills as soon as you type ";" (or press Enter); × or Backspace removes one.
+  - **Covers:** a live cover preview beside every cover link (book and each edition), and a round photo preview for authors.
+  - **Phone preview:** beside the form on wide screens (below it on narrow ones), the book page as the app shows it: cover, title, authors, "Book N of Series", pages, About this book, genre/trope/mood pills, Details from the edition shown first, edition count, About the author. It updates as you type. The book pages now use the full width.
+- **Files created:** `functions/src/chapterCatalog/rich.ts`, `rich.test.ts`; in `admin-web/src/`: `rich.ts`, `rich.test.ts`, `views/widgets.ts`, `views/phonePreview.ts`.
+- **Files modified:** in `functions/`: `src/chapterCatalog/store.ts`, `service.ts`, `callables.ts`, `service.test.ts`, `test/integration/chapterStore.test.ts`; in `admin-web/src/`: `types.ts`, `chapterForms.ts`, `chapterForms.test.ts`, `views/chapterBook.ts`, `views/chapterPeople.ts`, `views/chapterViews.test.ts`, `styles.css`; `admin-web/README.md`; `docs/03-data-architecture.md`; this file. No dependencies added (an editor library and an HTML sanitizer were refused by the permission check).
+- **Tests:**
+  - `functions/`: lint, typecheck and formatting clean; `npm test` 248 passed. Emulator suites (run on separate ports so the test environment's data stayed): rules 80 passed, integration 22 passed, including a new test that saves every rich-text block, several editions, tropes and moods to Firestore.
+  - `admin-web/`: lint, typecheck and formatting clean; `npm test` 128 passed; `npm run build` succeeded.
+  - `app/`: not changed in this part (its Add a book sends a plain description, which becomes paragraphs; covered by the server tests). `flutter analyze` / `flutter test` last run in part 3.
+  - **In the test environment (emulators):** added an author and a series from the dialogs, picked existing ones by typing, made pills with ";", wrote a description with a list, added a book with a paperback and an audiobook edition (own title, narrators), checked the phone preview, edited the audiobook edition's description and read it back from Firestore.
+- **Bug found and fixed while testing:** lists were stored as a list of lists, which Firestore refuses ("invalid nested entity"); the in-memory unit tests couldn't see it. List items are now `{content: [...]}` and an emulator test covers it.
+- **Acceptance criteria:** AC1–AC6 met (AC6: the Flutter app is unchanged in this part).
+- **Warnings:**
+  - The app still shows the plain-text description; showing rich text comes with the switch-over.
+  - The editor uses the browser's built-in editing (`execCommand`): old but supported everywhere; whatever it produces goes through the allow-list.
+  - Nothing deployed (NOT GRANTED). The emulators were restarted once to load the new functions, with their data saved and loaded back.
+- **Git:** all changes unstaged on `claude/isbn-conflict-admin-panel-cfa5fc`. Commit, push and merge NOT GRANTED.
+
+### 2026-12-05 — Staging environment (COMPLETED WITH WARNINGS)
+
+- **Built:** (TD-71)
+  - `.firebaserc` alias `staging` → `chapter-reads-staging`.
+  - The admin website's Hosting predeploy now runs `npm run build:deploy` (`admin-web/scripts/build-for-deploy.mjs`). It builds with `.env.staging` for the staging project and with the production settings for `chapter-reads-prod`. It refuses any other project, empty settings, settings for another project, or emulator mode.
+  - New scripts: `npm run dev:staging` and `npm run build:staging`. `admin-web/.env.staging` is tracked; it holds public values only and is empty for now.
+  - App: a `staging` flavor (`--flavor staging -t lib/main_staging.dart`). On Android it's `com.chapterreads.chapter.staging`, named "Chapter Staging", and installs beside the real app. It has no telemetry. Its options file stops start-up with instructions until filled in.
+  - `docs/08-staging.md`: creating the project, the one-time setup, and "staging, then production, then merge". Linked from the release runbook and the admin website README.
+- **Files created:** `docs/08-staging.md`; in `admin-web/`: `.env.staging`, `scripts/deploy-mode.mjs`, `scripts/build-for-deploy.mjs`, `scripts/deploy-mode.test.mjs`; in `app/`: `lib/main_staging.dart`, `lib/core/firebase/firebase_options_staging.dart`, `test/app/staging_config_test.dart`.
+- **Files modified:** `.firebaserc`, `firebase.json` (Hosting predeploy); in `admin-web/`: `package.json`, `.gitignore`, `vite.config.ts`, `eslint.config.mjs`, `README.md`; in `app/`: `lib/app/app_config.dart`, `android/app/build.gradle.kts`; `docs/07-release-runbook.md`; this file. No dependencies added.
+- **Tests:**
+  - `admin-web/`: lint and typecheck clean; `npm test` 119 passed. `build:deploy` checked by hand: it refuses `demo-chapter` and the unfilled staging settings.
+  - `app/`: `flutter analyze` no issues; staging config tests 2 passed; full `flutter test`: 793 passed, 24 skipped. `flutter build apk --debug --flavor staging -t lib/main_staging.dart` succeeded.
+- **Acceptance criteria:** AC1–AC4 met.
+- **Warnings:**
+  - BLOCKED until you create the project and do the one-time setup in docs/08-staging.md §1–3. Nothing is deployed (NOT GRANTED).
+  - iOS has no staging scheme: the staging entry point uses the production bundle id, which needs registering in the staging project too.
+  - The project ID `chapter-reads-staging` may be taken; if so, it needs changing in four places.
+- **Git:** all changes unstaged on `claude/isbn-conflict-admin-panel-cfa5fc`. Commit, push and merge NOT GRANTED.
+
+### 2026-12-05 — Chapter's catalogue, part 3: the open items (COMPLETED WITH WARNINGS)
+
+- **Built:** (TD-70)
+  - **Deleting:** `chapterDelete` removes a book and frees its ISBNs in one transaction, or an author or series that no book names (otherwise refused, saying how many books do). The website's book, author and series pages have a Delete button with a confirmation.
+  - **Same names:** two authors (or series) can share a name. Authors get a "tells them apart" note. A typed name that matches several is refused with the choices; the website then asks "Which John Smith do you mean?" and saves again with the pick, or with a new record.
+  - **Narrators, illustrators and translators** on each edition, searchable; edited on the edition form and shown in the editions list ("Narrated by …").
+  - **App:** the in-app Admin page's Add a book now saves to your catalogue (`chapterUpsertBook`) and goes back with "Added to your catalogue"; At a glance shows "Your books". Correcting a Hardcover book is unchanged.
+  - **Fixed in passing:** the Firebase web SDK adds the HTTP status to server messages ("… instead. [409]"); the website now drops it. Not-found messages say what wasn't found.
+- **Files created:** `app/test/features/admin/admin_repository_test.dart`.
+- **Files modified (beyond parts 1 and 2):** `functions/src/chapterCatalog/{store,firestoreStore,service,callables,service.test}.ts`, `functions/src/admin/{service,callables}.ts` (error details), `functions/src/index.ts`, `functions/test/integration/chapterStore.test.ts`; `admin-web/src/{api,api.test,firebase,types,chapterForms,chapterForms.test,styles.css}`, `admin-web/src/views/{kit,chapterBook,chapterPeople,chapterViews.test}.ts`, `admin-web/README.md`; `app/lib/features/admin/{data/admin_repository,domain/admin_models,presentation/admin_screens}.dart`, `app/lib/l10n/app_en.arb`; `docs/03-data-architecture.md`, this file. No dependencies added or removed.
+- **Tests:**
+  - `functions/`: lint, typecheck, prettier clean; `npm test` 15 files, 238 passed; emulator rules 80 passed, integration 4 files, 21 passed.
+  - `admin-web/`: lint, typecheck, prettier clean; `npm test` 7 files, 116 passed; build succeeded.
+  - `app/`: `flutter analyze` no issues; tracked files formatted; `flutter test test/features/admin` 4 passed; full `flutter test`: 791 passed, 24 skipped.
+- **End to end (AC6):** the website against the Auth, Firestore and Functions emulators, signed in as an emulator admin: added two authors called John Smith, added a book naming "John Smith" (asked which one, linked the one picked), added an audiobook edition with two narrators, was refused deleting the author while the book named them, deleted the book and checked its ISBN entry was gone. This found the "[400]" suffix, now fixed. The emulator's sign-in popup doesn't work in the built-in browser, so the test account was signed in through the page's Firebase SDK.
+- **Acceptance criteria:** AC1–AC7 met.
+- **Warnings:**
+  - Not deployed (functions NOT GRANTED).
+  - Deleting is permanent: there's no undo.
+  - In the app, a name several authors share shows the server's message and sends you to the website to choose.
+  - Narrators are plain names, not author records with pages.
+  - The in-app Admin form was checked by unit test, not run on a device.
+- **Git:** all changes unstaged on `claude/isbn-conflict-admin-panel-cfa5fc`. Commit, push and merge NOT GRANTED.
+
+### 2026-12-05 — Chapter's catalogue, part 2: authors, series and editions (COMPLETED WITH WARNINGS)
+
+- **Built:** everything the app shows for a book, author and series can now be kept in Chapter's own catalogue (TD-69). Server: `chapter_authors` (name, bio, photo link and credit, birth and death dates) and `chapter_series` (name, description, complete yes/no/unknown, planned number of main books); books link to them by id, created or matched when a name is typed on a book, and renaming one updates its books. Books gain tropes and moods (`tags`) beside the genre pills, several series each with number, optional label and main/extra, and a chosen default edition. Editions are added, edited (every field, audiobook length included) and removed one by one; the ISBN index frees an ISBN when its edition changes or goes. Author pages list their books oldest first; series pages list books in order, count main books and name the main author. Callables: `chapterUpsertBook`, `chapterSaveEdition`, `chapterRemoveEdition`, `chapterUpsertAuthor`, `chapterUpsertSeries`, `chapterGet`, `chapterFind` (part 1's `chapterGetBook` and `chapterFindBooks`, never deployed, are gone); `adminStats` returns counts of your books, authors and series. Admin website: Your books, Authors and Series pages (newest first, search); a book page with linked author and series, pills, a series editor and an editions manager; author pages with photo and books; series pages with books in order; At a glance shows the three counts. The Hardcover-catalog form lost its unused "Add a book" view (adding now always goes to your catalogue).
+- **Files created:** `admin-web/src/chapterForms.ts`, `chapterForms.test.ts`, `views/kit.ts`, `views/chapterBook.ts`, `views/chapterPeople.ts`. Rewritten from part 1: `functions/src/chapterCatalog/{store,firestoreStore,service,callables}.ts` and their tests, `admin-web/src/views/catalogue.ts`, `views/chapterViews.test.ts`.
+- **Files modified (beyond part 1):** `functions/src/admin/callables.ts` (three counts), `functions/src/index.ts`, `functions/test/rules/firestore.rules.test.ts`, `firebase/firestore.rules` (comment), `admin-web/src/{api,api.test,types,routes,routes.test,main,styles.css}`, `admin-web/src/views/{bookForm,overview}.ts`, `admin-web/README.md`, `docs/03-data-architecture.md`, this file. No dependencies added or removed. App (`app/`) untouched.
+- **Tests:** `functions/`: lint, typecheck, prettier clean; `npm test` 15 files, 231 passed; `npm run test:emulator` rules 80 passed, integration 4 files, 20 passed. `admin-web/`: lint, typecheck, prettier clean; `npm test` 7 files, 105 passed; `npm run build` succeeded. Typecheck caught a bug before it shipped (an author's book list passed the list index as the series link, dropping series names); fixed, with a test.
+- **Looked at in the browser:** the book page (header links, pills, series rows, editions, edition editor), the series page and the author page, at desktop and phone width, through a temporary harness page with sample data that was deleted afterwards. Fixed from that: the edition editor was squeezed into a narrow column, and a series-row placeholder was cut off.
+- **Acceptance criteria:** AC1–AC7 met by the tests above.
+- **Warnings:** not deployed (functions NOT GRANTED). Not tried end to end against the emulators with sign-in. Two different authors with the same name link to one record. Deleting books, authors or series isn't possible yet. Narrators and illustrators aren't kept. The app's in-app Admin page still adds to the provider catalog.
+- **Next:** review; deploy functions when you approve; then point the in-app Admin page at your catalogue; later, the switch-over.
+- **Git:** all changes unstaged on `claude/isbn-conflict-admin-panel-cfa5fc`. Commit, push and merge NOT GRANTED.
+
+### 2026-12-05 — Chapter's own catalogue (COMPLETED WITH WARNINGS)
+
+- **Built:** a separate catalogue for the books you add (TD-68). Server: `chapter_works` + `chapter_isbn`, written in one transaction that refuses an ISBN only when another book of *your* catalogue has it; callables `chapterUpsertBook`, `chapterGetBook`, `chapterFindBooks` (admin claim); `adminStats` also returns `chapterBooks`. The provider catalog code is unchanged apart from two things: the admin form's field handling moved into an exported `overrideFromInput` (same behaviour), and the shared-catalog ISBN conflict now reads "Another book in the Hardcover catalog (<id>) already has ISBN … Merge the two instead." Admin website: Add a book saves to your catalogue; new Your catalogue page (newest first, search by words, ISBN or id) and Edit your book page (`#/book/<id>`); Find and edit is now labelled Hardcover catalog and works as before; At a glance shows "In your catalogue". The ISBN conflict message comes from the server and names your book that has it.
+- **Files created:** `functions/src/chapterCatalog/{store,firestoreStore,service,instance,callables}.ts`, `functions/src/chapterCatalog/service.test.ts`, `functions/test/integration/chapterStore.test.ts`, `admin-web/src/views/catalogue.ts`, `admin-web/src/views/chapterViews.test.ts`.
+- **Files modified:** `functions/src/admin/service.ts`, `functions/src/admin/callables.ts` (exports `options`, `handle`, `WorkFields`; stats count), `functions/src/index.ts`, `functions/test/rules/firestore.rules.test.ts`, `firebase/firestore.rules` (comment only; the catch-all already denied the new collections), `admin-web/src/{api,api.test,types,routes,routes.test,main}.ts`, `admin-web/src/views/{bookForm,overview}.ts`, `docs/03-data-architecture.md`, `admin-web/README.md`, this file. No files deleted; no dependencies added or removed. App (`app/`) untouched.
+- **Tests:** `functions/`: lint, typecheck, prettier clean; `npm test` 15 files, 224 passed; `npm run test:emulator` rules 80 passed, integration 4 files, 20 passed (4 new, on the Firestore emulator). `admin-web/`: lint, typecheck, prettier clean; `npm test` 6 files, 78 passed (view tests render Add a book, Your catalogue and Edit your book in happy-dom); `npm run build` succeeded.
+- **Acceptance criteria:** AC1–AC7 met by the tests above. AC5 (non-admins refused) relies on the existing `requireAdmin` tests; the new callables call it first.
+- **Warnings:** not deployed: the live admin site keeps failing to add a book until the functions are deployed (NOT GRANTED). Not tried in a browser against the emulators (needs the Functions and Auth emulators with an admin claim). The app's in-app Admin page still adds books to the provider catalog. You can't yet delete a book or remove an edition from your catalogue.
+- **Next:** review; deploy functions when you approve; then a phase to point the app's in-app Admin page at your catalogue, and later the switch-over (readers read your catalogue first, Hardcover as fallback).
+- **Git:** all changes unstaged on `claude/isbn-conflict-admin-panel-cfa5fc`. Commit, push and merge NOT GRANTED.
 ### 2026-12-06 — Book subtitle on the book page (COMPLETED)
 
 - **Built:** the book page shows the subtitle under the title (centered, `titleMedium` in `onSurfaceVariant`, key `book-subtitle`). It's left out when the subtitle is missing or blank. This applies to catalog books and books added by hand.

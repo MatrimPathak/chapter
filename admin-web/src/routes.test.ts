@@ -9,6 +9,17 @@ describe("routes", () => {
   it.each<Route>([
     { name: "overview" },
     { name: "add" },
+    { name: "catalogue", query: "" },
+    { name: "catalogue", query: "off campus & more" },
+    { name: "book", id: ID },
+    { name: "authors", query: "" },
+    { name: "authors", query: "elle k" },
+    { name: "author", id: ID },
+    { name: "author", id: "" },
+    { name: "seriesList", query: "" },
+    { name: "seriesList", query: "off-campus" },
+    { name: "series", id: ID },
+    { name: "series", id: "" },
     { name: "edit", id: ID },
     { name: "find", query: "" },
     { name: "find", query: "the hobbit & more" },
@@ -24,6 +35,10 @@ describe("routes", () => {
     expect(parseRoute("")).toEqual({ name: "overview" });
     expect(parseRoute("#/nope")).toEqual({ name: "overview" });
     expect(parseRoute("#/edit/not-an-id")).toEqual({ name: "find", query: "" });
+    expect(parseRoute("#/book/not-an-id")).toEqual({
+      name: "catalogue",
+      query: "",
+    });
     expect(parseRoute("#/reports?status=hacked")).toEqual({
       name: "reports",
       status: "open",
@@ -33,6 +48,10 @@ describe("routes", () => {
   it("puts Edit under Find in the sidebar", () => {
     expect(navKey({ name: "edit", id: ID })).toBe("find");
     expect(navKey({ name: "add" })).toBe("add");
+    expect(navKey({ name: "book", id: ID })).toBe("catalogue");
+    expect(navKey({ name: "author", id: ID })).toBe("authors");
+    expect(navKey({ name: "series", id: "" })).toBe("seriesList");
+    expect(parseRoute("#/author/nope")).toEqual({ name: "authors", query: "" });
   });
 });
 

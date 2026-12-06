@@ -25,6 +25,10 @@ export interface AdminStats {
   users: number;
   catalogWorks: number;
   addedByAdmin: number;
+  /** Chapter's own catalogue (apart from the Hardcover catalog). */
+  chapterBooks?: number;
+  chapterAuthors?: number;
+  chapterSeries?: number;
   openReports: number;
   /** The last 7 days, today included. */
   isbnLookups: number;
@@ -80,6 +84,141 @@ export interface CatalogWork {
   editions: CatalogEdition[];
   mergedInto?: string;
   addedByAdmin?: boolean;
+}
+
+// ─── Chapter's own catalogue (functions/src/chapterCatalog) ───
+
+interface Stamped {
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/** Rich text as the server keeps it (functions/src/chapterCatalog/rich.ts). */
+export type RichInline =
+  | {
+      text: string;
+      bold?: true;
+      italic?: true;
+      underline?: true;
+      strike?: true;
+      link?: string;
+    }
+  | { br: true };
+export type RichAlign = "left" | "center" | "right" | "justify";
+export type RichBlock =
+  | {
+      type: "paragraph" | "heading2" | "heading3" | "quote";
+      align?: RichAlign;
+      content: RichInline[];
+    }
+  | { type: "bulletList" | "orderedList"; items: { content: RichInline[] }[] }
+  | { type: "rule" };
+export type RichDocument = RichBlock[];
+
+export type ContributorRole = "narrator" | "illustrator" | "translator";
+
+export interface Contributor {
+  name: string;
+  role: ContributorRole;
+}
+
+export interface ChapterEdition extends CatalogEdition {
+  /** Narrators, illustrators and translators; absent on older editions. */
+  contributors?: Contributor[];
+  /** This edition's own; null = the book's. */
+  title?: string | null;
+  subtitle?: string | null;
+  description?: string | null;
+  descriptionRich?: RichDocument | null;
+  publishedDate: string | null;
+  audioDurationSec: number | null;
+  language: string | null;
+  coverUrl: string | null;
+}
+
+export interface ChapterSeriesLink extends CatalogSeriesRef {
+  positionLabel: string | null;
+}
+
+export interface ChapterBook
+  extends Omit<CatalogWork, "editions" | "series">, Stamped {
+  editions: ChapterEdition[];
+  series: ChapterSeriesLink[];
+  defaultEditionId: string | null;
+  descriptionRich?: RichDocument | null;
+  tropes?: string[];
+  moods?: string[];
+}
+
+export interface ChapterAuthor extends Stamped {
+  id: string;
+  name: string;
+  /** Tells two authors of the same name apart. */
+  disambiguation?: string | null;
+  bio: string | null;
+  bioRich?: RichDocument | null;
+  photoUrl: string | null;
+  photoCredit: string | null;
+  birthDate: string | null;
+  deathDate: string | null;
+}
+
+export interface ChapterSeries extends Stamped {
+  id: string;
+  name: string;
+  description: string | null;
+  descriptionRich?: RichDocument | null;
+  isCompleted: boolean | null;
+  plannedCount: number | null;
+}
+
+/** A book in an author's or series' list. */
+export interface ChapterBookSummary {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  coverUrl: string | null;
+  firstPublishedYear: number | null;
+  seriesName: string | null;
+  seriesPosition: number | null;
+  pageCount: number | null;
+}
+
+export interface ChapterAuthorPage {
+  author: ChapterAuthor;
+  books: ChapterBookSummary[];
+}
+
+export interface ChapterSeriesPage {
+  series: ChapterSeries;
+  entries: {
+    book: ChapterBookSummary;
+    position: number | null;
+    positionLabel: string | null;
+    isPrimary: boolean;
+  }[];
+  primaryCount: number;
+  author: string | null;
+}
+
+export type ChapterKind = "books" | "authors" | "series";
+
+/** One of several authors or series sharing a typed name. */
+export interface NameChoice {
+  id: string;
+  name: string;
+  detail: string | null;
+  bookCount: number;
+}
+
+/** The server couldn't tell which author or series a typed name meant. */
+export interface Ambiguity {
+  field: "authors" | "series";
+  name: string;
+  choices: NameChoice[];
 }
 
 export interface WorkSummary {

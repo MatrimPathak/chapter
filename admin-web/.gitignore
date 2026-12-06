@@ -3,6 +3,7 @@ dist/
 coverage/
 .env.local
 .env.*.local
-# The root .gitignore hides .env.*; these two hold no secrets and must be tracked.
+# The root .gitignore hides .env.*; these hold no secrets and must be tracked.
 !.env.example
 !.env.emulators
+!.env.staging

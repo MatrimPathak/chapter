@@ -4,6 +4,7 @@ import { bookIdFrom } from "../ids";
 import { hrefFor } from "../routes";
 import type { SearchField, WorkSummary } from "../types";
 import type { ViewContext } from "./context";
+import { rowOpener } from "./kit";
 
 const FIELDS: { value: SearchField; label: string }[] = [
   { value: "all", label: "Anything" },
@@ -54,11 +55,10 @@ export function findView(ctx: ViewContext, query: string): HTMLElement {
   };
 
   const row = (hit: WorkSummary) => {
-    const editBtn = h(
-      "button",
-      { class: "btn btn-small btn-primary", type: "button" },
-      "Edit",
-    );
+    const editBtn = rowOpener(
+      `Edit ${hit.title}`,
+      () => void open(hit, editBtn, "edit"),
+    ) as HTMLButtonElement;
     const keepBtn = h(
       "button",
       {
@@ -77,7 +77,6 @@ export function findView(ctx: ViewContext, query: string): HTMLElement {
       },
       "Duplicate",
     );
-    editBtn.addEventListener("click", () => void open(hit, editBtn, "edit"));
     keepBtn.addEventListener("click", () => void open(hit, keepBtn, "keep"));
     dupBtn.addEventListener("click", () => void open(hit, dupBtn, "dup"));
     let series: string | null = null;

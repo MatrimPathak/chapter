@@ -11,21 +11,6 @@ import { hrefFor } from "../routes";
 import { FORMATS, type CatalogWork } from "../types";
 import type { ViewContext } from "./context";
 
-/** Add a book. */
-export function addView(ctx: ViewContext): HTMLElement {
-  return h(
-    "section",
-    {},
-    h("header", { class: "page-head" }, h("h1", {}, "Add a book")),
-    h(
-      "p",
-      { class: "lead" },
-      "Put a book in Chapter's own catalog, for every reader. Search first, so you don't add one that's already there.",
-    ),
-    bookForm(ctx, null),
-  );
-}
-
 /** Edit a catalog book, opened by id. */
 export function editView(ctx: ViewContext, id: string): HTMLElement {
   const body = h("div", {}, spinner("Loading the book"));

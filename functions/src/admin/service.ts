@@ -28,6 +28,8 @@ export class AdminError extends Error {
       | "resource-exhausted"
       | "failed-precondition",
     message: string,
+    /** Sent to the caller with the error, e.g. choices to pick from. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -134,7 +136,7 @@ export class AdminService {
       refreshedAt: at,
       addedByAdmin: true,
     };
-    const override = this.overrideOf(input, admin, at);
+    const override = overrideFromInput(input, admin, at);
     const work = applyOverride(base, override);
     if (edition && !edition.coverUrl) edition.coverUrl = work.coverUrl;
     await this.store.putOverride(id, override);
@@ -158,7 +160,7 @@ export class AdminService {
     const at = this.now().toISOString();
     const override = combineOverrides(
       await this.store.getOverride(workId),
-      this.overrideOf(input, admin, at),
+      overrideFromInput(input, admin, at),
     );
     const work = applyOverride(existing, override);
     const edition = await this.newEdition(workId, input, existing);
@@ -255,42 +257,6 @@ export class AdminService {
     return this.store.stats(this.now());
   }
 
-  private overrideOf(
-    input: WorkInput,
-    admin: string,
-    at: string,
-  ): WorkOverride {
-    const clean = (s: string | null | undefined) => {
-      if (s === undefined) return undefined;
-      return s?.trim() || null;
-    };
-    const o: WorkOverride = { updatedAt: at, updatedBy: admin };
-    for (const field of OVERRIDE_FIELDS) {
-      const value = input[field];
-      if (value === undefined) continue;
-      switch (field) {
-        case "title":
-          if (typeof value === "string" && value.trim()) o.title = value.trim();
-          break;
-        case "authors":
-        case "genres":
-          o[field] = (value as string[])
-            .map((v) => v.trim())
-            .filter((v) => v.length > 0);
-          break;
-        case "series":
-          o.series = value as SeriesOverride | null;
-          break;
-        case "pageCount":
-          o.pageCount = value as number | null;
-          break;
-        default:
-          o[field] = clean(value as string | null);
-      }
-    }
-    return o;
-  }
-
   /** A new edition for [input]'s ISBN, unless the book already has it. */
   private async newEdition(
     workId: string,
@@ -305,7 +271,7 @@ export class AdminService {
     if (owner && owner.workId !== workId)
       throw new AdminError(
         "already-exists",
-        `ISBN ${isbn13} already belongs to book ${owner.workId}.`,
+        `Another book in the Hardcover catalog (${owner.workId}) already has ISBN ${isbn13}. Merge the two instead.`,
       );
     return {
       id: uuidv7(this.now().getTime()),
@@ -322,6 +288,43 @@ export class AdminService {
       providerIds: {},
     };
   }
+}
+
+/** The admin's typed [input] as a correction; absent fields are left out. */
+export function overrideFromInput(
+  input: WorkInput,
+  admin: string,
+  at: string,
+): WorkOverride {
+  const clean = (s: string | null | undefined) => {
+    if (s === undefined) return undefined;
+    return s?.trim() || null;
+  };
+  const o: WorkOverride = { updatedAt: at, updatedBy: admin };
+  for (const field of OVERRIDE_FIELDS) {
+    const value = input[field];
+    if (value === undefined) continue;
+    switch (field) {
+      case "title":
+        if (typeof value === "string" && value.trim()) o.title = value.trim();
+        break;
+      case "authors":
+      case "genres":
+        o[field] = (value as string[])
+          .map((v) => v.trim())
+          .filter((v) => v.length > 0);
+        break;
+      case "series":
+        o.series = value as SeriesOverride | null;
+        break;
+      case "pageCount":
+        o.pageCount = value as number | null;
+        break;
+      default:
+        o[field] = clean(value as string | null);
+    }
+  }
+  return o;
 }
 
 /** [keep] with [duplicate]'s editions and ids, and its gaps filled. */

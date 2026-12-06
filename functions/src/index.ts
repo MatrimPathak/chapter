@@ -3,6 +3,7 @@
  *
  * Phase 3: catalog callables (search, ISBN lookup, work/author/series details,
  * trending). Phase 8: deleteAccount. 2026-12-04: admin catalog tools.
+ * 2026-12-05: Chapter's own catalogue (admin only).
  */
 import { initializeApp } from "firebase-admin/app";
 
@@ -27,6 +28,16 @@ export {
   adminUpsertWork,
   reportCatalogIssue,
 } from "./admin/callables";
+export {
+  chapterDelete,
+  chapterFind,
+  chapterGet,
+  chapterRemoveEdition,
+  chapterSaveEdition,
+  chapterUpsertAuthor,
+  chapterUpsertBook,
+  chapterUpsertSeries,
+} from "./chapterCatalog/callables";
 export {
   spotifyBeginLink,
   spotifyDisconnect,

@@ -6,8 +6,11 @@ import type { ViewContext } from "./context";
 
 const TILES: { key: keyof AdminStats; label: string; week?: boolean }[] = [
   { key: "users", label: "Readers" },
-  { key: "catalogWorks", label: "Books in the catalog" },
-  { key: "addedByAdmin", label: "Added by Chapter" },
+  { key: "chapterBooks", label: "Your books" },
+  { key: "chapterAuthors", label: "Your authors" },
+  { key: "chapterSeries", label: "Your series" },
+  { key: "catalogWorks", label: "Books in the Hardcover catalog" },
+  { key: "addedByAdmin", label: "Added by Chapter (older)" },
   { key: "openReports", label: "Open reports" },
   { key: "isbnLookups", label: "ISBN lookups", week: true },
   { key: "searches", label: "Searches", week: true },
@@ -86,12 +89,17 @@ export function overviewView(ctx: ViewContext): HTMLElement {
       action(
         hrefFor({ name: "add" }),
         "Add a book",
-        "Put a book in Chapter's own catalog, for every reader.",
+        "Put a book in Chapter's own catalogue, kept apart from Hardcover's.",
+      ),
+      action(
+        hrefFor({ name: "catalogue", query: "" }),
+        "Your books, authors and series",
+        "Browse, search and edit the books you've added, with their authors, series and editions.",
       ),
       action(
         hrefFor({ name: "find", query: "" }),
-        "Find and edit a book",
-        "Search the catalog, then correct any book.",
+        "Correct a Hardcover book",
+        "Search the Hardcover catalog, then correct any book.",
       ),
       action(
         hrefFor({ name: "reports", status: "open" }),

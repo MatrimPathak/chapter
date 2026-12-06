@@ -101,7 +101,7 @@ class _StatsGrid extends StatelessWidget {
 
   final AdminStats? stats;
 
-  static const _count = 7;
+  static const _count = 8;
 
   @override
   Widget build(BuildContext context) {
@@ -111,6 +111,7 @@ class _StatsGrid extends StatelessWidget {
         ? null
         : [
             (l10n.adminStatUsers, s.users),
+            (l10n.adminStatChapterBooks, s.chapterBooks),
             (l10n.adminStatBooks, s.catalogWorks),
             (l10n.adminStatAddedByAdmin, s.addedByAdmin),
             (l10n.adminStatOpenReports, s.openReports),
@@ -179,8 +180,9 @@ class _StatsGrid extends StatelessWidget {
   }
 }
 
-/// Adds a book to Chapter's catalog ([workId] `null`) or corrects one.
-/// Corrections win over every metadata provider from then on.
+/// Adds a book to your own catalogue ([workId] `null`), or corrects a book
+/// of the Hardcover catalog. Corrections win over every metadata provider
+/// from then on.
 class AdminBookFormScreen extends ConsumerWidget {
   const AdminBookFormScreen({super.key, this.workId});
 
@@ -344,8 +346,21 @@ class _BookFormState extends ConsumerState<_BookForm> {
       return;
     }
     setState(() => _saving = true);
+    final repo = ref.read(adminRepositoryProvider);
+    final workId = widget.work?.id;
     try {
-      final id = await ref.read(adminRepositoryProvider).saveBook(input, workId: widget.work?.id);
+      if (workId == null) {
+        // Your own catalogue: readers can't open it yet, so go back.
+        await repo.addBook(input);
+        ref.invalidate(adminStatsProvider);
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.adminAddedToCatalogue)));
+        context.pop();
+        return;
+      }
+      final id = await repo.correctBook(input, workId: workId);
       ref.invalidate(workDetailProvider('id:$id'));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminSaved)));
@@ -353,9 +368,15 @@ class _BookFormState extends ConsumerState<_BookForm> {
     } on CatalogRemoteException catch (e) {
       setState(() {
         _saving = false;
-        _error = e.code == 'already-exists'
-            ? l10n.adminIsbnTaken
-            : (e.message ?? l10n.genericError);
+        _error = switch (e.code) {
+          // Your catalogue names the book of yours that has the ISBN.
+          'already-exists' when workId == null => e.message ?? l10n.adminIsbnTaken,
+          'already-exists' => l10n.adminIsbnTaken,
+          // Several authors or series share a typed name.
+          'failed-precondition' when workId == null =>
+            '${e.message ?? l10n.genericError} ${l10n.adminChooseOnWebsite}',
+          _ => e.message ?? l10n.genericError,
+        };
       });
     } on Object {
       setState(() {
@@ -448,7 +469,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
           const SizedBox(height: ChapterSpacing.xl),
           ChapterButton(
             key: const Key('admin-save'),
-            label: l10n.adminSave,
+            label: isNew ? l10n.adminAddToCatalogue : l10n.adminSave,
             expand: true,
             onPressed: _saving ? null : () => unawaited(_save()),
           ),
