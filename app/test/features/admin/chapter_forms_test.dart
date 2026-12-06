@@ -53,6 +53,30 @@ void main() {
       expect((cover as FormProblem).field, 'coverUrl');
     });
 
+    test('dates must exist in the calendar, for books, editions and authors', () {
+      for (final ok in ['2020', '2020-12', '2020-02-29', '2000-02-29', '2021-12-31']) {
+        expect(isValidPublishedDate(ok), isTrue, reason: ok);
+      }
+      for (final bad in [
+        '2020-00',
+        '2020-13',
+        '2020-02-30',
+        '2021-02-29',
+        '1900-02-29',
+        '2020-04-31',
+        '2020-01-00',
+      ]) {
+        expect(isValidPublishedDate(bad), isFalse, reason: bad);
+      }
+      for (final outcome in [
+        buildBookFields(const BookDraft(title: 'T', firstPublishedDate: '2020-13')),
+        buildEditionFields(const EditionDraft(publishedDate: '2020-02-30')),
+        buildAuthorFields(const AuthorDraft(name: 'A', birthDate: '2021-02-29')),
+      ]) {
+        expect((outcome as FormProblem).error, FormError.date);
+      }
+    });
+
     test('a series number needs a series, and must be a number', () {
       final noSeries = buildBookFields(
         const BookDraft(

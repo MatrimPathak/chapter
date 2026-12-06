@@ -30,7 +30,21 @@ final class FormProblem extends FormOutcome {
   final String field;
 }
 
-final _date = RegExp(r'^\d{4}(-\d{2}(-\d{2})?)?$');
+final _date = RegExp(r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$');
+
+/// YYYY, YYYY-MM or YYYY-MM-DD, and a real calendar date, like the website's
+/// `isValidPublishedDate` (29 February only in leap years).
+bool isValidPublishedDate(String text) {
+  final m = _date.firstMatch(text);
+  if (m == null) return false;
+  if (m[2] == null) return true;
+  final month = int.parse(m[2]!);
+  if (month < 1 || month > 12) return false;
+  if (m[3] == null) return true;
+  final day = int.parse(m[3]!);
+  // Day 0 of the next month is the last day of this one.
+  return day >= 1 && day <= DateTime.utc(int.parse(m[1]!), month + 1, 0).day;
+}
 
 String _t(String v) => v.trim();
 
@@ -81,7 +95,7 @@ FormProblem? _put(
       }
       value = v.isEmpty ? null : int.parse(v);
     case _Kind.date:
-      if (v.isNotEmpty && !_date.hasMatch(v)) return FormProblem(FormError.date, key);
+      if (v.isNotEmpty && !isValidPublishedDate(v)) return FormProblem(FormError.date, key);
       value = v.isEmpty ? null : v;
     case _Kind.url:
       if (v.isNotEmpty && !v.startsWith('https://')) return FormProblem(FormError.link, key);

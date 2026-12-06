@@ -12,6 +12,7 @@ import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../library/domain/series_number.dart';
 import '../domain/admin_models.dart';
+import '../domain/chapter_forms.dart';
 import 'admin_providers.dart';
 
 /// Chapter's catalog tools, for accounts with the `admin` claim: numbers at a
@@ -372,7 +373,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
       return null;
     }
     final date = _v('firstPublishedDate');
-    if (date.isNotEmpty && !RegExp(r'^\d{4}(-\d{2}(-\d{2})?)?$').hasMatch(date)) {
+    if (date.isNotEmpty && !isValidPublishedDate(date)) {
       _error = l10n.adminInvalidDate;
       return null;
     }
