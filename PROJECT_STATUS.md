@@ -138,6 +138,16 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-70 | 2026-12-05 | Catalog | In Chapter's catalogue, names are not unique: authors and series are identified by id, and a typed name that matches several is refused with the choices rather than guessed. Narrators, illustrators and translators are plain names on each edition, not linked records. Deleting is permanent and refused for an author or series a book still names. The app's in-app Add a book writes to this catalogue. Reason: the open items left by part 2. | docs/03 §13 |
 | TD-71 | 2026-12-05 | Release | A staging Firebase project, `chapter-reads-staging` (alias `staging`), mirrors production; every change is deployed and tried there before production and the merge. The admin website's Hosting build takes its settings from the project being deployed to and refuses others or empty settings; the app has a `staging` flavor (Android `com.chapterreads.chapter.staging`, no telemetry) whose options stop start-up until filled in. Reason: a test environment before deploying and merging. | docs/08-staging.md |
 | TD-72 | 2026-12-05 | Data | Descriptions and bios in Chapter's catalogue are stored as a checked rich-text document (`descriptionRich`, `bioRich`: paragraph, two heading levels, quote, bulleted and numbered lists whose items are `{content}` objects because Firestore can't hold a list inside a list, rule, line break; bold, italic, underline, strikethrough, https/mailto links; alignment), never HTML, with the plain text derived into `description`/`bio`. Tags split into `tropes` and `moods`. Editions carry their own title, subtitle and description, and a new book can be added with several (`editions[]`). Reason: a rich-text editor without an HTML sanitizer dependency (refused), so nothing unchecked is ever stored or shown. | docs/03-data-architecture.md |
+| TD-73 | 2026-12-07 | Release | Merging a change to the admin website deploys it to production: a GitHub workflow checks it, builds it and deploys Hosting only. An exception to TD-71; functions and rules stay manual. GitHub signs in without a stored key (Workload Identity Federation, limited to that workflow on `main`) as a service account with only Firebase Hosting Admin. Reason: the owner's request; the site is small, quick to check and easy to roll back. | docs/09-admin-web-deploy.md |
+
+## Admin website: deploy on merge (pre-phase record)
+
+_Started 2026-12-07 on `claude/admin-web-deploy-action` from `main` at `644da2b`. Status: **COMPLETED WITH WARNINGS**, in review (see history)._
+
+- **Your request:** "Why is it not a github action that runs after the website code is merged?", then "Yes, deploy on merge".
+- **Scope:** a workflow that checks `admin-web/` on pull requests and deploys it to `chapter-admin` on merge, with no stored key; setup instructions. **Not in scope:** deploying functions or rules; staging.
+- **Acceptance criteria:** AC1 pull requests touching the site run formatting, lint, types, tests and build. AC2 a merge deploys only that site, after the same checks. AC3 empty settings stop it before deploying. AC4 only this workflow on `main` can sign in.
+- **Dependencies:** your one-time setup (docs/09). **Risks:** website code that needs new functions goes live before they do, unless those are deployed first.
 
 ## The app's admin matches the website (pre-phase record)
 
@@ -890,6 +900,17 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-07 — Admin website: deploy on merge (COMPLETED WITH WARNINGS, in review)
+
+- **Built:** `.github/workflows/admin-web.yml` (TD-73). The admin website's checks now run in CI, which didn't cover `admin-web/` before. On `main` it builds with the production settings (GitHub variables), then a separate job signs in to Google and deploys Hosting only, and checks that the live site serves the new build. It can also be run by hand from GitHub.
+- **Files:** created the workflow and `docs/09-admin-web-deploy.md`; updated `docs/08-staging.md`, `admin-web/README.md` and this file.
+- **Tests:** its steps were run locally: formatting, lint, types and 152 tests pass; the production build from environment settings has the same script file name (content hash) as the live site; with no settings it stops. The workflow file parses as YAML.
+- **Warnings:** the Google sign-in and the deploy itself can't be tried until the setup in docs/09 is done and this is merged.
+
+### 2026-12-07 — Growing pill fields and editions preview: merged and deployed
+
+- You merged PR MatrimPathak/chapter#26 as `644da2b` and asked for the deploy. `firebase deploy --only hosting:admin --project prod` put it on https://chapter-admin.web.app. The live files contain both changes and the sign-in page loads with no console errors; not tried signed in. Functions weren't deployed.
 
 ### 2026-12-07 — Admin website: pill fields grow, and the phone preview shows editions (COMPLETED, in review)
 
