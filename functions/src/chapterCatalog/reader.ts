@@ -25,6 +25,7 @@ import {
   type BookSummary,
   type BookView,
 } from "./service";
+import { normalizeAsin } from "./asin";
 import type { ChapterStore } from "./store";
 import type { CatalogSource } from "./source";
 
@@ -66,12 +67,13 @@ export class AdminReaderCatalog implements ReaderCatalog {
   ): Promise<SearchResponse> {
     if (this.source !== "chapter")
       return this.existing.search(uid, query, page);
-    const isbn =
-      query.field === "all" || query.field === "isbn"
-        ? normalizeIsbn(query.text)
-        : null;
-    if (isbn) {
-      const own = await this.byIsbn(isbn);
+    if (query.field === "all" || query.field === "isbn") {
+      // Some ASINs are also valid ISBN-10s, so both are tried.
+      const isbn = normalizeIsbn(query.text);
+      const asin = normalizeAsin(query.text);
+      const own =
+        (isbn && (await this.byCode(isbn))) ||
+        (asin && (await this.byCode(asin)));
       if (own)
         return {
           results: [matchedSummaryOf(own)],
@@ -80,7 +82,7 @@ export class AdminReaderCatalog implements ReaderCatalog {
           provider: null,
           degraded: false,
         };
-      return this.existing.search(uid, query, page);
+      if (isbn) return this.existing.search(uid, query, page);
     }
     const [own, rest] = await Promise.all([
       this.ownMatches(query),
@@ -121,7 +123,7 @@ export class AdminReaderCatalog implements ReaderCatalog {
     if (this.source !== "chapter")
       return this.existing.lookupIsbn(uid, rawIsbn);
     const isbn = normalizeIsbn(rawIsbn);
-    const own = isbn ? await this.byIsbn(isbn) : null;
+    const own = isbn ? await this.byCode(isbn) : null;
     return own ?? this.marked(await this.existing.lookupIsbn(uid, rawIsbn));
   }
 
@@ -210,8 +212,9 @@ export class AdminReaderCatalog implements ReaderCatalog {
   }
   // ─── Internals ───
 
-  private async byIsbn(isbn13: string): Promise<WorkResult | null> {
-    const hit = await this.store.findByIsbn(isbn13);
+  /** By ISBN-13 or ASIN. */
+  private async byCode(code: string): Promise<WorkResult | null> {
+    const hit = await this.store.findByIsbn(code);
     const book = hit ? await this.store.get("books", hit.workId) : null;
     return book ? { work: workOf(book), editionId: hit!.editionId } : null;
   }

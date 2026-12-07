@@ -131,6 +131,25 @@ describe("AdminReaderCatalog", () => {
     expect(found).not.toHaveProperty("chapter");
   });
 
+  it("finds your edition by ASIN, even one that is also an ISBN-10", async () => {
+    const chapter = new ChapterCatalogService(store);
+    for (const asin of ["B002V1A0WE", "1861972717"]) {
+      const book = await chapter.upsertBook(UID, undefined, {
+        title: `Audio ${asin}`,
+        edition: { format: "audible", asin },
+      });
+      for (const field of ["all", "isbn"] as const) {
+        const { results } = await reader("chapter").search(
+          UID,
+          { text: asin, field },
+          PAGE,
+        );
+        expect(results.map((r) => r.id)).toEqual([book.id]);
+      }
+    }
+    expect(existing.search).not.toHaveBeenCalled();
+  });
+
   it("doesn't mark an existing book your catalogue also has", async () => {
     const open = async () =>
       (await reader("chapter").getWork(UID, { workId: "existing-1" })).work
