@@ -275,21 +275,24 @@ describe("Add a book", () => {
     ]);
   });
 
-  it("asks for an audiobook's length and narrators only for audio formats", () => {
+  it("asks for length, narrators, pages and ASIN by format", () => {
     const { ctx } = context(reply);
     const view = chapterAddView(ctx);
-    const row = view.querySelector<HTMLElement>(".audio-row")!;
-    expect(row.hidden).toBe(true);
-    expect(row.querySelector("#de-0-narrators")).not.toBeNull();
     const format = view.querySelector<HTMLSelectElement>("#de-0-format")!;
-    for (const [value, hidden] of [
-      ["audible", false],
-      ["ebook", true],
-      ["audiobook", false],
+    const shown = () =>
+      ["asin", "isbn", "pageCount", "audioLength", "narrators"].filter(
+        (k) => !view.querySelector<HTMLElement>(`.field-${k}`)!.hidden,
+      );
+    expect(shown()).toEqual(["isbn", "pageCount"]);
+    for (const [value, fields] of [
+      ["audible", ["asin", "audioLength", "narrators"]],
+      ["kindle", ["asin", "pageCount"]],
+      ["audiobook", ["isbn", "audioLength", "narrators"]],
+      ["ebook", ["isbn", "pageCount"]],
     ] as const) {
       format.value = value;
       format.dispatchEvent(new Event("change"));
-      expect(row.hidden).toBe(hidden);
+      expect(shown(), value).toEqual(fields);
     }
   });
 
@@ -349,7 +352,7 @@ describe("Add a book", () => {
       "Buy",
       "Add to library",
       "Add to wishlist",
-      "Report a problem",
+      "Pages400",
       "About this book",
       "Funny.",
       "Publisher",
@@ -533,18 +536,18 @@ describe("Add a book", () => {
     another.click();
     another.click();
     const format = view.querySelector<HTMLSelectElement>("#de-1-format")!;
-    format.value = "audiobook";
+    format.value = "audible";
     format.dispatchEvent(new Event("change", { bubbles: true }));
     fill(view, "de-1-publisher", "Audio House");
-    fill(view, "de-1-h", "10");
-    fill(view, "de-1-m", "5");
+    fill(view, "de-1-audioLength", "10 h 5 min");
+    fill(view, "de-1-asin", "b002v1a0we");
     view
       .querySelector("form")!
       .dispatchEvent(new Event("input", { bubbles: true }));
     await wait(160);
     expect(editionCards(view)).toEqual([
       ["Paperback · Piatkus", "400 pages", "9780306406157"],
-      ["Audiobook · Audio House", "400 pages · 10:05:00", "No ISBN"],
+      ["Audible · Audio House", "10:05:00", "B002V1A0WE"],
     ]);
   });
 
@@ -769,7 +772,7 @@ describe("Edit your book", () => {
     });
   });
 
-  it("adds an edition with its audiobook length", async () => {
+  it("adds an Audible edition with its ASIN and length, and no pages", async () => {
     const { ctx, calls } = context(() => ({ work: book }));
     const view = chapterBookView(ctx, ID);
     document.body.replaceChildren(view);
@@ -779,16 +782,13 @@ describe("Edit your book", () => {
       .click();
     const form = view.querySelector<HTMLFormElement>(".edition-form")!;
     const format = form.querySelector<HTMLSelectElement>("[name=format]")!;
-    const audio = form.querySelector<HTMLElement>(".audio-row")!;
-    expect(audio.hidden).toBe(true);
-    format.value = "audiobook";
+    format.value = "audible";
     format.dispatchEvent(new Event("change"));
-    expect(audio.hidden).toBe(false);
     expect(
       form.querySelector<HTMLInputElement>("[name=publisher]")!.placeholder,
     ).toBe("Piatkus");
-    fill(form, "audioHours", "10");
-    fill(form, "audioMinutes", "30");
+    fill(form, "asin", "B002V1A0WE");
+    fill(form, "audioLength", "10:30");
     fill(form, "narrators", "Scott Brick");
     form.requestSubmit();
     await settle();
@@ -797,12 +797,12 @@ describe("Edit your book", () => {
       name: "chapterSaveEdition",
       data: {
         workId: ID,
-        // Publisher, date, pages and language come from the edition shown first.
+        // Publisher, date and language come from the edition shown first.
         fields: {
-          format: "audiobook",
+          format: "audible",
+          asin: "B002V1A0WE",
           publisher: "Piatkus",
           publishedDate: "2015",
-          pageCount: 400,
           language: "en",
           audioDurationSec: 37_800,
           contributors: [{ name: "Scott Brick", role: "narrator" }],

@@ -13,12 +13,14 @@ import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../admin/presentation/admin_providers.dart';
 import '../../admin/presentation/admin_screens.dart';
+import '../../admin/presentation/chapter_widgets.dart' show AuthorPhoto;
 import '../../library/domain/isbn_editions.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
 import '../../library/presentation/progress_format.dart';
 import '../../notes/presentation/book_notes_section.dart';
+import '../../shelves/presentation/shelf_sheets.dart';
 import '../../wishlist/presentation/wishlist_widgets.dart';
 import '../domain/book_language.dart';
 import '../domain/catalog_models.dart';
@@ -30,7 +32,7 @@ import 'search_controller.dart';
 /// Book (work) detail: cover, titles, clickable authors and series,
 /// description, publication details and editions (brief §4).
 /// [LibrarySection] adds the user's shelf, edition and progress (Phase 4);
-/// rating and notes join in Phases 5–6.
+/// rating and notes come last.
 class BookDetailScreen extends ConsumerWidget {
   const BookDetailScreen({required this.workKey, this.editionId, this.isbn, super.key});
 
@@ -103,32 +105,33 @@ class _WorkPageState extends ConsumerState<_WorkPage> {
   });
 
   @override
-  Widget build(BuildContext context) => CoverThemed(
-    // The cover shown at the top of the page sets the colours of all of it.
-    coverUrl:
-        _chosenEdition(
-          ref,
-          widget.work,
+  Widget build(BuildContext context) {
+    final shown = _chosenEdition(
+      ref,
+      widget.work,
+      editionId: widget.editionId,
+      isbn: widget.isbn,
+    ).chosen?.coverUrl;
+    return CoverThemed(
+      // The cover shown at the top of the page sets the colours of all of it.
+      coverUrl: shown ?? widget.work.coverUrl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: _titleOffScreen
+              ? Text(widget.work.title, maxLines: 1, overflow: TextOverflow.ellipsis)
+              : null,
+          actions: [_BookActions(work: widget.work, coverUrl: shown)],
+        ),
+        body: _WorkView(
+          work: widget.work,
           editionId: widget.editionId,
           isbn: widget.isbn,
-        ).chosen?.coverUrl ??
-        widget.work.coverUrl,
-    child: Scaffold(
-      appBar: AppBar(
-        title: _titleOffScreen
-            ? Text(widget.work.title, maxLines: 1, overflow: TextOverflow.ellipsis)
-            : null,
-        actions: [BookLibraryActions(work: widget.work)],
+          scrollController: _scroll,
+          titleKey: _titleKey,
+        ),
       ),
-      body: _WorkView(
-        work: widget.work,
-        editionId: widget.editionId,
-        isbn: widget.isbn,
-        scrollController: _scroll,
-        titleKey: _titleKey,
-      ),
-    ),
-  );
+    );
+  }
 }
 
 /// The edition the page shows: the copy the reader has, then the ISBN they
@@ -182,10 +185,10 @@ class _WorkView extends ConsumerWidget {
             ? fallback
             : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback);
     final owned = mine.where((e) => e.owned).toList();
-    // The copy whose cover the reader can change: their active edition.
-    final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
-    final activeCatalog = work.editions.where((e) => e.id == entry?.activeEditionId).firstOrNull;
-    final yours = active ?? (activeCatalog == null ? null : userEditionOf(activeCatalog));
+    // An audiobook has a length, not the pages of another edition.
+    final isAudio = edition != null && isAudioFormat(edition.format);
+    final pages = isAudio ? null : edition?.pageCount ?? work.pageCount;
+    final length = isAudio ? edition.audioDurationSec : null;
     final series = work.series.firstOrNull;
     final author = work.authors.where((a) => a.id != null).firstOrNull;
     // The edition the page describes, so the badge and Published always agree.
@@ -224,23 +227,6 @@ class _WorkView extends ConsumerWidget {
             width: 176,
           ),
         ),
-        // The reader's copy: they can pick the cover that matches it.
-        if (entry != null && yours != null)
-          Center(
-            child: TextButton(
-              key: const Key('book-change-cover'),
-              onPressed: () => unawaited(
-                showChooseCoverSheet(
-                  context,
-                  ref,
-                  work: work,
-                  edition: yours,
-                  current: entry.book.coverUrl ?? chosen?.coverUrl,
-                ),
-              ),
-              child: Text(l10n.bookChangeCover),
-            ),
-          ),
         const SizedBox(height: ChapterSpacing.xl),
         Semantics(
           header: true,
@@ -333,14 +319,14 @@ class _WorkView extends ConsumerWidget {
             ),
           ),
         Text(
-          [
-            if ((edition?.pageCount ?? work.pageCount) != null)
-              l10n.bookPages((edition?.pageCount ?? work.pageCount)!),
-            if (year != null) '$year',
-          ].join(' · '),
+          [if (pages != null) l10n.bookPages(pages), if (year != null) '$year'].join(' · '),
           textAlign: TextAlign.center,
           style: context.textTheme.bodySmall,
         ),
+        if (work.chapter == ChapterMatch.missing) ...[
+          const SizedBox(height: ChapterSpacing.lg),
+          const NotInChapterNotice(),
+        ],
         const SizedBox(height: ChapterSpacing.xl),
         LibrarySection(
           work: work,
@@ -348,13 +334,10 @@ class _WorkView extends ConsumerWidget {
           isbn: isbn,
           besideAdd: BuyButton(work: work, edition: edition),
         ),
-        const SizedBox(height: ChapterSpacing.sm),
-        WishlistSection(
-          work: work,
-          edition: edition,
-          besideAdd: bookIdFrom(work.id) == null ? null : _ReportButton(work: work),
-        ),
-        _CatalogTools(work: work),
+        if (entry == null) ...[
+          const SizedBox(height: ChapterSpacing.sm),
+          WishlistSection(work: work, edition: edition),
+        ],
         if (work.description != null) ...[
           _Heading(l10n.bookAbout),
           ChapterCard(child: _ExpandableText(text: work.description!)),
@@ -377,6 +360,15 @@ class _WorkView extends ConsumerWidget {
               _Fact(
                 label: l10n.bookPublishedLabel,
                 value: formatPublishedDate(published, Localizations.localeOf(context).toString()),
+              ),
+              _Fact(label: l10n.bookPagesLabel, value: pages?.toString()),
+              _Fact(
+                label: l10n.bookLengthLabel,
+                value: length == null ? null : formatDuration(length),
+              ),
+              _Fact(
+                label: l10n.bookAsin,
+                value: edition != null && usesAsin(edition.format) ? edition.asin : null,
               ),
               _Fact(label: l10n.bookIsbn, value: edition?.isbn13 ?? edition?.isbn10),
               _Fact(
@@ -452,7 +444,7 @@ class _WorkView extends ConsumerWidget {
             ),
           ),
         ],
-        if (entry != null) BookRatingSection(entry: entry),
+        if (entry != null) ...[BookRatingSection(entry: entry), BookNotesSection(entry: entry)],
       ],
     );
   }
@@ -547,6 +539,13 @@ class _AboutAuthor extends ConsumerWidget {
     final key = 'id:$authorId';
     final author = ref.watch(authorDetailProvider(key)).value;
     if (author == null) return const SizedBox.shrink();
+    // Large text leaves no room for the name beside it: it goes below instead.
+    final largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final view = TextButton(
+      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+      onPressed: () => context.push(AppRoutes.author(key)),
+      child: Text(l10n.bookViewAuthor),
+    );
     return Column(
       key: const Key('book-about-author'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -556,16 +555,22 @@ class _AboutAuthor extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(author.name, style: context.textTheme.headlineSmall),
+              Row(
+                children: [
+                  ExcludeSemantics(
+                    child: AuthorPhoto(url: author.photoUrl, name: author.name, radius: 24),
+                  ),
+                  const SizedBox(width: ChapterSpacing.md),
+                  Expanded(child: Text(author.name, style: context.textTheme.headlineSmall)),
+                  if (!largeText) ...[const SizedBox(width: ChapterSpacing.sm), view],
+                ],
+              ),
               const SizedBox(height: ChapterSpacing.sm),
               if (author.bio == null)
                 Text(l10n.authorNoBio, style: context.textTheme.bodyMedium)
               else
                 _ExpandableText(text: author.bio!),
-              TextButton(
-                onPressed: () => context.push(AppRoutes.author(key)),
-                child: Text(l10n.bookViewAuthor),
-              ),
+              if (largeText) view,
             ],
           ),
         ),
@@ -772,68 +777,171 @@ DateTime? publishedStart(String? raw) {
   return DateTime(year, month ?? 1, day ?? 1);
 }
 
-/// Report a problem with this book, for every reader.
-class _ReportButton extends ConsumerWidget {
-  const _ReportButton({required this.work});
-
-  final CatalogWork work;
+/// For an admin using Chapter's catalogue: this book isn't in it.
+class NotInChapterNotice extends StatelessWidget {
+  const NotInChapterNotice({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ChapterButton(
-    key: const Key('report-problem'),
-    label: AppLocalizations.of(context).reportTitle,
-    expand: true,
-    variant: ChapterButtonVariant.text,
-    icon: const Icon(Icons.flag_outlined),
-    onPressed: () => unawaited(showReportIssueSheet(context, ref, work)),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('not-in-chapter'),
+      padding: const EdgeInsets.all(ChapterSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(ChapterRadius.md),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 20, color: scheme.onTertiaryContainer),
+          const SizedBox(width: ChapterSpacing.sm),
+          Expanded(
+            child: Text(
+              AppLocalizations.of(context).bookNotInChapter,
+              style: context.textTheme.bodySmall?.copyWith(color: scheme.onTertiaryContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// For admins: edit
-/// it, copy its id (for merging) or merge a duplicate into it. Books added by
-/// hand aren't in the catalog, so they have none of this.
-class _CatalogTools extends ConsumerWidget {
-  const _CatalogTools({required this.work});
+/// The heart, for a book in the library, and the ⋮ menu: the reader's copy,
+/// Report a problem, and the catalog tools for admins. Books added by hand
+/// aren't in the catalog, so they can't be reported or edited there.
+class _BookActions extends ConsumerWidget {
+  const _BookActions({required this.work, required this.coverUrl});
 
   final CatalogWork work;
+
+  /// The cover on screen, marked as the current one in Change cover.
+  final String? coverUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final isAdmin = ref.watch(isAdminProvider).value ?? false;
-    if (bookIdFrom(work.id) == null || !isAdmin) return const SizedBox.shrink();
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: ChapterSpacing.xs,
+    final entry = ref.watch(libraryEntryProvider(work.id)).value;
+    final inCatalog = bookIdFrom(work.id) != null;
+    // A book of Chapter's own is edited there; reports and merging are for
+    // the existing catalogue.
+    final own = work.chapter == ChapterMatch.own;
+    final reportable = inCatalog && !own;
+    final isAdmin = inCatalog && (ref.watch(isAdminProvider).value ?? false);
+    final library = entry == null ? null : _libraryItems(context, ref, l10n, entry);
+    if (library == null && !reportable && !isAdmin) return const SizedBox.shrink();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        ...[
-          TextButton.icon(
-            key: const Key('admin-edit-book'),
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: Text(l10n.adminEditBook),
-            onPressed: () => context.push(AppRoutes.adminBook(workId: work.id)),
+        if (entry != null)
+          IconButton(
+            tooltip: entry.isFavorite ? l10n.libraryUnfavorite : l10n.libraryFavorite,
+            icon: Icon(entry.isFavorite ? Icons.favorite : Icons.favorite_border),
+            onPressed: () => unawaited(
+              ref
+                  .read(libraryRepositoryProvider)
+                  .setFavorite(entry.workId, favorite: !entry.isFavorite),
+            ),
           ),
-          TextButton.icon(
-            key: const Key('admin-merge-into'),
-            icon: const Icon(Icons.merge_rounded, size: 18),
-            label: Text(l10n.adminMergeInto),
-            onPressed: () => context.push(AppRoutes.adminMerge(keepId: work.id)),
-          ),
-          TextButton.icon(
-            key: const Key('admin-copy-id'),
-            icon: const Icon(Icons.copy_rounded, size: 18),
-            label: Text(l10n.adminCopyId),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: work.id));
-              if (context.mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(l10n.adminIdCopied)));
-              }
-            },
-          ),
-        ],
+        PopupMenuButton<VoidCallback>(
+          key: const Key('book-menu'),
+          onSelected: (run) => run(),
+          itemBuilder: (_) => [
+            ...?library,
+            if (library != null && reportable) const PopupMenuDivider(),
+            if (reportable)
+              PopupMenuItem(
+                key: const Key('report-problem'),
+                value: () => unawaited(showReportIssueSheet(context, ref, work)),
+                child: Text(l10n.reportTitle),
+              ),
+            if (isAdmin) ...[
+              if (library != null || reportable) const PopupMenuDivider(),
+              PopupMenuItem(
+                key: const Key('admin-edit-book'),
+                value: () => unawaited(
+                  context.push(
+                    own
+                        ? AppRoutes.adminChapterBook(work.id)
+                        : AppRoutes.adminBook(workId: work.id),
+                  ),
+                ),
+                child: Text(l10n.adminEditBook),
+              ),
+              if (!own)
+                PopupMenuItem(
+                  key: const Key('admin-merge-into'),
+                  value: () => unawaited(context.push(AppRoutes.adminMerge(keepId: work.id))),
+                  child: Text(l10n.adminMergeInto),
+                ),
+              PopupMenuItem(
+                key: const Key('admin-copy-id'),
+                value: () => unawaited(_copyId(context, l10n)),
+                child: Text(l10n.adminCopyId),
+              ),
+            ],
+          ],
+        ),
       ],
     );
+  }
+
+  /// What the reader can do with their own copy.
+  List<PopupMenuEntry<VoidCallback>> _libraryItems(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    LibraryEntry entry,
+  ) {
+    final editions = ref.watch(userEditionsProvider(work.id)).value ?? const <UserEdition>[];
+    final active = editions.where((e) => e.editionId == entry.activeEditionId).firstOrNull;
+    final catalog = work.editions.where((e) => e.id == entry.activeEditionId).firstOrNull;
+    // The copy whose cover the reader can change: their active edition.
+    final yours = active ?? (catalog == null ? null : userEditionOf(catalog));
+    final typedAudio = typedAudiobookEditions(editions, work);
+    final audio =
+        typedAudio.where((e) => e.editionId == entry.activeEditionId).firstOrNull ??
+        typedAudio.firstOrNull;
+    return [
+      if (yours != null)
+        PopupMenuItem(
+          key: const Key('book-change-cover'),
+          value: () => unawaited(
+            showChooseCoverSheet(
+              context,
+              ref,
+              work: work,
+              edition: yours,
+              current: entry.book.coverUrl ?? coverUrl,
+            ),
+          ),
+          child: Text(l10n.bookChangeCover),
+        ),
+      if (work.editions.length + typedEditions(editions, work).length > 1)
+        PopupMenuItem(
+          value: () => unawaited(showEditionPicker(context, ref, work, entry)),
+          child: Text(l10n.libraryChangeEdition),
+        ),
+      if (active != null)
+        PopupMenuItem(
+          value: () => unawaited(showEditionDetailsSheet(context, active)),
+          child: Text(l10n.editionDetails),
+        ),
+      if (audio != null)
+        PopupMenuItem(
+          value: () => unawaited(showAudiobookSheet(context, ref, entry, audio)),
+          child: Text(l10n.audioEditEdition),
+        ),
+      PopupMenuItem(
+        value: () => unawaited(showAddToShelfSheet(context, entry)),
+        child: Text(l10n.shelfAddTo),
+      ),
+    ];
+  }
+
+  Future<void> _copyId(BuildContext context, AppLocalizations l10n) async {
+    await Clipboard.setData(ClipboardData(text: work.id));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminIdCopied)));
   }
 }

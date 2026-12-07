@@ -85,7 +85,7 @@ Consequence wherever Hardcover is off, such as a local emulator without a token:
 - An "Open in Audible" action through a store or web link when available. **No deep-link playback control is promised.**
 - Copy in the app: *"Chapter can't read your Audible progress automatically. Audible doesn't offer a public API."*
 
-**Implemented (Phase 7):** audiobook editions are added from the book menu with a typed length, not from metadata, which rarely has it. "Open in Audible" is a web search link. The timer says "listened" and the summary "Minutes listened".
+**Implemented (Phase 7):** audiobook editions are added under Your editions on the book page, with the catalog's length or a typed one, and chosen with Change edition in the ⋮ menu. "Open in Audible" is a web search link. The timer says "listened" and the summary "Minutes listened".
 
 ## 3. Kindle
 

@@ -47,6 +47,16 @@ Future<void> revealOnPage(WidgetTester tester, Finder finder) async {
   await settle(tester);
 }
 
+/// Scrolls back up to the shelf button, which the list drops when far off screen.
+Future<void> backToShelf(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.byKey(const Key('status-button')),
+    -200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await settle(tester);
+}
+
 void main() {
   testWidgets('add a book, log progress, see it on Home and in the Library', (tester) async {
     await openTheDeal(tester);
@@ -63,8 +73,9 @@ void main() {
     await confirmAdd(tester);
     await settle(tester);
     expect(find.text('Added to Reading'), findsOneWidget);
-    await revealOnPage(tester, find.textContaining('I own this edition'));
-    expect(find.textContaining('I own this edition'), findsOneWidget);
+    await revealOnPage(tester, find.byKey(const ValueKey('owned-edition-e1')));
+    expect(find.byKey(const ValueKey('owned-edition-e1')), findsOneWidget);
+    await backToShelf(tester);
 
     // Duplicate detection: the add button is gone, the shelf is shown.
     expect(find.widgetWithText(OutlinedButton, 'Reading'), findsOneWidget);
@@ -110,6 +121,14 @@ void main() {
     expect(find.text('Added to Want to Read'), findsOneWidget);
 
     await revealOnPage(tester, find.text('Start reading'));
+    // Shelf, Start reading and remove share one line.
+    final line = [
+      find.byKey(const Key('status-button')),
+      find.widgetWithText(FilledButton, 'Start reading'),
+      find.byKey(const Key('remove-from-library')),
+    ].map(tester.getRect).toList();
+    expect(line.map((r) => r.center.dy).toSet(), hasLength(1));
+    expect(line.map((r) => r.height).toSet(), hasLength(1));
     await tester.tap(find.text('Start reading'));
     await settle(tester);
     await tester.ensureVisible(find.text('Update progress'));
@@ -123,6 +142,7 @@ void main() {
     expect(find.text('That’s the end of the book. Mark it as read?'), findsOneWidget);
     await tester.tap(find.text('Mark as read').last);
     await settle(tester);
+    await backToShelf(tester);
     expect(find.widgetWithText(OutlinedButton, 'Read'), findsOneWidget);
     expect(find.text('Read once'), findsOneWidget);
 

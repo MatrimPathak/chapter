@@ -1,3 +1,4 @@
+import { usesAsin } from "../chapterForms";
 import { h, replace } from "../dom";
 import { languageName, subtitleMatchesLanguage } from "../languages";
 import { isEmptyDoc, plainText } from "../rich";
@@ -7,10 +8,9 @@ import type { RichDocument } from "../types";
  * A phone-sized preview of the book's page, laid out like the app's
  * BookDetailScreen (app/lib/features/catalog/presentation/
  * book_detail_screen.dart) as a reader who hasn't added the book sees it:
- * app bar with back, cover, title, subtitle (when it's in the book's
+ * app bar with back and the ⋮ menu, cover, title, subtitle (when it's in the book's
  * language), authors, "Book N of Series", pages and year, Buy and Add to library,
- * Add to wishlist and Report a problem, About this book, genre chips, In
- * this series, About the author, then Details. Editions come last: the app
+ * Add to wishlist, About this book, genre chips, In this series, About the author, then Details. Editions come last: the app
  * lists them after Add to library, for the reader to pick theirs. Sizes, type and
  * colours come from the app's design system (core/design_system), drawn at
  * the phone's real size and scaled down. Like the app, the page takes its
@@ -23,6 +23,8 @@ export interface PreviewEdition {
   format: string;
   publisher: string;
   publishedDate: string;
+  /** Audible and Kindle only. */
+  asin: string;
   isbn: string;
   language: string;
   pageCount: string;
@@ -47,7 +49,7 @@ export interface PreviewData {
   edition: PreviewEdition | null;
   /** Every edition, the one shown first at the front. */
   editions: PreviewEdition[];
-  author: { name: string; bio: RichDocument } | null;
+  author: { name: string; photoUrl: string; bio: RichDocument } | null;
   /** The main series' books in order, this one included; shown from two. */
   seriesBooks: {
     title: string;
@@ -116,7 +118,9 @@ export function phoneFrame<T>(opts: {
       }),
     );
     screen.scrollTop = top;
+    showBarTitle(screen);
   };
+  screen.addEventListener("scroll", () => showBarTitle(screen));
   let tintFor = "";
   return {
     el,
@@ -135,17 +139,42 @@ export function phoneFrame<T>(opts: {
   };
 }
 
-/** The phone's status bar and the app bar with its back arrow. */
-export function phoneTop(): Part[] {
-  return [
+/** Like the app, the bar has the title once the big one is under it. */
+function showBarTitle(screen: HTMLElement) {
+  const inBar = screen.querySelector<HTMLElement>(".pp-appbar-title");
+  const top = screen.querySelector(".pp-top");
+  const title = screen.querySelector(".pp-title");
+  if (!inBar || !top || !title) return;
+  inBar.hidden =
+    screen.scrollTop === 0 ||
+    title.getBoundingClientRect().bottom > top.getBoundingClientRect().bottom;
+}
+
+/**
+ * The phone's status bar and the app bar with its back arrow, which stay put
+ * while the page scrolls. The book page's bar also has a ⋮ menu and, once
+ * scrolled, [title].
+ */
+export function phoneTop(title?: string): HTMLElement {
+  return h(
+    "div",
+    { class: "pp-top", "aria-hidden": "true" },
     h(
       "div",
-      { class: "pp-status", "aria-hidden": "true" },
+      { class: "pp-status" },
       h("span", {}, "9:41"),
       h("span", { class: "pp-status-icons" }, "▴▴ ▮"),
     ),
-    h("div", { class: "pp-appbar", "aria-hidden": "true" }, icon(ICONS.back)),
-  ];
+    h(
+      "div",
+      { class: "pp-appbar" },
+      icon(ICONS.back),
+      title !== undefined && [
+        h("span", { class: "pp-appbar-title", hidden: true }, title),
+        icon(ICONS.more),
+      ],
+    ),
+  );
 }
 
 /** The page's content with the phone preview beside it on wide screens. */
@@ -179,13 +208,13 @@ function page(
   const e = d.edition;
   const title = d.title.trim() || "Untitled";
   const cover = coverOf(d);
-  const { published, facts } = bookFacts(d);
+  const { published, pages, facts } = bookFacts(d);
   const main = d.series[0];
   const about = plainText(d.description).trim();
   const subtitle = shownSubtitle(d);
 
   return [
-    ...phoneTop(),
+    phoneTop(title),
     h(
       "div",
       { class: "pp-body" },
@@ -236,12 +265,6 @@ function page(
           icon(ICONS.bag),
           "Add to wishlist",
         ),
-        h(
-          "span",
-          { class: "pp-btn pp-btn-text" },
-          icon(ICONS.flag),
-          "Report a problem",
-        ),
       ),
       about && [
         heading("About this book"),
@@ -271,6 +294,9 @@ function page(
         { class: "pp-card" },
         fact("Publisher", e?.publisher.trim()),
         fact("Published", published ? formatDate(published) : ""),
+        fact("Pages", pages > 0 ? String(pages) : ""),
+        fact("Length", e?.audioSeconds ? clockLength(e.audioSeconds) : ""),
+        fact("ASIN", e?.asin.trim().toUpperCase()),
         fact("ISBN", e?.isbn.replace(/[\s-]/g, "")),
         fact("Format", e ? formatName(e.format) : ""),
         fact("Language", languageName(e?.language.trim() ?? "")),
@@ -295,6 +321,7 @@ function page(
 /** When it came out, and the line of facts under the title. */
 function bookFacts(d: PreviewData): {
   published: string | undefined;
+  pages: number;
   facts: string[];
 } {
   const e = d.edition;
@@ -309,7 +336,7 @@ function bookFacts(d: PreviewData): {
     pages > 0 ? pagesLabel(pages) : "",
     year ? String(year) : "",
   ].filter(Boolean);
-  return { published, facts };
+  return { published, pages, facts };
 }
 
 /** Like the app: the subtitle only in the book's language. */
@@ -374,7 +401,9 @@ function editionCard(
     h(
       "span",
       { class: "pp-edition-isbn" },
-      e.isbn.replace(/[\s-]/g, "") || "No ISBN",
+      e.asin.trim().toUpperCase() ||
+        e.isbn.replace(/[\s-]/g, "") ||
+        (usesAsin(e.format) ? "No ASIN" : "No ISBN"),
     ),
   );
 }
@@ -384,14 +413,26 @@ function authorCard(
   bioOpen: boolean,
   toggle: () => void,
 ): HTMLElement {
+  const photo = author.photoUrl.startsWith("https://") ? author.photoUrl : "";
   return h(
     "div",
     { class: "pp-card" },
-    h("p", { class: "pp-author-name" }, author.name),
+    h(
+      "div",
+      { class: "pp-author-head" },
+      h(
+        "div",
+        { class: "pp-avatar pp-avatar-sm" },
+        photo
+          ? h("img", { src: photo, alt: "", referrerpolicy: "no-referrer" })
+          : h("span", {}, author.name.trim().charAt(0).toUpperCase() || "?"),
+      ),
+      h("p", { class: "pp-author-name" }, author.name),
+      h("span", { class: "pp-btn pp-btn-text pp-btn-inline" }, "View author"),
+    ),
     isEmptyDoc(author.bio)
       ? h("p", { class: "pp-text-medium" }, "No biography available.")
       : expandable(plainText(author.bio).trim(), bioOpen, toggle),
-    h("span", { class: "pp-btn pp-btn-text pp-btn-inline" }, "View author"),
   );
 }
 
@@ -531,7 +572,7 @@ export const ICONS = {
   store:
     "M21.9 8.89l-1.05-4.37c-.22-.9-1-1.52-1.91-1.52H5.05c-.9 0-1.69.63-1.9 1.52L2.1 8.89c-.24 1.02-.02 2.06.62 2.88.08.11.19.19.28.29V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-6.94c.09-.09.2-.18.28-.28.64-.82.87-1.87.62-2.89zM18.91 4.99l1.05 4.37c.1.42.01.84-.25 1.17-.14.18-.44.47-.94.47-.61 0-1.14-.49-1.21-1.14L16.98 5l1.93-.01zM13 5h1.96l.54 4.52c.05.39-.07.78-.33 1.07-.22.26-.54.41-.95.41-.67 0-1.22-.59-1.22-1.31V5zM8.49 9.52L9.04 5H11v4.69c0 .72-.55 1.31-1.29 1.31-.34 0-.65-.15-.89-.41-.25-.29-.37-.68-.33-1.07zm-4.45-.16L5.05 5h1.97l-.58 4.86c-.08.65-.6 1.14-1.21 1.14-.49 0-.8-.29-.93-.47-.27-.32-.36-.75-.26-1.17zM5 19v-6.03c.08.01.15.03.23.03.87 0 1.66-.36 2.24-.95.6.6 1.4.95 2.31.95.87 0 1.65-.36 2.23-.93.59.57 1.39.93 2.29.93.84 0 1.64-.35 2.24-.95.58.59 1.37.95 2.24.95.08 0 .15-.02.23-.03V19H5z",
   bag: "M18 6h-2c0-2.21-1.79-4-4-4S8 3.79 8 6H6c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6-2c1.1 0 2 .9 2 2h-4c0-1.1.9-2 2-2zm6 16H6V8h2v2c0 .55.45 1 1 1s1-.45 1-1V8h4v2c0 .55.45 1 1 1s1-.45 1-1V8h2v12z",
-  flag: "M14 6l-1-2H5v17h2v-7h5l1 2h7V6h-6zm4 8h-4l-1-2H7V6h5l1 2h5v6z",
+  more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
   chevron: "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
   books:
     "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h4v8l2.5-1.5L17 12V4h3v12z",

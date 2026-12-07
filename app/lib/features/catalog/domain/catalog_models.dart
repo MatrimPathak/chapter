@@ -109,6 +109,12 @@ abstract class CatalogSeriesRef with _$CatalogSeriesRef {
 bool isEnglishLanguage(String? language) =>
     const {'eng', 'en', 'english'}.contains(language?.trim().toLowerCase());
 
+/// Formats with a length in time instead of pages.
+bool isAudioFormat(String format) => format == 'audiobook' || format == 'audible';
+
+/// Formats sold by Amazon, which identifies them by ASIN, not ISBN.
+bool usesAsin(String format) => format == 'audible' || format == 'kindle';
+
 @freezed
 abstract class CatalogEdition with _$CatalogEdition {
   const factory CatalogEdition({
@@ -117,6 +123,7 @@ abstract class CatalogEdition with _$CatalogEdition {
     @Default('other') String format,
     String? isbn10,
     String? isbn13,
+    String? asin,
     String? publisher,
     String? publishedDate,
     int? pageCount,
@@ -127,6 +134,10 @@ abstract class CatalogEdition with _$CatalogEdition {
 
   factory CatalogEdition.fromJson(Map<String, dynamic> json) => _$CatalogEditionFromJson(json);
 }
+
+/// [own]: the book is from Chapter's own catalogue. [missing]: the admin uses
+/// that catalogue, but it doesn't have this book, so the existing one answered.
+enum ChapterMatch { own, missing }
 
 @freezed
 abstract class CatalogWork with _$CatalogWork {
@@ -146,6 +157,9 @@ abstract class CatalogWork with _$CatalogWork {
     @Default([]) List<CatalogEdition> editions,
     @Default({}) Map<String, String> providerIds,
     required String refreshedAt,
+
+    /// How Chapter's own catalogue relates to this book; only admins get it.
+    @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) ChapterMatch? chapter,
   }) = _CatalogWork;
 
   const CatalogWork._();

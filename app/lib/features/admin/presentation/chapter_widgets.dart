@@ -198,15 +198,15 @@ class AuthorPhoto extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: context.chapterColors.surfaceMuted,
-      backgroundImage: valid
+      foregroundImage: valid
           ? (ChapterImages.maybeOf(context) ?? CachedNetworkImageProvider.new)(u)
           : null,
-      child: valid
-          ? null
-          : Text(
-              name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase(),
-              style: context.textTheme.titleLarge,
-            ),
+      // A photo that won't load leaves the initial, quietly.
+      onForegroundImageError: valid ? (_, _) {} : null,
+      child: Text(
+        name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase(),
+        style: context.textTheme.titleLarge,
+      ),
     );
   }
 }

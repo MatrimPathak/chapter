@@ -98,7 +98,7 @@ function authorPage(d: AuthorPreviewData): Part[] {
   const credit = d.photoCredit.trim();
   const bio = plainText(d.bio).trim();
   return [
-    ...phoneTop(),
+    phoneTop(),
     h(
       "div",
       { class: "pp-body" },
@@ -191,7 +191,7 @@ function seriesPage(
   const about = plainText(d.description).trim();
   const booksLabel = `${f.count} ${f.count === 1 ? "book" : "books"}`;
   return [
-    ...phoneTop(),
+    phoneTop(),
     h(
       "div",
       { class: "pp-body pp-sections" },

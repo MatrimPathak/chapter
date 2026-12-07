@@ -93,10 +93,10 @@ void main() {
       '9780349440842',
     );
     // A print edition without an ISBN can't be told apart, so it isn't offered;
-    // a Kindle edition has none to give.
+    // a Kindle edition has an ASIN instead.
     expect(find.byKey(const ValueKey('add-edition-e2')), findsNothing);
     expect(find.byKey(const ValueKey('add-edition-e3')), findsOneWidget);
-    expect(find.textContaining('No ISBN'), findsWidgets);
+    expect(find.text('No ASIN'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('add-edition-e1')));
     await settle(tester);

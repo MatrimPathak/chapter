@@ -184,11 +184,10 @@ describe("series rows", () => {
 });
 
 describe("editions", () => {
-  it("open with the ISBN-13 and the audiobook length in hours and minutes", () => {
+  it("open with the ISBN-13 and the audiobook length as one value", () => {
     expect(editionValues(edition)).toMatchObject({
       isbn: "9780306406157",
-      audioHours: "10",
-      audioMinutes: "5",
+      audioLength: "10 h 5 min",
       format: "audiobook",
     });
   });
@@ -211,8 +210,7 @@ describe("editions", () => {
       ...editionValues(null),
       format: "audiobook",
       isbn: "0306406152",
-      audioHours: "10",
-      audioMinutes: "30",
+      audioLength: "10:30",
     };
     expect(buildEdition(values, editionValues(null), true)).toEqual({
       ok: true,
@@ -226,7 +224,7 @@ describe("editions", () => {
 
   it("an edit sends what changed, clearing the ISBN and length", () => {
     const initial = editionValues(edition);
-    const values = { ...initial, isbn: "", audioHours: "", audioMinutes: "" };
+    const values = { ...initial, isbn: "", audioLength: "" };
     expect(buildEdition(values, initial, false)).toEqual({
       ok: true,
       fields: { isbn: null, audioDurationSec: null },
@@ -237,10 +235,22 @@ describe("editions", () => {
     });
   });
 
-  it("refuses a length that isn't whole numbers", () => {
-    expect(audioSeconds("1.5", "")).toEqual({ ok: false });
-    expect(audioSeconds("", "")).toEqual({ ok: true, value: null });
-    expect(audioSeconds("0", "45")).toEqual({ ok: true, value: 2700 });
+  it("reads a length however it's written, and refuses unclear ones", () => {
+    for (const [text, value] of [
+      ["", null],
+      ["10 h 5 min", 36_300],
+      ["10h5m", 36_300],
+      ["10 hrs and 5 mins", 36_300],
+      ["10 hours, 5 minutes", 36_300],
+      ["10:05", 36_300],
+      ["10:05:30", 36_330],
+      ["45 min", 2700],
+      ["2 h", 7200],
+    ] as const)
+      expect(audioSeconds(text), text).toEqual({ ok: true, value });
+    for (const text of ["10", "1.5 h", "10:75", "0 min", "long"])
+      expect(audioSeconds(text), text).toEqual({ ok: false });
+    expect(formatDuration(3599)).toBe("1 h");
     expect(formatDuration(36_300)).toBe("10 h 5 min");
     expect(formatDuration(2700)).toBe("45 min");
     expect(formatDuration(7200)).toBe("2 h");

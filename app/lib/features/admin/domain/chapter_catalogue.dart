@@ -42,14 +42,13 @@ const chapterFormats = [
   'other',
 ];
 
-bool isAudioFormat(String format) => format == 'audiobook' || format == 'audible';
-
 @immutable
 class ChapterEdition {
   const ChapterEdition({
     required this.id,
     this.format = 'paperback',
     this.isbn,
+    this.asin,
     this.publisher,
     this.publishedDate,
     this.pageCount,
@@ -66,6 +65,7 @@ class ChapterEdition {
     id: j['id'] as String,
     format: j['format'] as String? ?? 'paperback',
     isbn: _s(j['isbn13']) ?? _s(j['isbn10']),
+    asin: _s(j['asin']),
     publisher: _s(j['publisher']),
     publishedDate: _s(j['publishedDate']),
     pageCount: _i(j['pageCount']),
@@ -85,6 +85,9 @@ class ChapterEdition {
   final String id;
   final String format;
   final String? isbn;
+
+  /// Amazon's id, on Audible and Kindle editions.
+  final String? asin;
   final String? publisher;
   final String? publishedDate;
   final int? pageCount;

@@ -267,6 +267,39 @@ void main() {
     await unmountApp(tester);
   });
 
+  /// Your editions > Add an edition, on an Audible copy the catalog lacks.
+  Future<void> openAddAudible(WidgetTester tester) async {
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('add-edition')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.byKey(const Key('add-edition')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('add-edition')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('edition-format-audible')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('edition-not-listed')));
+    await settle(tester);
+  }
+
+  /// Reads in the audiobook of [length] from now on, then goes back to the top.
+  Future<void> switchToAudio(WidgetTester tester, String length) async {
+    await tester.tap(find.byKey(const Key('book-menu')));
+    await settle(tester);
+    await tester.tap(find.text('Change edition'));
+    await settle(tester);
+    await tester.tap(find.textContaining(length).last);
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('status-button')),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+  }
+
   testWidgets('Audible: add an edition, log time, progress carries over labelled', (tester) async {
     await launch(tester);
     await tester.runAsync(
@@ -274,20 +307,18 @@ void main() {
     );
     await tester.tap(find.text('The Deal').first);
     await settle(tester);
-    await tester.tap(find.byType(PopupMenuButton<String>));
-    await settle(tester);
-    await tester.tap(find.text('Add audiobook edition'));
-    await settle(tester);
+    await openAddAudible(tester);
 
     // A bare number is refused: minutes or hours would be a guess.
-    await tester.enterText(find.byKey(const Key('audio-duration')), '11');
-    await tester.tap(find.byKey(const Key('audio-save')));
+    await tester.enterText(find.byKey(const Key('edition-value')), '11');
+    await tester.tap(find.byKey(const Key('edition-save')));
     await settle(tester);
     expect(find.textContaining('Enter the length'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('audio-duration')), '11:20:00');
-    await tester.tap(find.byKey(const Key('audio-save')));
+    await tester.enterText(find.byKey(const Key('edition-value')), '11:20:00');
+    await tester.tap(find.byKey(const Key('edition-save')));
     await settle(tester);
+    await switchToAudio(tester, '11:20:00');
     expect(find.textContaining('can’t read your Audible progress'), findsOneWidget);
     expect(
       find.text('≈ approximate').evaluate().isNotEmpty ||
@@ -386,16 +417,17 @@ void main() {
     await settle(tester);
 
     Future<void> menu(String item) async {
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byKey(const Key('book-menu')));
       await settle(tester);
       await tester.tap(find.text(item));
       await settle(tester);
     }
 
-    await menu('Add audiobook edition');
-    await tester.enterText(find.byKey(const Key('audio-duration')), '11:20:00');
-    await tester.tap(find.byKey(const Key('audio-save')));
+    await openAddAudible(tester);
+    await tester.enterText(find.byKey(const Key('edition-value')), '11:20:00');
+    await tester.tap(find.byKey(const Key('edition-save')));
     await settle(tester);
+    await switchToAudio(tester, '11:20:00');
     expect(find.text('Start a listening session'), findsOneWidget);
 
     await menu('Edit audiobook edition');

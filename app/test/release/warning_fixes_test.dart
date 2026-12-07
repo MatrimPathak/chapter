@@ -324,16 +324,21 @@ void main() {
       await settle(tester);
 
       Future<void> menu(String item) async {
-        await tester.tap(find.byType(PopupMenuButton<String>));
+        await tester.tap(find.byKey(const Key('book-menu')));
         await settle(tester);
         await tester.tap(find.text(item));
         await settle(tester);
       }
 
-      // Already on the shelves: no wishlist or Buy, Report a problem stays.
+      // Already on the shelves: no wishlist or Buy.
       expect(find.byKey(const Key('wishlist-add')), findsNothing);
       expect(find.byKey(const Key('book-buy')), findsNothing);
-      expect(find.byKey(const Key('report-problem')), findsOneWidget);
+
+      // Report a problem opens from the menu.
+      await menu('Report a problem');
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
 
       await menu('Edition details');
       await tester.enterText(find.byKey(const Key('edition-start')), '20');

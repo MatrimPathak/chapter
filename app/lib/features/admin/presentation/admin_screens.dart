@@ -58,6 +58,8 @@ class AdminScreen extends ConsumerWidget {
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
+                  const _UseChapterTile(),
+                  const Divider(height: 1),
                   _CatalogueTile(
                     tileKey: const Key('admin-your-books'),
                     icon: Icons.menu_book_outlined,
@@ -123,6 +125,59 @@ class AdminScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Switches this admin's own app between Chapter's catalogue and the existing
+/// one. Other readers always use the existing one.
+class _UseChapterTile extends ConsumerStatefulWidget {
+  const _UseChapterTile();
+
+  @override
+  ConsumerState<_UseChapterTile> createState() => _UseChapterTileState();
+}
+
+class _UseChapterTileState extends ConsumerState<_UseChapterTile> {
+  bool _saving = false;
+
+  Future<void> _set(bool on) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await ref.read(usesChapterCatalogueProvider.notifier).set(on: on);
+    } on CatalogRemoteException {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.genericError)));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final setting = ref.watch(usesChapterCatalogueProvider);
+    if (setting.hasError) {
+      return ListTile(
+        key: const Key('admin-use-chapter-error'),
+        leading: const Icon(Icons.auto_stories_outlined),
+        title: Text(l10n.adminUseChapter),
+        subtitle: Text(l10n.adminUseChapterError),
+        trailing: TextButton(
+          onPressed: () => ref.invalidate(usesChapterCatalogueProvider),
+          child: Text(l10n.retry),
+        ),
+      );
+    }
+    final on = setting.value ?? false;
+    return SwitchListTile(
+      key: const Key('admin-use-chapter'),
+      secondary: const Icon(Icons.auto_stories_outlined),
+      title: Text(l10n.adminUseChapter),
+      subtitle: Text(on ? l10n.adminUseChapterOn : l10n.adminUseChapterOff),
+      value: on,
+      onChanged: setting.hasValue && !_saving ? (v) => unawaited(_set(v)) : null,
     );
   }
 }

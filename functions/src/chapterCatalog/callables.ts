@@ -53,6 +53,7 @@ const AuthorLink = z.union([
 const EditionFields = z.object({
   format: Format.optional(),
   isbn: z.string().trim().max(20).nullable().optional(),
+  asin: z.string().trim().max(20).nullable().optional(),
   publisher: optionalText(300),
   publishedDate: date,
   pageCount: z.number().int().min(1).max(100_000).nullable().optional(),

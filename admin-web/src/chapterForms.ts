@@ -48,7 +48,7 @@ export const FORM_MESSAGES = {
   url: "Links must start with https://",
   seriesNumber: "The series number must be a number, like 3 or 2.5.",
   seriesName: "Choose a series for that number, or empty the number.",
-  audio: "Hours and minutes must be whole numbers.",
+  audio: "Write the length like 10 h 5 min or 10:05.",
 } as const;
 
 // ─── Field lists ───
@@ -64,6 +64,16 @@ export const FORMAT_OPTIONS: [string, string][] = [
   ["audible", "Audible"],
   ["other", "Other"],
 ];
+
+/** Formats with a length in time instead of pages. */
+export function isAudioFormat(format: string): boolean {
+  return format === "audiobook" || format === "audible";
+}
+
+/** Formats sold by Amazon, which identifies them by ASIN, not ISBN. */
+export function usesAsin(format: string): boolean {
+  return format === "audible" || format === "kindle";
+}
 
 export const BOOK_FIELDS: FieldSpec[] = [
   { key: "title", label: "Title", kind: "text", required: true },
@@ -145,6 +155,12 @@ export const EDITION_FIELDS: FieldSpec[] = [
   { key: "title", label: "Edition title", kind: "text" },
   { key: "subtitle", label: "Edition subtitle", kind: "text" },
   { key: "format", label: "Format", kind: "select", options: FORMAT_OPTIONS },
+  {
+    key: "asin",
+    label: "ASIN",
+    kind: "text",
+    hint: "The 10-character code in the book's Amazon or Audible link",
+  },
   { key: "isbn", label: "ISBN", kind: "text", hint: "ISBN-10 or ISBN-13" },
   { key: "publisher", label: "Publisher", kind: "text" },
   {
@@ -167,6 +183,14 @@ export const EDITION_FIELDS: FieldSpec[] = [
     hint: "https://…",
   },
 ];
+
+/** Audio editions have this instead of pages; sent as `audioDurationSec`. */
+export const LENGTH_FIELD: FieldSpec = {
+  key: "audioLength",
+  label: "Length",
+  kind: "text",
+  hint: "Like 10 h 5 min or 10:05",
+};
 
 /** People besides the author, per edition; each list becomes `contributors`. */
 export const CONTRIBUTOR_FIELDS: (FieldSpec & { role: ContributorRole })[] = [
@@ -256,19 +280,18 @@ export function bookValues(book: ChapterBook | null): Values {
 }
 
 export function editionValues(e: ChapterEdition | null): Values {
-  const secs = e?.audioDurationSec ?? null;
   return {
     title: s(e?.title),
     subtitle: s(e?.subtitle),
     format: e?.format ?? "paperback",
+    asin: s(e?.asin),
     isbn: s(e?.isbn13 ?? e?.isbn10),
     publisher: s(e?.publisher),
     publishedDate: s(e?.publishedDate),
     pageCount: s(e?.pageCount),
     language: s(e?.language),
     coverUrl: s(e?.coverUrl),
-    audioHours: secs === null ? "" : String(Math.floor(secs / 3600)),
-    audioMinutes: secs === null ? "" : String(Math.round((secs % 3600) / 60)),
+    audioLength: formatDuration(e?.audioDurationSec),
     ...Object.fromEntries(
       CONTRIBUTOR_FIELDS.map((f) => [
         f.key,
@@ -465,17 +488,27 @@ export function richField(
   return JSON.stringify(value) === JSON.stringify(was) ? undefined : value;
 }
 
-/** The audiobook length in seconds from hours and minutes; null when both empty. */
+/**
+ * The audiobook length in seconds from how people write it: "10 h 5 min",
+ * "10 hrs and 5 mins" (as Audible does), "45 min" or "10:05"; null when empty.
+ * A bare number is refused: it could be hours or minutes.
+ */
 export function audioSeconds(
-  hours: string,
-  minutes: string,
+  text: string,
 ): { ok: true; value: number | null } | { ok: false } {
-  const h = hours.trim();
-  const m = minutes.trim();
-  if (!h && !m) return { ok: true, value: null };
-  if ((h && !/^\d+$/.test(h)) || (m && !/^\d+$/.test(m))) return { ok: false };
-  const total = Number(h || 0) * 3600 + Number(m || 0) * 60;
-  return { ok: true, value: total > 0 ? total : null };
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[\s,]+/g, " ")
+    .replace(" and ", " ");
+  if (!t) return { ok: true, value: null };
+  const m =
+    /^(\d+):([0-5]\d)(?::([0-5]\d))?$/.exec(t) ??
+    /^(?:(\d+) ?(?:h|hrs?|hours?))? ?(?:(\d+) ?(?:m|mins?|minutes?))?$/.exec(t);
+  if (!m) return { ok: false };
+  const n = (x: string | undefined) => Number(x ?? 0);
+  const total = n(m[1]) * 3600 + n(m[2]) * 60 + n(m[3]);
+  return total >= 60 ? { ok: true, value: total } : { ok: false };
 }
 
 /**
@@ -489,16 +522,10 @@ export function buildEdition(
 ): Result {
   const base = buildFields(EDITION_FIELDS, values, initial, isNew);
   if (!base.ok) return base;
-  const audio = audioSeconds(
-    values.audioHours ?? "",
-    values.audioMinutes ?? "",
-  );
+  const audio = audioSeconds(values.audioLength ?? "");
   if (!audio.ok)
-    return { ok: false, error: FORM_MESSAGES.audio, field: "audioHours" };
-  const before = audioSeconds(
-    initial.audioHours ?? "",
-    initial.audioMinutes ?? "",
-  );
+    return { ok: false, error: FORM_MESSAGES.audio, field: LENGTH_FIELD.key };
+  const before = audioSeconds(initial.audioLength ?? "");
   const was = before.ok ? before.value : null;
   if (isNew ? audio.value !== null : audio.value !== was)
     base.fields.audioDurationSec = audio.value;
@@ -559,8 +586,9 @@ export function buildSeriesFields(
 /** "10 h 5 min", "45 min", or "" for an audiobook length in seconds. */
 export function formatDuration(secs: number | null | undefined): string {
   if (!secs) return "";
-  const h = Math.floor(secs / 3600);
-  const m = Math.round((secs % 3600) / 60);
+  const minutes = Math.round(secs / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }

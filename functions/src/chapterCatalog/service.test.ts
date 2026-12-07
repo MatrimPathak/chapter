@@ -286,6 +286,93 @@ describe("ChapterCatalogService", () => {
       expect(await store.findByIsbn(ISBN)).toBeNull();
     });
 
+    it("Audible and Kindle editions have an ASIN: checked, unique, searchable, freed", async () => {
+      const ASIN = "B002V1A0WE";
+      const book = await add({
+        title: "X",
+        edition: { format: "kindle", asin: " b002v1a0we " },
+      });
+      const id = book.editions[0]!.id;
+      expect(book.editions[0]).toMatchObject({ asin: ASIN, isbn13: null });
+      const found = async (q: string) =>
+        (await chapter.find("books", q)).map((b) => b.id);
+      expect(await found(ASIN.toLowerCase())).toEqual([book.id]);
+
+      await expect(
+        chapter.saveEdition(ADMIN, book.id, undefined, {
+          format: "kindle",
+          asin: ASIN,
+        }),
+      ).rejects.toMatchObject({
+        code: "already-exists",
+        message: `Another edition of this book already has ASIN ${ASIN}.`,
+      });
+      await expect(
+        add({ title: "Y", edition: { format: "kindle", asin: ASIN } }),
+      ).rejects.toMatchObject({
+        code: "already-exists",
+        message: expect.stringContaining(`“X” in your catalogue`),
+      });
+      await expect(
+        add({ title: "Y", edition: { format: "kindle", asin: "B00" } }),
+      ).rejects.toMatchObject({ code: "invalid-argument" });
+
+      // An edit that doesn't mention it keeps it; another format drops it.
+      const kept = await chapter.saveEdition(ADMIN, book.id, id, {
+        publisher: "Orbit",
+      });
+      expect(kept.editions[0]!.asin).toBe(ASIN);
+      const print = await chapter.saveEdition(ADMIN, book.id, id, {
+        format: "paperback",
+      });
+      expect(print.editions[0]).toMatchObject({ asin: null });
+      expect(await store.findByIsbn(ASIN)).toBeNull();
+    });
+
+    it("Audible and Kindle editions have no ISBN, and becoming one frees it", async () => {
+      const book = await add({
+        title: "X",
+        editions: [{ format: "audible", isbn: ISBN_B }, { isbn: ISBN }],
+      });
+      expect(book.editions[0]).toMatchObject({ isbn13: null, isbn10: null });
+      const changed = await chapter.saveEdition(
+        ADMIN,
+        book.id,
+        book.editions[1]!.id,
+        { format: "kindle" },
+      );
+      expect(changed.editions[1]!.isbn13).toBeNull();
+      expect(store.isbns.size).toBe(0);
+    });
+
+    it("an ASIN that is also a valid ISBN-10 finds its book", async () => {
+      const book = await add({
+        title: "X",
+        edition: { format: "audible", asin: ISBN10 },
+      });
+      const found = await chapter.find("books", ISBN10);
+      expect(found.map((b) => b.id)).toEqual([book.id]);
+    });
+
+    it("audio editions have no pages; the book's come from one that does", async () => {
+      const book = await add({
+        title: "X",
+        editions: [
+          { format: "audible", pageCount: 300 },
+          { format: "paperback", pageCount: 412 },
+        ],
+      });
+      expect(book.editions.map((e) => e.pageCount)).toEqual([null, 412]);
+      expect(book.pageCount).toBe(412);
+      const changed = await chapter.saveEdition(
+        ADMIN,
+        book.id,
+        book.editions[1]!.id,
+        { format: "audiobook" },
+      );
+      expect(changed.editions[1]!.pageCount).toBeNull();
+    });
+
     it("refuses the same ISBN twice on one book, or another book's", async () => {
       const book = await add({ title: "X", edition: { isbn: ISBN } });
       await expect(

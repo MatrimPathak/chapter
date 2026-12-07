@@ -1,8 +1,9 @@
 /**
  * Chapter's own catalogue: books, authors and series an admin adds, kept
  * apart from the catalog cached from Hardcover and the other providers
- * (`catalog_*`). No provider reads or writes it, and readers don't see it
- * yet: it is built up in the admin tools until the app switches over to it.
+ * (`catalog_*`). No provider reads or writes it. It is built up in the admin
+ * tools, and only admins can use it in the app (reader.ts), until readers
+ * switch over to it.
  */
 import type { CatalogEdition, CatalogWork } from "../catalog/types";
 import type { RichDocument } from "./rich";
@@ -95,13 +96,13 @@ export interface ChapterIsbnHit {
   editionId: string;
 }
 
-/** Another book of Chapter's catalogue already has [isbn13]. */
+/** Another book of Chapter's catalogue already has [code], an ISBN-13 or ASIN. */
 export class ChapterIsbnTaken extends Error {
   constructor(
-    readonly isbn13: string,
+    readonly code: string,
     readonly workId: string,
   ) {
-    super(`ISBN ${isbn13} already belongs to ${workId}`);
+    super(`${code} already belongs to ${workId}`);
   }
 }
 
@@ -119,7 +120,8 @@ export interface ChapterStore {
   /** Removes a book and frees its ISBNs, in one transaction. */
   deleteBook(id: string): Promise<void>;
   deleteRecord(kind: "authors" | "series", id: string): Promise<void>;
-  findByIsbn(isbn13: string): Promise<ChapterIsbnHit | null>;
+  /** By ISBN-13 or ASIN: one index, as their lengths differ. */
+  findByIsbn(code: string): Promise<ChapterIsbnHit | null>;
   /** Authors or series whose `nameKey` is exactly [nameKey]. */
   findByName(
     kind: "authors" | "series",
@@ -204,8 +206,8 @@ export class MemoryChapterStore implements ChapterStore {
     this.table(kind).delete(id);
   }
 
-  async findByIsbn(isbn13: string) {
-    return this.isbns.get(isbn13) ?? null;
+  async findByIsbn(code: string) {
+    return this.isbns.get(code) ?? null;
   }
 
   async findByName(kind: "authors" | "series", nameKey: string) {
@@ -247,11 +249,12 @@ export class MemoryChapterStore implements ChapterStore {
   }
 }
 
-/** Each ISBN-13 of [book]'s editions with the edition that has it. */
+/** Each ISBN-13 and ASIN of [book]'s editions with the edition that has it. */
 export function isbnHitsOf(book: ChapterBook): Map<string, ChapterIsbnHit> {
   const out = new Map<string, ChapterIsbnHit>();
   for (const e of book.editions)
-    if (e.isbn13 && !out.has(e.isbn13))
-      out.set(e.isbn13, { workId: book.id, editionId: e.id });
+    for (const code of [e.isbn13, e.asin])
+      if (code && !out.has(code))
+        out.set(code, { workId: book.id, editionId: e.id });
   return out;
 }

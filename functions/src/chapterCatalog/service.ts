@@ -13,6 +13,7 @@ import {
   type CatalogSeriesRef,
   type EditionFormat,
 } from "../catalog/types";
+import { isAudio, normalizeAsin, usesAsin } from "./asin";
 import { richValues, type RichDocument } from "./rich";
 import {
   ChapterIsbnTaken,
@@ -52,7 +53,10 @@ export interface NameChoice {
 
 export interface EditionInput {
   format?: EditionFormat;
+  /** Dropped from Audible and Kindle editions, which have an ASIN. */
   isbn?: string | null;
+  /** Kept only on Audible and Kindle editions. */
+  asin?: string | null;
   publisher?: string | null;
   publishedDate?: string | null;
   pageCount?: number | null;
@@ -236,7 +240,9 @@ export class ChapterCatalogService {
     // edition when the book itself doesn't give them.
     const lead = !id ? book.editions[0] : undefined;
     if (lead) {
-      book.pageCount ??= lead.pageCount ?? null;
+      // An audiobook has no pages, so the first edition that does.
+      book.pageCount ??=
+        book.editions.find((e) => e.pageCount)?.pageCount ?? null;
       book.language ??= lead.language ?? null;
       book.coverUrl ??= lead.coverUrl ?? null;
     }
@@ -460,7 +466,7 @@ export class ChapterCatalogService {
   /**
    * Books, authors or series matching [text]: the start of words in their
    * name (for books: title, subtitle, authors and series), every word typed.
-   * For books an ISBN or id finds that book. Empty text lists the newest.
+   * For books an ISBN, ASIN or id finds that book. Empty text lists the newest.
    */
   async find(
     kind: ChapterKind,
@@ -481,11 +487,12 @@ export class ChapterCatalogService {
     }
     if (kind === "books") {
       const isbn = normalizeIsbn(query);
-      if (isbn) {
-        const hit = await this.store.findByIsbn(isbn);
+      for (const code of [isbn, normalizeAsin(query)]) {
+        const hit = code ? await this.store.findByIsbn(code) : null;
         const book = hit ? await this.store.get("books", hit.workId) : null;
-        return book ? [viewOfBook(book)] : [];
+        if (book) return [viewOfBook(book)];
       }
+      if (isbn) return [];
     }
     const tokens = words(query).map((w) => w.slice(0, MAX_KEY_LENGTH));
     if (tokens.length === 0) return [];
@@ -684,6 +691,7 @@ export class ChapterCatalogService {
           format: "paperback",
           isbn10: null,
           isbn13: null,
+          asin: null,
           publisher: null,
           publishedDate: null,
           pageCount: null,
@@ -698,8 +706,16 @@ export class ChapterCatalogService {
           contributors: [],
         };
     applyEditionFields(edition, input);
-    if (input.isbn !== undefined)
-      await this.setIsbn(book, edition, input.isbn?.trim() ?? "");
+    // An edition has an ASIN or an ISBN, by its format; the other goes.
+    if (usesAsin(edition.format)) {
+      await this.setIsbn(book, edition, "");
+      if (input.asin !== undefined)
+        await this.setAsin(book, edition, input.asin?.trim() ?? "");
+    } else {
+      edition.asin = null;
+      if (input.isbn !== undefined)
+        await this.setIsbn(book, edition, input.isbn?.trim() ?? "");
+    }
     return edition;
   }
 
@@ -719,16 +735,45 @@ export class ChapterCatalogService {
     }
     const isbn13 = normalizeIsbn(raw);
     if (!isbn13) throw new AdminError("invalid-argument", "Invalid ISBN.");
-    if (book.editions.some((e) => e.id !== edition.id && e.isbn13 === isbn13))
-      throw new AdminError(
-        "already-exists",
-        `Another edition of this book already has ISBN ${isbn13}.`,
-      );
-    const owner = await this.store.findByIsbn(isbn13);
-    if (owner && owner.workId !== book.id)
-      throw await this.isbnTaken(isbn13, owner.workId);
+    await this.checkFree(book, edition, isbn13);
     edition.isbn13 = isbn13;
     edition.isbn10 = isbn13To10(isbn13);
+  }
+
+  /** Like [setIsbn], for the ASIN. */
+  private async setAsin(
+    book: ChapterBook,
+    edition: ChapterEdition,
+    raw: string,
+  ): Promise<void> {
+    const asin = normalizeAsin(raw);
+    if (raw && !asin)
+      throw new AdminError(
+        "invalid-argument",
+        "An ASIN is 10 letters and numbers, like B002V1A0WE.",
+      );
+    if (asin) await this.checkFree(book, edition, asin);
+    edition.asin = asin;
+  }
+
+  /** Refuses [code], an ISBN-13 or ASIN, when another edition has it. */
+  private async checkFree(
+    book: ChapterBook,
+    edition: ChapterEdition,
+    code: string,
+  ): Promise<void> {
+    if (
+      book.editions.some(
+        (e) => e.id !== edition.id && (e.isbn13 === code || e.asin === code),
+      )
+    )
+      throw new AdminError(
+        "already-exists",
+        `Another edition of this book already has ${codeLabel(code)}.`,
+      );
+    const owner = await this.store.findByIsbn(code);
+    if (owner && owner.workId !== book.id)
+      throw await this.codeTaken(code, owner.workId);
   }
 
   /** Saves [book] with its links, search keys and stamp brought up to date. */
@@ -757,20 +802,20 @@ export class ChapterCatalogService {
     try {
       await this.store.saveBook(book);
     } catch (e) {
-      // Another admin saved the same ISBN in the meantime.
+      // Another admin saved the same ISBN or ASIN in the meantime.
       if (e instanceof ChapterIsbnTaken)
-        throw await this.isbnTaken(e.isbn13, e.workId);
+        throw await this.codeTaken(e.code, e.workId);
       throw e;
     }
     return book;
   }
 
-  private async isbnTaken(isbn13: string, ownerId: string) {
+  private async codeTaken(code: string, ownerId: string) {
     const owner = await this.store.get("books", ownerId);
     const name = owner ? `“${owner.title}”` : "Another book";
     return new AdminError(
       "already-exists",
-      `${name} in your catalogue already has ISBN ${isbn13}. Open that book to edit it instead.`,
+      `${name} in your catalogue already has ${codeLabel(code)}. Open that book to edit it instead.`,
     );
   }
 
@@ -817,6 +862,11 @@ export class ChapterCatalogService {
 }
 
 // ─── Helpers ───
+
+/** "ISBN 978…" or "ASIN B0…". */
+function codeLabel(code: string): string {
+  return `${code.length === 13 ? "ISBN" : "ASIN"} ${code}`;
+}
 
 function clean(s: string | null | undefined): string | null {
   return s?.trim() || null;
@@ -890,7 +940,7 @@ export function positionLabelOf(position: number | null): string | null {
     : String(Number(position.toFixed(2)));
 }
 
-/** Copies [input]'s fields other than the ISBN onto [edition]. */
+/** Copies [input]'s fields other than the ISBN and ASIN onto [edition]. */
 function applyEditionFields(edition: ChapterEdition, input: EditionInput) {
   edition.contributors ??= [];
   edition.title ??= null;
@@ -913,6 +963,7 @@ function applyEditionFields(edition: ChapterEdition, input: EditionInput) {
   ] as const)
     if (input[f] !== undefined) edition[f] = clean(input[f]);
   if (input.pageCount !== undefined) edition.pageCount = input.pageCount;
+  if (isAudio(edition.format)) edition.pageCount = null;
   if (input.audioDurationSec !== undefined)
     edition.audioDurationSec = input.audioDurationSec;
   if (input.contributors !== undefined)

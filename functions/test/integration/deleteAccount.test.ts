@@ -35,6 +35,7 @@ let auth: Auth;
 async function seed(uid: string): Promise<void> {
   await auth.createUser({ uid });
   await db.doc(`users/${uid}`).set({ displayName: "Reader" });
+  await db.doc(`admin_settings/${uid}`).set({ catalogSource: "chapter" });
   await db.doc(`private_integrations/${uid}`).set({ spotify: "x" });
   await db.doc(`private_integrations/${uid}/tokens/a`).set({ value: "x" });
   await db
@@ -48,7 +49,11 @@ async function seed(uid: string): Promise<void> {
 
 async function remaining(uid: string): Promise<string[]> {
   const found: string[] = [];
-  for (const root of [`users/${uid}`, `private_integrations/${uid}`]) {
+  for (const root of [
+    `users/${uid}`,
+    `private_integrations/${uid}`,
+    `admin_settings/${uid}`,
+  ]) {
     const doc = db.doc(root);
     if ((await doc.get()).exists) found.push(root);
     for (const collection of await doc.listCollections()) {
@@ -92,7 +97,7 @@ describe("deleteUserData", () => {
     });
 
     const bob = await remaining("bob");
-    expect(bob).toHaveLength(2 + 2 + COLLECTIONS.length * 2);
+    expect(bob).toHaveLength(3 + 2 + COLLECTIONS.length * 2);
     expect((await auth.getUser("bob")).uid).toBe("bob");
   });
 
