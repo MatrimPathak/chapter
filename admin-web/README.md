@@ -64,13 +64,16 @@ emulator mode (the emulated functions don't enforce it).
 
 ## Build and deploy
 
+Merging a change to `main` deploys it: `.github/workflows/admin-web.yml`, set
+up in `docs/09-admin-web-deploy.md`. By hand:
+
 ```bash
 npm run build                      # → dist/
-firebase deploy --only hosting --project chapter-reads-prod
+firebase deploy --only hosting:admin --project prod
 ```
 
-`firebase.json` builds the site before a Hosting deploy (`predeploy`), so the
-deploying machine needs `admin-web/.env.local`.
+`firebase.json` builds the site before a Hosting deploy (`predeploy`), so a
+machine deploying by hand needs `admin-web/.env.local`.
 
 ## Checks
 

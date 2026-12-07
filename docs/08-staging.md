@@ -100,5 +100,9 @@ None of these values are secrets; they identify the project.
    `--project prod`, and check the change there.
 5. **Merge** the pull request.
 
+**The admin website is the exception:** merging a change to it deploys it to
+production (TD-73, [09-admin-web-deploy.md](09-admin-web-deploy.md)), so try
+it on staging or the emulators before merging, and skip it in step 4.
+
 If staging shows a problem, fix it on the branch and repeat from step 1.
 Nothing reaches production or `main` until staging looks right.

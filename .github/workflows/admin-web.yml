@@ -1,0 +1,122 @@
+name: Admin website
+
+# Checks admin-web/ on every pull request that touches it, and deploys it to
+# https://chapter-admin.web.app when that's merged to main. Only Hosting:
+# functions and rules are deployed by hand. Setup: docs/09-admin-web-deploy.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - admin-web/**
+      - firebase.json
+      - .firebaserc
+      - .github/workflows/admin-web.yml
+  pull_request:
+    paths:
+      - admin-web/**
+      - firebase.json
+      - .firebaserc
+      - .github/workflows/admin-web.yml
+  # Deploys main again, e.g. after a failed deploy.
+  workflow_dispatch:
+
+# Deploys run one at a time and are never cut off halfway.
+concurrency:
+  group: admin-web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Admin website checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build
+        if: github.ref != 'refs/heads/main'
+        run: npm run build
+      # Refuses empty settings, or another project's. The values are public:
+      # they ship in the page.
+      - name: Build for production
+        if: github.ref == 'refs/heads/main'
+        env:
+          GCLOUD_PROJECT: chapter-reads-prod
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: ${{ vars.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY }}
+        run: npm run build:deploy
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: admin-web-dist
+          path: admin-web/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # Apart from the build, so the site's npm packages never run where a Google
+  # sign-in is available. Actions are pinned to exact commits here.
+  deploy:
+    name: Deploy to production
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: admin-web-dist
+          path: admin-web/dist
+      - name: Use the site that was just checked and built
+        run: |
+          jq 'del(.hosting.predeploy)' firebase.json > firebase.tmp.json
+          mv firebase.tmp.json firebase.json
+      - name: Install the Firebase CLI
+        run: npm install --global --ignore-scripts firebase-tools@15.38.1
+      # No stored key: Google trusts this workflow on main (docs/09).
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/80245747744/locations/global/workloadIdentityPools/github/providers/chapter-admin-web
+          service_account: admin-web-deploy@chapter-reads-prod.iam.gserviceaccount.com
+      - name: Deploy
+        run: firebase deploy --only hosting:admin --project prod --non-interactive --message "$GITHUB_SHA"
+      - name: Check the live site serves this build
+        run: |
+          asset=$(grep -o 'assets/[^"]*\.js' admin-web/dist/index.html | head -1)
+          test -n "$asset"
+          for _ in 1 2 3 4 5 6; do
+            if curl -fsS https://chapter-admin.web.app/ | grep -qF "$asset"; then
+              echo "Live: $asset"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::https://chapter-admin.web.app isn't serving $asset"
+          exit 1
