@@ -66,6 +66,10 @@ describe("AdminReaderCatalog", () => {
       {
         getWork: async (id) => (id === found.id ? found : null),
         worksTitled: async (title) => (title === found.title ? [found] : []),
+        findByIsbn: async (isbns) =>
+          found.editions.some((e) => e.isbn13 && isbns.includes(e.isbn13))
+            ? { workId: found.id }
+            : null,
       },
     );
 
@@ -191,6 +195,44 @@ describe("AdminReaderCatalog", () => {
           { workId: "existing-1", editionId },
         ]);
         expect(books.map((b) => b.title)).toEqual([title]);
+      }
+    });
+
+    it("keeps the shelf's id in a series, whatever title it's saved under", async () => {
+      // The existing series lists another book of it, but not this one.
+      await new ChapterCatalogService(store).upsertBook(UID, undefined, {
+        title: "The Girl Who Played with Fire",
+        authors: ["Stieg Larsson"],
+        series: [{ name: "Millennium", position: 2 }],
+      });
+      existing.getSeries.mockResolvedValue({
+        id: "s-old",
+        name: "Millennium",
+        description: null,
+        entries: [
+          {
+            work: hit("The Girl Who Played with Fire", "Stieg Larsson"),
+            position: 2,
+            positionLabel: "2",
+            isPrimary: true,
+          },
+        ],
+        primaryCount: 1,
+        providerIds: {},
+        refreshedAt: "2026-12-01T00:00:00Z",
+      });
+      const authors = [{ id: null, name: "Stieg Larsson" }];
+      const edition = { ...girl.editions[1]!, id: "e-old" };
+      for (const saved of [
+        work({ title: EN, authors }),
+        work({ title: SV, authors }),
+        work({ title: "Verblendung", authors, editions: [edition] }),
+      ]) {
+        found = saved;
+        const { entries } = await reader("chapter").getSeries(UID, {
+          seriesId: "s-old",
+        });
+        expect(entries[0]!.work).toMatchObject({ id: "existing-1", title: EN });
       }
     });
 

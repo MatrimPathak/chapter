@@ -67,6 +67,7 @@ export interface ShelfBook {
 export interface SavedWorks {
   getWork(id: string): Promise<CatalogWork | null>;
   worksTitled(title: string): Promise<CatalogWork[]>;
+  findByIsbn(isbn13s: string[]): Promise<{ workId: string } | null>;
 }
 
 /** Books of Chapter's catalogue read to match a list; the newest ones. */
@@ -338,11 +339,9 @@ export class AdminReaderCatalog implements ReaderCatalog {
     await Promise.all(
       series.entries.map(async ({ work }) => {
         if (existing.has(work.id!)) return;
-        const keys = new Set(bookKeys(work));
-        const same = (await this.saved.worksTitled(work.title))
-          .map(summaryOf)
-          .find((w) => bookKeys(w).some((k) => keys.has(k)));
-        if (same) existing.set(work.id!, same);
+        const book = byId.get(work.id!);
+        const same = book && (await this.savedCopyOf(book));
+        if (same) existing.set(work.id!, summaryOf(same));
       }),
     );
     return {
@@ -362,6 +361,26 @@ export class AdminReaderCatalog implements ReaderCatalog {
         };
       }),
     };
+  }
+
+  /** The existing catalogue's copy of [own], by any of its titles, else ISBN. */
+  private async savedCopyOf(own: ChapterBook): Promise<CatalogWork | null> {
+    const titles = new Set(
+      [own, ...own.editions].flatMap((x) => (x.title ? [x.title] : [])),
+    );
+    const titled = await Promise.all(
+      [...titles].map((t) => this.saved.worksTitled(t)),
+    );
+    const keys = new Set(keysOf(own));
+    const same = titled
+      .flat()
+      .find((w) => bookKeys(summaryOf(w)).some((k) => keys.has(k)));
+    if (same) return same;
+    const hit = await this.saved.findByIsbn(
+      own.editions.flatMap((e) => (e.isbn13 ? [e.isbn13] : [])),
+    );
+    const work = hit && (await this.saved.getWork(hit.workId));
+    return work?.mergedInto ? this.saved.getWork(work.mergedInto) : work;
   }
 
   /** [list] with Chapter's details for the books it has, ids unchanged. */
