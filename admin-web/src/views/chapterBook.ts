@@ -2,6 +2,8 @@ import {
   BOOK_FIELDS,
   CONTRIBUTOR_FIELDS,
   EDITION_FIELDS,
+  LENGTH_FIELD,
+  audioSeconds,
   bookValues,
   buildAuthors,
   buildEdition,
@@ -10,6 +12,7 @@ import {
   editionValues,
   formatDuration,
   formatLabel,
+  isAudioFormat,
   isTranslation,
   languageLabel,
   richField,
@@ -17,6 +20,7 @@ import {
   seriesRows,
   type SeriesRow,
   type Values,
+  usesAsin,
 } from "../chapterForms";
 import { confirmDialog, cover, h, replace, toast } from "../dom";
 import { formatSeriesNumber } from "../ids";
@@ -111,7 +115,7 @@ export function chapterBookView(ctx: ViewContext, id: string): HTMLElement {
             id: book.id,
             label: "Delete this book",
             title: `Delete “${book.title}”?`,
-            body: "It goes from your catalogue for good, with its editions; their ISBNs become free. Its authors and series stay.",
+            body: "It goes from your catalogue for good, with its editions; their ISBNs and ASINs become free. Its authors and series stay.",
             after: { name: "catalogue", query: "" },
           }),
         ),
@@ -450,7 +454,11 @@ function bookForm(
       edition: shownEdition,
       editions,
       author: first
-        ? { name: first.name, bio: storedDoc(first.bioRich, first.bio) }
+        ? {
+            name: first.name,
+            photoUrl: first.photoUrl ?? "",
+            bio: storedDoc(first.bioRich, first.bio),
+          }
         : null,
     });
   };
@@ -725,7 +733,6 @@ const PLACEHOLDER_KEYS = [
   "pageCount",
   "language",
 ];
-const AUDIO_FORMATS = new Set(["audiobook", "audible"]);
 
 const sameDoc = (a: RichDocument, b: RichDocument) =>
   JSON.stringify(isEmptyDoc(a) ? [] : a) ===
@@ -763,24 +770,10 @@ function editionInputs(
 ) {
   const initial = editionValues(edition);
   const { els, controls } = fieldsFor(
-    [...EDITION_FIELDS, ...CONTRIBUTOR_FIELDS],
+    [...EDITION_FIELDS, LENGTH_FIELD, ...CONTRIBUTOR_FIELDS],
     initial,
     prefix,
   );
-  const hours = h("input", {
-    id: `${prefix}-h`,
-    name: "audioHours",
-    inputmode: "numeric",
-    autocomplete: "off",
-  });
-  const minutes = h("input", {
-    id: `${prefix}-m`,
-    name: "audioMinutes",
-    inputmode: "numeric",
-    autocomplete: "off",
-  });
-  hours.value = initial.audioHours ?? "";
-  minutes.value = initial.audioMinutes ?? "";
   const description = richEditor({
     id: `${prefix}-description`,
     label: "Edition description",
@@ -794,31 +787,19 @@ function editionInputs(
     touch,
   );
 
-  // Audiobook length: only for audio formats.
+  // Audio has a length and narrators instead of pages; Amazon has ASINs.
   const format = controls.format as HTMLSelectElement;
-  const isAudio = () => AUDIO_FORMATS.has(format.value);
-  const audioRow = h(
-    "div",
-    { class: "row audio-row" },
-    h(
-      "div",
-      { class: "field" },
-      h("label", { for: `${prefix}-h` }, "Audiobook hours"),
-      hours,
-    ),
-    h(
-      "div",
-      { class: "field" },
-      h("label", { for: `${prefix}-m` }, "and minutes"),
-      minutes,
-    ),
-    els.narrators,
-  );
-  const showAudio = () => {
-    audioRow.hidden = !isAudio();
+  const isAudio = () => isAudioFormat(format.value);
+  const hasAsin = () => usesAsin(format.value);
+  const showForFormat = () => {
+    els.pageCount!.hidden = isAudio();
+    els.audioLength!.hidden = !isAudio();
+    els.narrators!.hidden = !isAudio();
+    els.asin!.hidden = !hasAsin();
+    els.isbn!.hidden = hasAsin();
   };
-  format.addEventListener("change", showAudio);
-  showAudio();
+  format.addEventListener("change", showForFormat);
+  showForFormat();
 
   // Translators: only for an edition in another language than the original.
   const languageSelect = controls.language as HTMLSelectElement;
@@ -848,9 +829,15 @@ function editionInputs(
   const fieldsets = [
     h("p", { class: "edition-note" }, link.note),
     h("div", { class: "row" }, els.title, els.subtitle),
-    h("div", { class: "row" }, els.format, els.isbn, els.publisher),
-    h("div", { class: "row" }, els.publishedDate, els.pageCount, els.language),
-    audioRow,
+    h("div", { class: "row" }, els.format, els.asin, els.isbn, els.publisher),
+    h(
+      "div",
+      { class: "row" },
+      els.publishedDate,
+      els.pageCount,
+      els.audioLength,
+      els.language,
+    ),
     h(
       "div",
       { class: "with-cover" },
@@ -858,13 +845,20 @@ function editionInputs(
       coverBox,
     ),
     description.el,
-    h("div", { class: "row" }, els.illustrators, els.translators),
+    h(
+      "div",
+      { class: "row" },
+      els.narrators,
+      els.illustrators,
+      els.translators,
+    ),
   ];
 
   const typed = (): Values => ({
     ...readValues(controls),
-    audioHours: isAudio() ? hours.value : "",
-    audioMinutes: isAudio() ? minutes.value : "",
+    isbn: !hasAsin() ? (controls.isbn!.value ?? "") : "",
+    asin: hasAsin() ? (controls.asin!.value ?? "") : "",
+    audioLength: isAudio() ? (controls.audioLength!.value ?? "") : "",
     narrators: isAudio() ? (controls.narrators!.value ?? "") : "",
     // Hidden: left as it was.
     translators: translated()
@@ -879,6 +873,7 @@ function editionInputs(
     const base = link.base();
     for (const key of link.keys)
       if (!(v[key] ?? "").trim()) v[key] = base.values[key] ?? "";
+    if (isAudio()) v.pageCount = "";
     if (isEmptyDoc(doc)) doc = base.description;
     return { values: v, description: doc };
   };
@@ -905,7 +900,7 @@ function editionInputs(
         return {
           ok: false,
           error: built.error,
-          control: built.field === "audioHours" ? hours : controls[built.field],
+          control: controls[built.field],
         };
       const rich = richField(ownDoc, descriptionBefore, isNew);
       if (rich !== undefined) built.fields.descriptionRich = rich;
@@ -925,18 +920,18 @@ function editionInputs(
     },
     preview(): PreviewEdition {
       const { values: v, description: doc } = effective();
+      const length = audioSeconds(v.audioLength ?? "");
       return {
         title: v.title ?? "",
         subtitle: v.subtitle ?? "",
         format: v.format ?? "paperback",
         publisher: v.publisher ?? "",
         publishedDate: v.publishedDate ?? "",
+        asin: v.asin ?? "",
         isbn: v.isbn ?? "",
         language: v.language ?? "",
         pageCount: v.pageCount ?? "",
-        audioSeconds:
-          (Number.parseInt(v.audioHours ?? "", 10) || 0) * 3600 +
-          (Number.parseInt(v.audioMinutes ?? "", 10) || 0) * 60,
+        audioSeconds: (length.ok && length.value) || 0,
         coverUrl: v.coverUrl ?? "",
         description: doc,
       };
@@ -967,6 +962,7 @@ function previewOfEdition(e: ChapterEdition): PreviewEdition {
     format: e.format,
     publisher: e.publisher ?? "",
     publishedDate: e.publishedDate ?? "",
+    asin: e.asin ?? "",
     isbn: e.isbn13 ?? e.isbn10 ?? "",
     language: e.language ?? "",
     pageCount: e.pageCount ? String(e.pageCount) : "",
@@ -1096,7 +1092,12 @@ function draftEditions(
 }
 
 function editionTitle(e: ChapterEdition): string {
-  return [e.title, formatLabel(e.format), e.isbn13 ?? e.isbn10, e.publisher]
+  return [
+    e.title,
+    formatLabel(e.format),
+    e.asin ?? e.isbn13 ?? e.isbn10,
+    e.publisher,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -1146,7 +1147,7 @@ function deleteEditionButton(
   remove.addEventListener("click", async () => {
     const yes = await confirmDialog({
       title: "Delete this edition?",
-      body: `${editionTitle(e)}. Its ISBN becomes free for another book.`,
+      body: `${editionTitle(e)}. Its ISBN or ASIN becomes free for another book.`,
       confirm: "Delete",
       danger: true,
     });

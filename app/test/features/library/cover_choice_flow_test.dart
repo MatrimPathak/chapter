@@ -64,6 +64,11 @@ Future<FakeCatalogRepository> openTheDeal(
   return repo;
 }
 
+Future<void> openBookMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('book-menu')));
+  await settle(tester);
+}
+
 /// Adds The Deal as its paperback (e1) from the book page.
 Future<void> addPaperback(WidgetTester tester) async {
   await tester.tap(find.text('Add to library'));
@@ -112,6 +117,8 @@ void main() {
 
   testWidgets('a book not in the library offers no cover choice', (tester) async {
     await openTheDeal(tester);
+    await openBookMenu(tester);
+    expect(find.byKey(const Key('report-problem')), findsOneWidget);
     expect(find.byKey(const Key('book-change-cover')), findsNothing);
     await unmountApp(tester);
   });
@@ -121,6 +128,7 @@ void main() {
     await addPaperback(tester);
     expect(pageCover(tester), _us);
 
+    await openBookMenu(tester);
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
     expect(find.text('Choose a cover'), findsOneWidget);
@@ -134,6 +142,7 @@ void main() {
     expect(find.text('Cover updated.'), findsOneWidget);
     expect(pageCover(tester), _uk);
     // The sheet now marks it as the current cover.
+    await openBookMenu(tester);
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
     expect(
@@ -162,6 +171,7 @@ void main() {
         ),
     );
     await addPaperback(tester);
+    await openBookMenu(tester);
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
     expect(find.byKey(const ValueKey('cover-$other')), findsOneWidget);
@@ -182,6 +192,7 @@ void main() {
       catalog: FakeCatalogRepository()..coversFailure = const NetworkFailure('down'),
     );
     await addPaperback(tester);
+    await openBookMenu(tester);
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
     expect(find.byKey(const Key('cover-choices-partial')), findsOneWidget);

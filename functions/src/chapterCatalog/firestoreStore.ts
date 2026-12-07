@@ -87,8 +87,8 @@ export class FirestoreChapterStore implements ChapterStore {
     await this.db.collection(C[kind]).doc(id).delete();
   }
 
-  async findByIsbn(isbn13: string): Promise<ChapterIsbnHit | null> {
-    const snap = await this.db.collection(C.isbn).doc(isbn13).get();
+  async findByIsbn(code: string): Promise<ChapterIsbnHit | null> {
+    const snap = await this.db.collection(C.isbn).doc(code).get();
     return snap.exists ? (snap.data() as ChapterIsbnHit) : null;
   }
 

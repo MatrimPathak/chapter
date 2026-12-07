@@ -11,6 +11,11 @@ import { parseInput } from "../catalog/callables";
 import { requireUid } from "../shared/auth";
 import { REGION } from "../shared/region";
 import { chapterCatalog } from "../chapterCatalog/instance";
+import {
+  CATALOG_SOURCES,
+  getCatalogSource,
+  setCatalogSource,
+} from "../chapterCatalog/source";
 import { FirestoreAdminStore } from "./firestoreStore";
 import { AdminError, AdminService } from "./service";
 
@@ -121,6 +126,11 @@ const ResolveInput = z.object({
   status: z.enum(["resolved", "dismissed"]),
 });
 
+/** Without `source`, only reads the setting. */
+const CatalogSourceInput = z.object({
+  source: z.enum(CATALOG_SOURCES).optional(),
+});
+
 /** Maps admin errors to callable codes; hides unexpected internals. */
 export async function handle<T>(run: () => Promise<T>): Promise<T> {
   try {
@@ -187,6 +197,16 @@ export const adminStats = onCall(options, (request: CallableRequest) =>
   }),
 );
 
+/** Reads or sets which catalogue the calling admin's own app uses. */
+export const adminCatalogSource = onCall(options, (request: CallableRequest) =>
+  handle(async () => {
+    const uid = requireAdmin(request);
+    const { source } = parseInput(CatalogSourceInput, request.data);
+    if (source) await setCatalogSource(getFirestore(), uid, source);
+    return { source: source ?? (await getCatalogSource(getFirestore(), uid)) };
+  }),
+);
+
 /** Any signed-in reader: "something about this book is wrong". */
 export const reportCatalogIssue = onCall(options, (request: CallableRequest) =>
   handle(async () => {
@@ -202,4 +222,5 @@ export const adminSchemas = {
   ReportInput,
   ListReportsInput,
   ResolveInput,
+  CatalogSourceInput,
 };

@@ -118,15 +118,12 @@ Future<void> showStoreCountryPicker(BuildContext context, WidgetRef ref) async {
 
 /// On a book page: add to the wishlist, or, once there, Buy and I bought it.
 class WishlistSection extends ConsumerWidget {
-  const WishlistSection({required this.work, this.edition, this.besideAdd, super.key});
+  const WishlistSection({required this.work, this.edition, super.key});
 
   final CatalogWork work;
 
   /// The edition on screen, whose ISBN the stores are searched for.
   final CatalogEdition? edition;
-
-  /// Shown beside Add to wishlist, or under the wishlist card once added.
-  final Widget? besideAdd;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -136,11 +133,11 @@ class WishlistSection extends ConsumerWidget {
     // Read lazily: the repository needs a signed-in user.
     LibraryRepository repo() => ref.read(libraryRepositoryProvider);
 
-    // On the shelves: no wishlist or Buy, only what sits beside them.
-    if (inLibrary) return besideAdd ?? const SizedBox.shrink();
+    // On the shelves: no wishlist or Buy.
+    if (inLibrary) return const SizedBox.shrink();
 
     if (!wished) {
-      final add = ChapterButton(
+      return ChapterButton(
         key: const Key('wishlist-add'),
         label: l10n.wishlistAdd,
         expand: true,
@@ -154,14 +151,6 @@ class WishlistSection extends ConsumerWidget {
           if (context.mounted) _snack(context, l10n.wishlistAdded);
         },
       );
-      if (besideAdd == null) return add;
-      return Row(
-        children: [
-          Expanded(child: add),
-          const SizedBox(width: ChapterSpacing.sm),
-          Expanded(child: besideAdd!),
-        ],
-      );
     }
 
     Future<void> bought() async {
@@ -171,7 +160,7 @@ class WishlistSection extends ConsumerWidget {
       if (context.mounted) _snack(context, l10n.wishlistBought);
     }
 
-    final card = ChapterCard(
+    return ChapterCard(
       key: const Key('wishlist-card'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -211,14 +200,6 @@ class WishlistSection extends ConsumerWidget {
           ),
         ],
       ),
-    );
-    if (besideAdd == null) return card;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        card,
-        Center(child: besideAdd),
-      ],
     );
   }
 }

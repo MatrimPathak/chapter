@@ -4,10 +4,12 @@ import 'package:chapter/app/router/routes.dart';
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/admin/data/admin_repository.dart';
 import 'package:chapter/features/admin/domain/chapter_catalogue.dart';
+import 'package:chapter/features/admin/domain/chapter_forms.dart';
 import 'package:chapter/features/admin/presentation/admin_providers.dart';
 import 'package:chapter/features/admin/presentation/admin_screens.dart';
 import 'package:chapter/features/admin/presentation/chapter_book_screens.dart';
 import 'package:chapter/features/admin/presentation/chapter_people_screens.dart';
+import 'package:chapter/features/catalog/data/catalog_remote.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,6 +126,32 @@ void main() {
         ],
       },
     };
+  });
+
+  testWidgets('Admin switches your app between the catalogues', (tester) async {
+    var source = 'existing';
+    var failing = false;
+    remote.handlers['adminCatalogSource'] = (data) {
+      if (failing) throw const CatalogRemoteException('unavailable');
+      source = data['source'] as String? ?? source;
+      return {'source': source};
+    };
+    await pumpAdmin(tester, remote, AppRoutes.admin);
+    final toggle = find.byKey(const Key('admin-use-chapter'));
+    bool on() => tester.widget<SwitchListTile>(toggle).value;
+    expect(on(), isFalse);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(source, 'chapter');
+    expect(on(), isTrue);
+
+    // A failed save leaves it as it was.
+    failing = true;
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(on(), isTrue);
+    expect(find.byType(SnackBar), findsOneWidget);
   });
 
   testWidgets('Admin shows your books, authors and series with their counts', (tester) async {
@@ -264,6 +292,46 @@ void main() {
     // Edition 2 shows Edition 1's details.
     expect(hintOf('edition1-title'), 'The Deal');
     expect(hintOf('edition1-publisher'), 'Piatkus');
+  });
+
+  testWidgets('the format decides between pages and length, and whether there is an ASIN', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    for (final (format, fields) in [
+      ('paperback', ['isbn', 'pageCount']),
+      ('kindle', ['asin', 'pageCount']),
+      ('audiobook', ['isbn', 'audioLength', 'narrators']),
+      ('audible', ['asin', 'audioLength', 'narrators']),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ChapterTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: EditionFields(
+                key: ValueKey(format),
+                prefix: 'e',
+                initial: EditionDraft(format: format),
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        [
+          for (final k in ['asin', 'isbn', 'pageCount', 'audioLength', 'narrators'])
+            if (find.byKey(Key('chapter-field-e-$k')).evaluate().isNotEmpty) k,
+        ],
+        fields,
+        reason: format,
+      );
+    }
   });
 
   testWidgets('translators show only when an edition is in another language', (tester) async {

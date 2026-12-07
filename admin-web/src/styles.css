@@ -1523,6 +1523,12 @@ textarea:focus {
 .phone-screen::-webkit-scrollbar {
   display: none;
 }
+.pp-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--pp-paper);
+}
 .pp-status {
   height: 54px;
   padding: 6px 34px 0 40px;
@@ -1539,7 +1545,19 @@ textarea:focus {
   height: 56px;
   display: flex;
   align-items: center;
-  padding-left: 16px;
+  gap: 16px;
+  padding: 0 16px;
+}
+.pp-appbar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 18px/26px var(--serif);
+}
+.pp-appbar .pp-icon:last-child:not(:first-child) {
+  margin-left: auto;
 }
 .pp-icon {
   width: 24px;
@@ -1970,8 +1988,27 @@ textarea:focus {
   width: 100%;
   margin-top: 12px;
 }
+.pp-author-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.pp-author-head .pp-btn {
+  flex: none;
+}
+.pp-avatar-sm {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  background: var(--pp-surface-muted, var(--pp-accent-soft));
+  font: 600 18px/26px var(--serif);
+}
 .pp-author-name {
-  margin: 0 0 8px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font: 600 18px/26px var(--serif);
 }
 .pp-fact {

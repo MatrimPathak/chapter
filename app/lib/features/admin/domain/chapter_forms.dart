@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import '../../catalog/domain/catalog_models.dart' show isAudioFormat, usesAsin;
 import '../../library/domain/series_number.dart';
 import 'chapter_catalogue.dart';
 
@@ -282,14 +283,14 @@ class EditionDraft {
     this.title = '',
     this.subtitle = '',
     this.format = 'paperback',
+    this.asin = '',
     this.isbn = '',
     this.publisher = '',
     this.publishedDate = '',
     this.pageCount = '',
     this.language = '',
     this.coverUrl = '',
-    this.audioHours = '',
-    this.audioMinutes = '',
+    this.audioLength = '',
     this.narrators = '',
     this.illustrators = '',
     this.translators = '',
@@ -297,19 +298,18 @@ class EditionDraft {
   });
 
   factory EditionDraft.of(ChapterEdition e) {
-    final secs = e.audioDurationSec;
     return EditionDraft(
       title: e.title ?? '',
       subtitle: e.subtitle ?? '',
       format: e.format,
+      asin: e.asin ?? '',
       isbn: e.isbn ?? '',
       publisher: e.publisher ?? '',
       publishedDate: e.publishedDate ?? '',
       pageCount: e.pageCount?.toString() ?? '',
       language: e.language ?? '',
       coverUrl: e.coverUrl ?? '',
-      audioHours: secs == null ? '' : '${secs ~/ 3600}',
-      audioMinutes: secs == null ? '' : '${((secs % 3600) / 60).round()}',
+      audioLength: formatDuration(e.audioDurationSec),
       narrators: e.people(ContributorRole.narrator).join(', '),
       illustrators: e.people(ContributorRole.illustrator).join(', '),
       translators: e.people(ContributorRole.translator).join(', '),
@@ -320,14 +320,14 @@ class EditionDraft {
   final String title;
   final String subtitle;
   final String format;
+  final String asin;
   final String isbn;
   final String publisher;
   final String publishedDate;
   final String pageCount;
   final String language;
   final String coverUrl;
-  final String audioHours;
-  final String audioMinutes;
+  final String audioLength;
   final String narrators;
   final String illustrators;
   final String translators;
@@ -341,14 +341,14 @@ class EditionDraft {
       [
         title,
         subtitle,
+        asin,
         isbn,
         publisher,
         publishedDate,
         pageCount,
         language,
         coverUrl,
-        audioHours,
-        audioMinutes,
+        audioLength,
         narrators,
         illustrators,
         translators,
@@ -359,14 +359,14 @@ class EditionDraft {
     String? title,
     String? subtitle,
     String? format,
+    String? asin,
     String? isbn,
     String? publisher,
     String? publishedDate,
     String? pageCount,
     String? language,
     String? coverUrl,
-    String? audioHours,
-    String? audioMinutes,
+    String? audioLength,
     String? narrators,
     String? illustrators,
     String? translators,
@@ -375,14 +375,14 @@ class EditionDraft {
     title: title ?? this.title,
     subtitle: subtitle ?? this.subtitle,
     format: format ?? this.format,
+    asin: asin ?? this.asin,
     isbn: isbn ?? this.isbn,
     publisher: publisher ?? this.publisher,
     publishedDate: publishedDate ?? this.publishedDate,
     pageCount: pageCount ?? this.pageCount,
     language: language ?? this.language,
     coverUrl: coverUrl ?? this.coverUrl,
-    audioHours: audioHours ?? this.audioHours,
-    audioMinutes: audioMinutes ?? this.audioMinutes,
+    audioLength: audioLength ?? this.audioLength,
     narrators: narrators ?? this.narrators,
     illustrators: illustrators ?? this.illustrators,
     translators: translators ?? this.translators,
@@ -390,17 +390,7 @@ class EditionDraft {
   );
 
   /// The audiobook length in seconds; `null` when empty; -1 when invalid.
-  int? get _audioSeconds {
-    if (!isAudio) return null;
-    final h = _t(audioHours);
-    final m = _t(audioMinutes);
-    if (h.isEmpty && m.isEmpty) return null;
-    final hours = h.isEmpty ? 0 : int.tryParse(h);
-    final minutes = m.isEmpty ? 0 : int.tryParse(m);
-    if (hours == null || minutes == null || hours < 0 || minutes < 0) return -1;
-    final total = hours * 3600 + minutes * 60;
-    return total > 0 ? total : null;
-  }
+  int? get _audioSeconds => isAudio ? parseAudioLength(audioLength) : null;
 
   List<Contributor> get _people => [
     if (isAudio)
@@ -424,11 +414,15 @@ bool isTranslation(String? language, String? original) {
 /// the translators field is hidden, so it's left as it was.
 FormOutcome buildEditionFields(EditionDraft now, {EditionDraft? before, bool translated = true}) {
   if (!translated) now = now.copyWith(translators: before?.translators ?? '');
+  // Pages, ISBN and ASIN are hidden for the formats that don't have them.
+  if (now.isAudio) now = now.copyWith(pageCount: '');
+  now = usesAsin(now.format) ? now.copyWith(isbn: '') : now.copyWith(asin: '');
   final out = <String, Object?>{};
   final problem =
       _put(out, 'title', now.title, before?.title) ??
       _put(out, 'subtitle', now.subtitle, before?.subtitle) ??
       _put(out, 'format', now.format, before?.format) ??
+      _put(out, 'asin', now.asin, before?.asin) ??
       _put(out, 'isbn', now.isbn, before?.isbn) ??
       _put(out, 'publisher', now.publisher, before?.publisher) ??
       _put(out, 'publishedDate', now.publishedDate, before?.publishedDate, kind: _Kind.date) ??
@@ -438,7 +432,7 @@ FormOutcome buildEditionFields(EditionDraft now, {EditionDraft? before, bool tra
       _put(out, 'description', now.description, before?.description);
   if (problem != null) return problem;
   final audio = now._audioSeconds;
-  if (audio == -1) return const FormProblem(FormError.audioLength, 'audioHours');
+  if (audio == -1) return const FormProblem(FormError.audioLength, 'audioLength');
   final was = before?._audioSeconds;
   if (before == null ? audio != null : audio != was) out['audioDurationSec'] = audio;
   final people = now._people;
@@ -501,6 +495,8 @@ EditionDraft bookAsEdition(BookDraft b) => EditionDraft(
 /// the form shows greyed out and uses unless something else is typed.
 EditionDraft withFallbacks(EditionDraft d, EditionDraft base, Set<String> keys) {
   for (final k in keys) {
+    // Pages typed before the base became an audiobook don't count.
+    if (k == 'pageCount' && base.isAudio) continue;
     if (_get(d, k).trim().isEmpty) d = _with(d, k, _get(base, k));
   }
   if (d.description.trim().isEmpty) d = d.copyWith(description: base.description);
@@ -668,11 +664,29 @@ FormOutcome buildSeriesFields(SeriesDraft now, {SeriesDraft? before}) {
   return FormFields(out);
 }
 
+final _clockLength = RegExp(r'^(\d+):([0-5]\d)(?::([0-5]\d))?$');
+final _wordLength = RegExp(r'^(?:(\d+) ?(?:h|hrs?|hours?))? ?(?:(\d+) ?(?:m|mins?|minutes?))?$');
+
+/// Seconds from a length as people write it: "10 h 5 min", "10 hrs and 5
+/// mins" (as Audible does), "45 min" or "10:05". `null` when empty; -1 when
+/// unclear, such as a bare number. The admin website reads it the same way.
+int? parseAudioLength(String text) {
+  final t = text.trim().toLowerCase().replaceAll(RegExp(r'[\s,]+'), ' ').replaceFirst(' and ', ' ');
+  if (t.isEmpty) return null;
+  final clock = _clockLength.firstMatch(t);
+  final m = clock ?? _wordLength.firstMatch(t);
+  if (m == null) return -1;
+  int n(String? digits) => digits == null ? 0 : int.tryParse(digits) ?? 0;
+  final total = n(m[1]) * 3600 + n(m[2]) * 60 + (clock == null ? 0 : n(m[3]));
+  return total >= 60 ? total : -1;
+}
+
 /// "10 h 5 min", "45 min", or "" for an audiobook length in seconds.
 String formatDuration(int? secs) {
   if (secs == null || secs <= 0) return '';
-  final h = secs ~/ 3600;
-  final m = ((secs % 3600) / 60).round();
+  final minutes = (secs / 60).round();
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
   if (h == 0) return '$m min';
   return m == 0 ? '$h h' : '$h h $m min';
 }

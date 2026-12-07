@@ -10,6 +10,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
+import '../../catalog/presentation/book_detail_screen.dart' show NotInChapterNotice;
 import '../../catalog/presentation/catalog_error.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
@@ -305,6 +306,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
               ),
             ],
           ),
+          if (work.chapter == ChapterMatch.missing) ...[
+            const SizedBox(height: ChapterSpacing.md),
+            const NotInChapterNotice(),
+          ],
           if (entry != null) ...[
             const SizedBox(height: ChapterSpacing.md),
             Align(

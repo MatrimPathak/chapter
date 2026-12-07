@@ -342,7 +342,7 @@ service cloud.firestore {
     match /catalog_series/{id}   { allow read: if signedIn(); allow write: if false; }
     match /catalog_isbn/{id}     { allow read: if signedIn(); allow write: if false; }
 
-    // Admin data (catalog_overrides, catalog_reports, ops_stats) and Chapter's
+    // Admin data (catalog_overrides, catalog_reports, admin_settings, ops_stats) and Chapter's
     // own catalogue (chapter_works, chapter_authors, chapter_series,
     // chapter_isbn) are written and read only
     // through the admin callables, which check the `admin` claim.

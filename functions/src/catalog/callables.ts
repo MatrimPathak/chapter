@@ -10,6 +10,12 @@ import {
 import { z } from "zod";
 
 import { bumpStat } from "../admin/firestoreStore";
+import { FirestoreChapterStore } from "../chapterCatalog/firestoreStore";
+import {
+  AdminReaderCatalog,
+  type ReaderCatalog,
+} from "../chapterCatalog/reader";
+import { getCatalogSource } from "../chapterCatalog/source";
 import { requireUid } from "../shared/auth";
 import { FirestoreCatalogStore } from "./firestoreStore";
 import { nodeFetchJson } from "./http";
@@ -84,6 +90,23 @@ function catalog(): CatalogService {
   return service;
 }
 
+/**
+ * The catalogue that answers [request]: for an admin, the one they chose in
+ * Admin; for every other reader, always the existing one.
+ */
+async function catalogFor(
+  request: CallableRequest,
+  uid: string,
+): Promise<ReaderCatalog> {
+  if (request.auth?.token.admin !== true) return catalog();
+  const db = getFirestore();
+  return new AdminReaderCatalog(
+    catalog(),
+    new FirestoreChapterStore(db),
+    await getCatalogSource(db, uid),
+  );
+}
+
 // ─── Input schemas ───
 
 const providerRef = z.object({
@@ -144,14 +167,14 @@ export function parseInput<T extends z.ZodType>(
 /** Maps domain errors to callable error codes; hides unexpected internals. */
 async function handle<T>(
   request: CallableRequest,
-  run: (uid: string) => Promise<T>,
+  run: (uid: string, catalog: ReaderCatalog) => Promise<T>,
   stat?: "isbnLookups" | "searches",
 ): Promise<T> {
   const uid = requireUid(request);
   // Counted for the admin stats page; never blocks or fails the request.
   if (stat) void bumpStat(getFirestore(), stat);
   try {
-    const result = await run(uid);
+    const result = await run(uid, await catalogFor(request, uid));
     // Every provider failed, but the reader still got an (empty) answer.
     if ((result as { degraded?: unknown } | null)?.degraded === true)
       void bumpStat(getFirestore(), "providerFailures");
@@ -173,9 +196,9 @@ async function handle<T>(
 export const catalogSearch = onCall(options, (request) =>
   handle(
     request,
-    (uid) => {
+    (uid, catalog) => {
       const input = parseInput(SearchInput, request.data);
-      return catalog().search(
+      return catalog.search(
         uid,
         { text: input.text, field: input.field },
         { page: input.page, pageSize: input.pageSize },
@@ -188,46 +211,46 @@ export const catalogSearch = onCall(options, (request) =>
 export const catalogLookupIsbn = onCall(options, (request) =>
   handle(
     request,
-    (uid) =>
-      catalog().lookupIsbn(uid, parseInput(IsbnInput, request.data).isbn),
+    (uid, catalog) =>
+      catalog.lookupIsbn(uid, parseInput(IsbnInput, request.data).isbn),
     "isbnLookups",
   ),
 );
 
 export const catalogGetWork = onCall(options, (request) =>
-  handle(request, (uid) =>
-    catalog().getWork(uid, parseInput(WorkInput, request.data)),
+  handle(request, (uid, catalog) =>
+    catalog.getWork(uid, parseInput(WorkInput, request.data)),
   ),
 );
 
 export const catalogGetAuthor = onCall(options, (request) =>
-  handle(request, (uid) =>
-    catalog().getAuthor(uid, parseInput(AuthorInput, request.data)),
+  handle(request, (uid, catalog) =>
+    catalog.getAuthor(uid, parseInput(AuthorInput, request.data)),
   ),
 );
 
 export const catalogGetSeries = onCall(options, (request) =>
-  handle(request, (uid) =>
-    catalog().getSeries(uid, parseInput(SeriesInput, request.data)),
+  handle(request, (uid, catalog) =>
+    catalog.getSeries(uid, parseInput(SeriesInput, request.data)),
   ),
 );
 
 export const catalogGetCovers = onCall(options, (request) =>
-  handle(request, (uid) =>
-    catalog().getCovers(uid, parseInput(CoversInput, request.data).workId),
+  handle(request, (uid, catalog) =>
+    catalog.getCovers(uid, parseInput(CoversInput, request.data).workId),
   ),
 );
 
 export const catalogTrending = onCall(options, (request) =>
-  handle(request, (uid) =>
-    catalog().trending(uid, parseInput(TrendingInput, request.data).limit),
+  handle(request, (uid, catalog) =>
+    catalog.trending(uid, parseInput(TrendingInput, request.data).limit),
   ),
 );
 
 export const catalogSimilar = onCall(options, (request) =>
-  handle(request, (uid) => {
+  handle(request, (uid, catalog) => {
     const input = parseInput(SimilarInput, request.data);
-    return catalog().similar(uid, input.workId, input.limit);
+    return catalog.similar(uid, input.workId, input.limit);
   }),
 );
 

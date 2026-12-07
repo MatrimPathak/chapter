@@ -170,6 +170,8 @@ export interface CatalogEdition {
   format: EditionFormat;
   isbn10: string | null;
   isbn13: string | null;
+  /** Amazon's id, on Audible and Kindle editions of Chapter's catalogue. */
+  asin?: string | null;
   publisher: string | null;
   publishedDate: string | null;
   pageCount: number | null;
@@ -200,6 +202,11 @@ export interface CatalogWork {
   mergedInto?: string;
   /** Added by a Chapter admin rather than found through a provider. */
   addedByAdmin?: boolean;
+  /**
+   * Only in answers to an admin, never saved. `own`: from Chapter's own
+   * catalogue. `missing`: they use that one, but it doesn't have this book.
+   */
+  chapter?: "own" | "missing";
 }
 
 export interface WorkSummary {

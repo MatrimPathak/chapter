@@ -780,7 +780,7 @@ function summaryOfHit(h: RawWorkHit): WorkSummary {
 }
 
 /** A result for one exact edition: its id, and its cover rather than the work's. */
-function matchedSummaryOf(found: WorkResult): WorkSummary {
+export function matchedSummaryOf(found: WorkResult): WorkSummary {
   const summary = summaryOf(found.work);
   const edition = found.work.editions.find((e) => e.id === found.editionId);
   return {

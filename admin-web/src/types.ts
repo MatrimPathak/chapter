@@ -125,6 +125,8 @@ export interface Contributor {
 }
 
 export interface ChapterEdition extends CatalogEdition {
+  /** Amazon's id, on Audible and Kindle editions. */
+  asin?: string | null;
   /** Narrators, illustrators and translators; absent on older editions. */
   contributors?: Contributor[];
   /** This edition's own; null = the book's. */

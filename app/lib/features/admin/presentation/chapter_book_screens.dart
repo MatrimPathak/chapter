@@ -8,6 +8,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/book_language.dart';
+import '../../catalog/domain/catalog_models.dart' show isAudioFormat, usesAsin;
 import '../../library/domain/series_number.dart';
 import '../domain/chapter_catalogue.dart';
 import '../domain/chapter_forms.dart';
@@ -142,6 +143,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
     final s = b.series.where((x) => x.isPrimary).firstOrNull ?? b.series.firstOrNull;
     final number = s?.positionLabel ?? formatSeriesNumber(s?.position);
     final isbn = b.editions.map((e) => e.isbn).nonNulls.firstOrNull;
+    final asin = b.editions.map((e) => e.asin).nonNulls.firstOrNull;
     return BookListTile(
       key: ValueKey('chapter-book-${b.id}'),
       data: BookCardData(
@@ -151,7 +153,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
         seriesLine: s == null ? null : (number == null ? s.name : '${s.name} #$number'),
         caption: [
           b.firstPublishedDate?.substring(0, 4),
-          if (isbn != null) 'ISBN $isbn',
+          if (isbn != null) 'ISBN $isbn' else if (asin != null) 'ASIN $asin',
           if (b.editions.length > 1) l10n.adminEditionsCount(b.editions.length),
         ].nonNulls.join(' · '),
       ),
@@ -776,13 +778,13 @@ class _EditionFieldsState extends State<EditionFields> {
     for (final (k, v) in [
       ('title', widget.initial.title),
       ('subtitle', widget.initial.subtitle),
+      ('asin', widget.initial.asin),
       ('isbn', widget.initial.isbn),
       ('publisher', widget.initial.publisher),
       ('publishedDate', widget.initial.publishedDate),
       ('pageCount', widget.initial.pageCount),
       ('coverUrl', widget.initial.coverUrl),
-      ('audioHours', widget.initial.audioHours),
-      ('audioMinutes', widget.initial.audioMinutes),
+      ('audioLength', widget.initial.audioLength),
       ('narrators', widget.initial.narrators),
       ('illustrators', widget.initial.illustrators),
       ('translators', widget.initial.translators),
@@ -805,14 +807,14 @@ class _EditionFieldsState extends State<EditionFields> {
     title: _c['title']!.text,
     subtitle: _c['subtitle']!.text,
     format: _format,
+    asin: _c['asin']!.text,
     isbn: _c['isbn']!.text,
     publisher: _c['publisher']!.text,
     publishedDate: _c['publishedDate']!.text,
     pageCount: _c['pageCount']!.text,
     language: _language,
     coverUrl: _c['coverUrl']!.text,
-    audioHours: _c['audioHours']!.text,
-    audioMinutes: _c['audioMinutes']!.text,
+    audioLength: _c['audioLength']!.text,
     narrators: _c['narrators']!.text,
     illustrators: _c['illustrators']!.text,
     translators: _c['translators']!.text,
@@ -898,12 +900,21 @@ class _EditionFieldsState extends State<EditionFields> {
           ),
         ),
         pair(
-          _field('isbn', l10n.adminIsbn, hint: l10n.adminIsbnHint, type: TextInputType.number),
+          usesAsin(_format)
+              ? _field('asin', l10n.adminAsin, hint: l10n.adminAsinHint)
+              : _field(
+                  'isbn',
+                  l10n.adminIsbn,
+                  hint: l10n.adminIsbnHint,
+                  type: TextInputType.number,
+                ),
           _field('publisher', l10n.adminPublisher),
         ),
         pair(
           _field('publishedDate', l10n.adminEditionPublished, hint: l10n.adminDateHint),
-          _field('pageCount', l10n.adminPages, type: TextInputType.number),
+          isAudio
+              ? _field('audioLength', l10n.adminAudioLength, hint: l10n.adminAudioLengthHint)
+              : _field('pageCount', l10n.adminPages, type: TextInputType.number),
         ),
         Padding(
           padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
@@ -935,13 +946,7 @@ class _EditionFieldsState extends State<EditionFields> {
                 : null,
           ),
         ),
-        if (isAudio) ...[
-          pair(
-            _field('audioHours', l10n.adminAudioHours, type: TextInputType.number),
-            _field('audioMinutes', l10n.adminAudioMinutes, type: TextInputType.number),
-          ),
-          _field('narrators', l10n.adminNarrators, hint: l10n.adminCommaHint),
-        ],
+        if (isAudio) _field('narrators', l10n.adminNarrators, hint: l10n.adminCommaHint),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1006,6 +1011,7 @@ class _ExistingEditions extends StatelessWidget {
             subtitle: Text(
               [
                 editionLabel(l10n, e, book),
+                if (e.asin != null) 'ASIN ${e.asin}',
                 if (e.isbn != null) 'ISBN ${e.isbn}',
                 if (formatDuration(e.audioDurationSec) case final d when d.isNotEmpty) d,
                 if (e.people(ContributorRole.narrator) case final n when n.isNotEmpty)

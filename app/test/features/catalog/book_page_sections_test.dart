@@ -1,4 +1,6 @@
 import 'package:chapter/core/design_system/design_system.dart';
+import 'package:chapter/features/admin/presentation/admin_providers.dart';
+import 'package:chapter/features/admin/presentation/chapter_widgets.dart';
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/presentation/book_detail_screen.dart';
 import 'package:chapter/features/catalog/presentation/catalog_detail_providers.dart';
@@ -49,6 +51,7 @@ Future<void> _pump(
   String? editionId,
   bool tall = true,
   CoverSchemeLoader? coverLoader,
+  bool admin = false,
 }) async {
   tester.view.physicalSize = tall ? const Size(1080, 6000) : const Size(1080, 1800);
   addTearDown(tester.view.reset);
@@ -56,6 +59,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         workDetailProvider('id:w1').overrideWith((ref) async => work),
+        isAdminProvider.overrideWith((ref) async => admin),
         seriesDetailProvider('s1').overrideWith((ref) async {
           if (seriesError != null) throw seriesError;
           return series ?? _series(2);
@@ -63,9 +67,10 @@ Future<void> _pump(
         authorDetailProvider('id:a1').overrideWith(
           (ref) async => const CatalogAuthor(id: 'a1', name: 'An Author', bio: 'Writes books.'),
         ),
-        libraryEntryProvider('w1').overrideWith((ref) => Stream.value(null)),
+        libraryEntryProvider(work.id).overrideWith((ref) => Stream.value(null)),
+        if (work.id != 'w1') libraryEntryProvider('w1').overrideWith((ref) => Stream.value(null)),
         libraryEntryProvider('w2').overrideWith((ref) => Stream.value(null)),
-        userEditionsProvider('w1').overrideWith((ref) => Stream.value(const [])),
+        userEditionsProvider(work.id).overrideWith((ref) => Stream.value(const [])),
         coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
       ],
       child: MaterialApp(
@@ -79,7 +84,57 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+const _catalogId = '01a1a6e7-6503-7188-8dc5-12ed96efef6a';
+
+Set<String> _menuKeys(WidgetTester tester) => {
+  for (final key in ['report-problem', 'admin-edit-book', 'admin-merge-into', 'admin-copy-id'])
+    if (find.byKey(Key(key)).evaluate().isNotEmpty) key,
+};
+
 void main() {
+  for (final (who, admin, chapter, items) in [
+    ('a reader', false, null, {'report-problem'}),
+    (
+      'an admin',
+      true,
+      null,
+      {'report-problem', 'admin-edit-book', 'admin-merge-into', 'admin-copy-id'},
+    ),
+    // Reports and merging are for the existing catalogue.
+    (
+      "an admin, on a book of Chapter's own",
+      true,
+      ChapterMatch.own,
+      {'admin-edit-book', 'admin-copy-id'},
+    ),
+  ]) {
+    testWidgets('the menu for $who', (tester) async {
+      await _pump(
+        tester,
+        work: _work.copyWith(id: _catalogId, chapter: chapter),
+        admin: admin,
+      );
+      expect(_menuKeys(tester), isEmpty);
+      await tester.tap(find.byKey(const Key('book-menu')));
+      await tester.pumpAndSettle();
+      expect(_menuKeys(tester), items);
+    });
+  }
+
+  testWidgets("says when a book isn't in Chapter's catalogue, and only then", (tester) async {
+    await _pump(tester);
+    expect(find.byKey(const Key('not-in-chapter')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pump(tester, work: _work.copyWith(chapter: ChapterMatch.missing));
+    expect(find.byKey(const Key('not-in-chapter')), findsOneWidget);
+  });
+
+  testWidgets('Details shows the pages', (tester) async {
+    await _pump(tester, work: _work.copyWith(pageCount: 374));
+    expect(find.text('Pages'), findsOneWidget);
+    expect(find.text('374'), findsOneWidget);
+  });
+
   testWidgets('lists the books in the series and marks this one', (tester) async {
     await _pump(tester);
     expect(find.text('In this series'), findsOneWidget);
@@ -162,6 +217,17 @@ void main() {
     await _pump(tester);
     expect(find.text('About the author'), findsOneWidget);
     expect(find.text('Writes books.'), findsOneWidget);
+
+    // One line: photo, name, then View author at the far right.
+    final card = find.byKey(const Key('book-about-author'));
+    Rect rect(Finder f) => tester.getRect(find.descendant(of: card, matching: f));
+    final photo = rect(find.byType(AuthorPhoto));
+    final name = rect(find.text('An Author'));
+    final view = rect(find.widgetWithText(TextButton, 'View author'));
+    expect(photo.right, lessThan(name.left));
+    expect(name.right, lessThan(view.left));
+    expect(view.center.dy, photo.center.dy);
+    expect(view.right, rect(find.byType(ChapterCard)).right - ChapterSpacing.lg);
   });
 
   testWidgets('does not show a subtitle in another language', (tester) async {
@@ -193,6 +259,31 @@ void main() {
     expect(find.text('Flammen und Finsternis'), findsOneWidget);
     // Details writes the language in full.
     expect(find.text('German'), findsOneWidget);
+  });
+
+  testWidgets('an Audible edition shows its length and ASIN, not pages', (tester) async {
+    await _pump(
+      tester,
+      work: _work.copyWith(
+        pageCount: 400,
+        editions: const [
+          CatalogEdition(
+            id: 'e1',
+            workId: 'w1',
+            format: 'audible',
+            language: 'eng',
+            asin: 'B002V1A0WE',
+            audioDurationSec: 36300,
+            coverUrl: 'https://covers.test/e1',
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Length'), findsOneWidget);
+    expect(find.text('10:05:00'), findsOneWidget);
+    expect(find.text('B002V1A0WE'), findsOneWidget);
+    expect(find.text('Pages'), findsNothing);
+    expect(find.textContaining('400'), findsNothing);
   });
 
   testWidgets('leaves out the subtitle when there is none', (tester) async {

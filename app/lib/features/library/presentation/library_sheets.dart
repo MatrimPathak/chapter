@@ -13,7 +13,6 @@ import '../../catalog/domain/catalog_covers.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../integrations/domain/integration.dart';
 import '../../integrations/presentation/integrations_providers.dart';
-import '../../notes/presentation/book_notes_section.dart';
 import '../../progress/domain/completion_estimate.dart';
 import '../../progress/domain/progress_mapper.dart';
 import '../../progress/domain/reading_position.dart';
@@ -21,7 +20,6 @@ import '../../reading/presentation/read_screen.dart' show SessionHistoryTile;
 import '../../reading/presentation/session_flow.dart';
 import '../../scanner/domain/isbn.dart';
 import '../../scanner/presentation/scan_screen.dart' show askTypedIsbn, scanIsbn;
-import '../../shelves/presentation/shelf_sheets.dart';
 import '../domain/cover_choices.dart';
 import '../domain/isbn_editions.dart';
 import '../domain/library_models.dart';
@@ -277,6 +275,7 @@ class _AddFormState extends ConsumerState<_AddForm> {
               itemBuilder: (_, i) {
                 final e = editions[i];
                 final isbn = isbnOf(e);
+                final asin = usesAsin(e.format) ? e.asin : null;
                 return BookChoiceCard(
                   key: ValueKey('add-edition-${e.id}'),
                   selected: _selected?.id == e.id,
@@ -300,7 +299,7 @@ class _AddFormState extends ConsumerState<_AddForm> {
                           coverUrl: e.coverUrl ?? widget.work.coverUrl,
                         ),
                       ),
-                      // The whole ISBN, shrunk to fit rather than cut off:
+                      // The whole ISBN or ASIN, shrunk to fit rather than cut off:
                       // it's what tells two similar editions apart.
                       SizedBox(
                         width: 84,
@@ -308,9 +307,17 @@ class _AddFormState extends ConsumerState<_AddForm> {
                           fit: BoxFit.scaleDown,
                           alignment: AlignmentDirectional.centerStart,
                           child: Text(
-                            isbn ?? l10n.addEditionNoIsbn,
+                            asin ??
+                                isbn ??
+                                (usesAsin(e.format)
+                                    ? l10n.addEditionNoAsin
+                                    : l10n.addEditionNoIsbn),
                             key: ValueKey('edition-isbn-${e.id}'),
-                            semanticsLabel: isbn == null ? null : l10n.addEditionIsbn(isbn),
+                            semanticsLabel: asin != null
+                                ? 'ASIN $asin'
+                                : isbn == null
+                                ? null
+                                : l10n.addEditionIsbn(isbn),
                             style: context.textTheme.labelMedium,
                           ),
                         ),
@@ -1382,60 +1389,6 @@ class _ProgressFormState extends State<ProgressForm> {
 
 // ─── Book detail section ───
 
-/// The heart and the ⋮ menu for a book in the library, in the app bar.
-class BookLibraryActions extends ConsumerWidget {
-  const BookLibraryActions({required this.work, super.key});
-
-  final CatalogWork work;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final entry = ref.watch(libraryEntryProvider(work.id)).value;
-    if (entry == null) return const SizedBox.shrink();
-    final l10n = AppLocalizations.of(context);
-    final editions = ref.watch(userEditionsProvider(work.id)).value ?? const [];
-    final edition = editions.where((e) => e.editionId == entry.activeEditionId).firstOrNull;
-    final typedAudio = typedAudiobookEditions(editions, work);
-    final editableAudio =
-        typedAudio.where((e) => e.editionId == entry.activeEditionId).firstOrNull ??
-        typedAudio.firstOrNull;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: entry.isFavorite ? l10n.libraryUnfavorite : l10n.libraryFavorite,
-          icon: Icon(entry.isFavorite ? Icons.favorite : Icons.favorite_border),
-          onPressed: () => unawaited(
-            ref
-                .read(libraryRepositoryProvider)
-                .setFavorite(entry.workId, favorite: !entry.isFavorite),
-          ),
-        ),
-        PopupMenuButton<String>(
-          onSelected: (v) {
-            if (v == 'edition') unawaited(showEditionPicker(context, ref, work, entry));
-            if (v == 'audio') unawaited(showAudiobookSheet(context, ref, entry, editableAudio));
-            if (v == 'shelf') unawaited(showAddToShelfSheet(context, entry));
-            if (v == 'details' && edition != null) {
-              unawaited(showEditionDetailsSheet(context, edition));
-            }
-          },
-          itemBuilder: (_) => [
-            if (work.editions.length + typedAudio.length > 1)
-              PopupMenuItem(value: 'edition', child: Text(l10n.libraryChangeEdition)),
-            PopupMenuItem(
-              value: 'audio',
-              child: Text(editableAudio == null ? l10n.audioAddEdition : l10n.audioEditEdition),
-            ),
-            if (edition != null) PopupMenuItem(value: 'details', child: Text(l10n.editionDetails)),
-            PopupMenuItem(value: 'shelf', child: Text(l10n.shelfAddTo)),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
 /// The user's relationship with a work on the book detail screen: add
 /// button, or shelf, progress and actions once it's in the library.
 class LibrarySection extends ConsumerWidget {
@@ -1486,46 +1439,7 @@ class LibrarySection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('status-button'),
-                icon: const Icon(Icons.bookmark_outline),
-                label: Text(statusLabel(l10n, entry.status)),
-                onPressed: () => unawaited(showStatusPicker(context, ref, entry)),
-              ),
-            ),
-          ],
-        ),
-        if (edition != null) ...[
-          const SizedBox(height: ChapterSpacing.xs),
-          Text(
-            [editionLabel(l10n, edition), if (edition.owned) l10n.libraryOwnEdition].join(' · '),
-            style: context.textTheme.bodySmall,
-          ),
-        ],
-        if (edition?.format == 'audible') ...[
-          const SizedBox(height: ChapterSpacing.sm),
-          Text(l10n.audioNoSync, style: context.textTheme.bodySmall),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const Key('open-audible'),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              icon: const Icon(Icons.open_in_new, size: 18),
-              label: Text(l10n.audioOpenAudible),
-              onPressed: () => openExternal(
-                context,
-                ref,
-                ExternalLinks.audibleSearch(
-                  work.title,
-                  country: PlatformDispatcher.instance.locale.countryCode,
-                ),
-              ),
-            ),
-          ),
-        ],
+        _ShelfActions(entry: entry),
         if (entry.status == ReadingStatus.reading) ...[
           const SizedBox(height: ChapterSpacing.lg),
           ChapterButton(
@@ -1571,27 +1485,29 @@ class LibrarySection extends ConsumerWidget {
               ),
             ),
           ],
-        ] else if (entry.status == ReadingStatus.wantToRead) ...[
-          const SizedBox(height: ChapterSpacing.sm),
-          ChapterButton(
-            label: l10n.libraryStartReading,
-            expand: true,
-            variant: ChapterButtonVariant.secondary,
-            onPressed: () => unawaited(
-              ref.read(libraryRepositoryProvider).setStatus(entry.workId, ReadingStatus.reading),
+        ],
+        if (edition?.format == 'audible') ...[
+          const SizedBox(height: ChapterSpacing.md),
+          Text(l10n.audioNoSync, style: context.textTheme.bodySmall),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('open-audible'),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: Text(l10n.audioOpenAudible),
+              onPressed: () => openExternal(
+                context,
+                ref,
+                ExternalLinks.audibleSearch(
+                  work.title,
+                  country: PlatformDispatcher.instance.locale.countryCode,
+                ),
+              ),
             ),
           ),
         ],
-        const SizedBox(height: ChapterSpacing.sm),
-        ChapterButton(
-          key: const Key('remove-from-library'),
-          label: l10n.libraryRemove,
-          expand: true,
-          variant: ChapterButtonVariant.text,
-          onPressed: () => unawaited(confirmRemoveFromLibrary(context, ref, entry)),
-        ),
         _BookSessions(workId: entry.workId),
-        BookNotesSection(entry: entry),
         if (throughs.isNotEmpty) ...[
           const SizedBox(height: ChapterSpacing.sm),
           if (finishedCount > 0)
@@ -1599,6 +1515,69 @@ class LibrarySection extends ConsumerWidget {
           for (final t in throughs) _ReadDates(through: t),
         ],
       ],
+    );
+  }
+}
+
+/// The book's shelf, Start reading while it's still to be read, and remove, in
+/// one line. Buttons share a height when large text wraps.
+class _ShelfActions extends ConsumerWidget {
+  const _ShelfActions({required this.entry});
+
+  final LibraryEntry entry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    // Narrower than the default, so both labels fit beside the icon.
+    const padding = EdgeInsets.symmetric(
+      horizontal: ChapterSpacing.sm,
+      vertical: ChapterSpacing.xs,
+    );
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 5,
+            child: OutlinedButton.icon(
+              key: const Key('status-button'),
+              style: OutlinedButton.styleFrom(padding: padding),
+              icon: const Icon(Icons.bookmark_outline),
+              label: Text(statusLabel(l10n, entry.status), textAlign: TextAlign.center),
+              onPressed: () => unawaited(showStatusPicker(context, ref, entry)),
+            ),
+          ),
+          if (entry.status == ReadingStatus.wantToRead) ...[
+            const SizedBox(width: ChapterSpacing.sm),
+            Expanded(
+              flex: 4,
+              child: FilledButton(
+                style: FilledButton.styleFrom(padding: padding),
+                onPressed: () => unawaited(
+                  ref
+                      .read(libraryRepositoryProvider)
+                      .setStatus(entry.workId, ReadingStatus.reading),
+                ),
+                child: Text(l10n.libraryStartReading, textAlign: TextAlign.center),
+              ),
+            ),
+          ],
+          const SizedBox(width: ChapterSpacing.sm),
+          IconButton(
+            key: const Key('remove-from-library'),
+            tooltip: l10n.libraryRemove,
+            style: IconButton.styleFrom(
+              foregroundColor: context.chapterColors.ink,
+              backgroundColor: context.chapterColors.surfaceMuted,
+              minimumSize: const Size.square(ChapterSizes.minTouchTarget),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ChapterRadius.md)),
+            ),
+            icon: const Icon(Icons.delete_outline_rounded),
+            onPressed: () => unawaited(confirmRemoveFromLibrary(context, ref, entry)),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1810,19 +1789,18 @@ class _EditionDetailsFormState extends ConsumerState<_EditionDetailsForm> {
   }
 }
 
-/// Adds an audiobook edition the reader enters themselves, or changes [existing]
-/// so a book doesn't collect duplicates. Saving makes it active. Progress so far
-/// carries over as a fraction, labelled approximate.
+/// Changes an audiobook edition the reader typed in. Saving makes it active.
+/// Progress so far carries over as a fraction, labelled approximate.
 Future<void> showAudiobookSheet(
   BuildContext context,
   WidgetRef ref,
   LibraryEntry entry,
-  UserEdition? existing,
+  UserEdition existing,
 ) {
   final l10n = AppLocalizations.of(context);
   return showChapterSheet<void>(
     context: context,
-    title: existing == null ? l10n.audioAddEdition : l10n.audioEditEdition,
+    title: l10n.audioEditEdition,
     builder: (_) => _AudiobookForm(entry: entry, existing: existing),
   );
 }
@@ -2038,7 +2016,7 @@ class _AudiobookForm extends ConsumerStatefulWidget {
   const _AudiobookForm({required this.entry, required this.existing});
 
   final LibraryEntry entry;
-  final UserEdition? existing;
+  final UserEdition existing;
 
   @override
   ConsumerState<_AudiobookForm> createState() => _AudiobookFormState();
@@ -2046,11 +2024,11 @@ class _AudiobookForm extends ConsumerStatefulWidget {
 
 class _AudiobookFormState extends ConsumerState<_AudiobookForm> {
   late final _duration = TextEditingController(
-    text: widget.existing?.audioDurationSec == null
+    text: widget.existing.audioDurationSec == null
         ? ''
-        : formatDuration(widget.existing!.audioDurationSec!),
+        : formatDuration(widget.existing.audioDurationSec!),
   );
-  late String _format = widget.existing?.format ?? 'audible';
+  late String _format = widget.existing.format;
   String? _error;
 
   @override
@@ -2082,10 +2060,10 @@ class _AudiobookFormState extends ConsumerState<_AudiobookForm> {
         .read(libraryRepositoryProvider)
         .saveAudiobookEdition(
           UserEdition(
-            editionId: existing?.editionId ?? ref.read(idGeneratorProvider).newId(),
+            editionId: existing.editionId,
             workId: widget.entry.workId,
             format: _format,
-            owned: existing?.owned ?? false,
+            owned: existing.owned,
             audioDurationSec: seconds,
           ),
         );

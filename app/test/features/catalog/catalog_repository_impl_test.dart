@@ -36,6 +36,26 @@ void main() {
     'degraded': false,
   };
 
+  test(
+    "a saved copy doesn't keep \"not in Chapter's catalogue\", which the setting decides",
+    () async {
+      Future<ChapterMatch?> open() async =>
+          (await repo.getWork(WorkById(theDeal.id))).valueOrNull!.chapter;
+      for (final (match, saved) in [
+        (ChapterMatch.missing, null),
+        (ChapterMatch.own, ChapterMatch.own),
+      ]) {
+        remote.handlers['catalogGetWork'] = (_) => {
+          'work': theDeal.copyWith(chapter: match).toJson(),
+        };
+        expect(await open(), match);
+        remote.handlers['catalogGetWork'] = (_) =>
+            throw const CatalogRemoteException('unavailable');
+        expect(await open(), saved);
+      }
+    },
+  );
+
   group('search', () {
     test('sends normalized query and decodes results', () async {
       remote.handlers['catalogSearch'] = (_) => pageJson([summary('The Deal', year: 2015)]);

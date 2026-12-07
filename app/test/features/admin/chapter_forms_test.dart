@@ -121,8 +121,7 @@ void main() {
           EditionDraft(
             format: 'audiobook',
             title: 'The Deal (Unabridged)',
-            audioHours: '8',
-            audioMinutes: '5',
+            audioLength: '8 h 5 min',
             narrators: 'Sophie Eastlake, Jason Clarke',
           ),
         ], book),
@@ -140,7 +139,6 @@ void main() {
           'format': 'audiobook',
           'publisher': 'Piatkus',
           'publishedDate': '2015',
-          'pageCount': 374,
           'audioDurationSec': 8 * 3600 + 5 * 60,
           'contributors': [
             {'name': 'Sophie Eastlake', 'role': 'narrator'},
@@ -150,10 +148,44 @@ void main() {
       ]);
     });
 
+    test('Audible and Kindle send an ASIN; changing format clears what it lacks', () {
+      for (final (format, sent) in [('audible', true), ('kindle', true), ('paperback', false)]) {
+        final out = fieldsOf(
+          buildEditionFields(EditionDraft(format: format, asin: 'B002V1A0WE', isbn: '1')),
+        );
+        expect(out['asin'], sent ? 'B002V1A0WE' : null, reason: format);
+        expect(out['isbn'], sent ? null : '1', reason: format);
+      }
+      const before = EditionDraft(format: 'kindle', asin: 'B002V1A0WE', pageCount: '300');
+      expect(fieldsOf(buildEditionFields(before.copyWith(format: 'audiobook'), before: before)), {
+        'format': 'audiobook',
+        'asin': null,
+        'pageCount': null,
+      });
+    });
+
+    test('a length is read however it is written; unclear ones are refused', () {
+      for (final (text, secs) in [
+        ('', null),
+        ('10 h 5 min', 36300),
+        ('10h5m', 36300),
+        ('10 hrs and 5 mins', 36300),
+        ('10:05', 36300),
+        ('10:05:30', 36330),
+        ('45 min', 2700),
+        ('10', -1),
+        ('1.5 h', -1),
+        ('10:75', -1),
+        ('0 min', -1),
+      ]) {
+        expect(parseAudioLength(text), secs, reason: text);
+      }
+    });
+
     test('narrators and length only count for audio formats', () {
       final out = fieldsOf(
         buildDraftEditions(const [
-          EditionDraft(format: 'hardcover', audioHours: '3', narrators: 'Someone'),
+          EditionDraft(format: 'hardcover', audioLength: '3 h', narrators: 'Someone'),
         ], book),
       );
       final e = (out['editions']! as List).single as Map;
@@ -302,9 +334,9 @@ void main() {
           ],
         }),
       );
-      expect(before.audioHours, '1');
+      expect(before.audioLength, '1 h');
       expect(before.narrators, 'N');
-      final now = before.copyWith(audioHours: '', audioMinutes: '', narrators: '', isbn: '');
+      final now = before.copyWith(audioLength: '', narrators: '', isbn: '');
       expect(fieldsOf(buildEditionFields(now, before: before)), {
         'isbn': null,
         'audioDurationSec': null,

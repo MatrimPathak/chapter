@@ -78,7 +78,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
   Future<Result<WorkLookup>> lookupIsbn(String isbn) async {
     final result = await _fetch('catalogLookupIsbn', {'isbn': isbn}, WorkLookup.fromJson);
     final lookup = result.valueOrNull;
-    if (lookup != null) await _put('work:${lookup.work.id}', lookup.work.toJson());
+    if (lookup != null) await _putWork(lookup.work);
     return result;
   }
 
@@ -96,7 +96,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
     final result = await _fetch('catalogGetWork', data, WorkLookup.fromJson);
     final lookup = result.valueOrNull;
     if (lookup != null) {
-      await _put('work:${lookup.work.id}', lookup.work.toJson());
+      await _putWork(lookup.work);
       if (refKey != null) await _put(refKey, {'id': lookup.work.id});
       return Result.ok(lookup.work);
     }
@@ -254,6 +254,12 @@ class CatalogRepositoryImpl implements CatalogRepository {
           cachedAt: _clock.now(),
         ),
       );
+
+  /// "Missing" depends on the admin's setting at the time, so it isn't kept.
+  Future<void> _putWork(CatalogWork work) => _put(
+    'work:${work.id}',
+    (work.chapter == ChapterMatch.missing ? work.copyWith(chapter: null) : work).toJson(),
+  );
 
   Future<Map<String, dynamic>?> _get(String key) async {
     final row = await (_db.select(
