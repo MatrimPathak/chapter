@@ -496,15 +496,18 @@ export function richField(
 export function audioSeconds(
   text: string,
 ): { ok: true; value: number | null } | { ok: false } {
+  // Units shortened to "h" and "m", so "10 hrs and 5 mins" reads "10h 5m".
   const t = text
     .trim()
     .toLowerCase()
     .replace(/[\s,]+/g, " ")
-    .replace(" and ", " ");
+    .replace(" and ", " ")
+    .replace(/(\d) ?(?:hours?|hrs?|h)(?![a-z])/, "$1h")
+    .replace(/(\d) ?(?:minutes?|mins?|m)$/, "$1m");
   if (!t) return { ok: true, value: null };
   const m =
     /^(\d+):([0-5]\d)(?::([0-5]\d))?$/.exec(t) ??
-    /^(?:(\d+) ?(?:h|hrs?|hours?))? ?(?:(\d+) ?(?:m|mins?|minutes?))?$/.exec(t);
+    /^(?:(\d+)h)? ?(?:(\d+)m)?$/.exec(t);
   if (!m) return { ok: false };
   const n = (x: string | undefined) => Number(x ?? 0);
   const total = n(m[1]) * 3600 + n(m[2]) * 60 + n(m[3]);

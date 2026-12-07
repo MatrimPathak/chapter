@@ -486,13 +486,9 @@ export class ChapterCatalogService {
       return (r ? [view(r)] : []) as never;
     }
     if (kind === "books") {
-      const isbn = normalizeIsbn(query);
-      for (const code of [isbn, normalizeAsin(query)]) {
-        const hit = code ? await this.store.findByIsbn(code) : null;
-        const book = hit ? await this.store.get("books", hit.workId) : null;
-        if (book) return [viewOfBook(book)];
-      }
-      if (isbn) return [];
+      const book = await this.findByCode(query);
+      if (book) return [viewOfBook(book)];
+      if (normalizeIsbn(query)) return [];
     }
     const tokens = words(query).map((w) => w.slice(0, MAX_KEY_LENGTH));
     if (tokens.length === 0) return [];
@@ -513,6 +509,16 @@ export class ChapterCatalogService {
   }
 
   // ─── Internals ───
+
+  /** The book with an edition whose ISBN or ASIN is [query]. */
+  private async findByCode(query: string): Promise<ChapterBook | null> {
+    for (const code of [normalizeIsbn(query), normalizeAsin(query)]) {
+      const hit = code ? await this.store.findByIsbn(code) : null;
+      const book = hit ? await this.store.get("books", hit.workId) : null;
+      if (book) return book;
+    }
+    return null;
+  }
 
   private async mustGet<K extends ChapterKind>(kind: K, id: string) {
     const r = await this.store.get(kind, id);

@@ -248,7 +248,7 @@ describe("editions", () => {
       ["2 h", 7200],
     ] as const)
       expect(audioSeconds(text), text).toEqual({ ok: true, value });
-    for (const text of ["10", "1.5 h", "10:75", "0 min", "long"])
+    for (const text of ["10", "1.5 h", "10:75", "0 min", "1 0 min", "long"])
       expect(audioSeconds(text), text).toEqual({ ok: false });
     expect(formatDuration(3599)).toBe("1 h");
     expect(formatDuration(36_300)).toBe("10 h 5 min");

@@ -223,14 +223,11 @@ export class AdminReaderCatalog implements ReaderCatalog {
     const found = (await this.pages.find("books", text)) as BookView[];
     if (field === "all") return found;
     const typed = words(text);
-    const within = (b: BookView) =>
-      words(
-        field === "title"
-          ? `${b.title} ${b.subtitle ?? ""}`
-          : (field === "author" ? b.authors : b.series)
-              .map((x) => x.name)
-              .join(" "),
-      );
+    const within = (b: BookView) => {
+      if (field === "title") return words(`${b.title} ${b.subtitle ?? ""}`);
+      const named = field === "author" ? b.authors : b.series;
+      return words(named.map((x) => x.name).join(" "));
+    };
     return found.filter((b) => {
       const names = within(b);
       return typed.every((t) => names.some((n) => n.startsWith(t)));
