@@ -153,6 +153,15 @@ _Started 2026-12-06 on `claude/book-form-inconsistencies-ef4b6e` from `main` at 
 - **Acceptance criteria:** AC1 the app sends the same fields as the website for books, editions, authors and series (unit tests on the builders). AC2 the lists, pickers and add-new flow work (widget tests with a fake remote). AC3 `flutter analyze`, `dart format` and `flutter test` pass.
 - **Dependencies:** the deployed `chapter*` callables (deployed 2026-12-06 with `fdc2d7a`). **Risks:** plain-text editing replaces website formatting when changed (warned in the form). **Blockers:** none.
 
+## Admin website: pill fields grow, and the phone preview shows editions (pre-phase record)
+
+_Started 2026-12-07 on `claude/admin-genres-field-scroll-5f23ac` from `main` at `25b1dba`. Status: **COMPLETED**, in review (see history)._
+
+- **Your request:** pasting a long run of genres makes the field scroll sideways, again after every ";", and on a trackpad that can send the browser back a page. The field should expand so ";" can be typed wherever it's needed. Added while in progress: "In the preview we do not show the editions of the books."
+- **Scope:** `pillInput` in `admin-web/` (genres, tropes and moods on the book form). The box wraps and grows, and the cursor stays where you were after a pill is made. The book's phone preview lists every edition. **Not in scope:** splitting genres automatically; the app's admin; the author and series pickers.
+- **Acceptance criteria:** AC1 long text wraps with no sideways scrolling. AC2 typing ";" inside the text makes a pill and leaves the cursor at the start of what's left. AC3 ";", Enter, Backspace and × work as before. AC4 the preview shows every edition that isn't blank, the default one first, with what the app's Add to library sheet shows. Tests, types, lint and formatting pass.
+- **Dependencies, risks, blockers:** none.
+
 ## Chapter's catalogue, part 4: the book form you asked for (pre-phase record)
 
 _Started 2026-12-05 on `claude/isbn-conflict-admin-panel-cfa5fc`, on top of the earlier phases (unstaged). Status: **COMPLETED WITH WARNINGS** (see history)._
@@ -881,6 +890,15 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-07 — Admin website: pill fields grow, and the phone preview shows editions (COMPLETED, in review)
+
+- **Pill fields (genres, tropes, moods).** Long text wraps and the box grows instead of scrolling sideways. Typing ";" inside it makes the pill and leaves the cursor at the start of what's left (it used to jump to the end). Clicking beside the text or on a pill's × no longer turns unfinished text into a pill.
+- **Phone preview.** An Editions row at the end of the book page: cover, format and publisher, pages and audiobook length, and ISBN, like the app's Add to library sheet. The default edition comes first and blank drafts are left out. The app's book page itself has no such list, so a note says readers pick theirs after tapping Add to library.
+- **Differs from the app, on purpose:** the preview lists every edition. The app's sheet leaves out print editions without an ISBN, and other languages when there's an English one.
+- **Files:** `admin-web/src/views/widgets.ts`, `chapterBook.ts`, `phonePreview.ts`, `styles.css`, and tests in `rich.test.ts` and `chapterViews.test.ts`. No dependencies changed.
+- **Tests:** `admin-web/`: `npm test` 152 passed; types, lint, formatting and build clean. Both changes looked at in the browser through a temporary page with a fake server, deleted afterwards; not tried signed in.
+- **Remaining:** deploy the admin website after merging.
 
 ### 2026-12-06 — Merged and deployed to production; admin website Hosting target (COMPLETED, in review)
 

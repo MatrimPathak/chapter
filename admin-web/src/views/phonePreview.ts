@@ -10,7 +10,8 @@ import type { RichDocument } from "../types";
  * app bar with back, cover, title, subtitle (when it's in the book's
  * language), authors, "Book N of Series", pages and year, Buy and Add to library,
  * Add to wishlist and Report a problem, About this book, genre chips, In
- * this series, About the author, then Details. Sizes, type and
+ * this series, About the author, then Details. Editions come last: the app
+ * lists them after Add to library, for the reader to pick theirs. Sizes, type and
  * colours come from the app's design system (core/design_system), drawn at
  * the phone's real size and scaled down. Like the app, the page takes its
  * colours from the cover, and follows this page's light or dark mode.
@@ -25,6 +26,8 @@ export interface PreviewEdition {
   isbn: string;
   language: string;
   pageCount: string;
+  /** Audiobook length in seconds; 0 when there's none. */
+  audioSeconds: number;
   coverUrl: string;
   description: RichDocument;
 }
@@ -42,7 +45,8 @@ export interface PreviewData {
   moods: string[];
   /** The edition the app shows first; null when there's none yet. */
   edition: PreviewEdition | null;
-  editionCount: number;
+  /** Every edition, the one shown first at the front. */
+  editions: PreviewEdition[];
   author: { name: string; bio: RichDocument } | null;
   /** The main series' books in order, this one included; shown from two. */
   seriesBooks: {
@@ -271,6 +275,19 @@ function page(
         fact("Format", e ? formatName(e.format) : ""),
         fact("Language", languageName(e?.language.trim() ?? "")),
       ),
+      d.editions.length > 0 && [
+        heading("Editions"),
+        h(
+          "p",
+          { class: "pp-text-medium pp-editions-note" },
+          "Readers pick theirs after tapping Add to library.",
+        ),
+        h(
+          "div",
+          { class: "pp-shelf pp-editions" },
+          d.editions.map((x) => editionCard(x, title, cover)),
+        ),
+      ],
     ),
   ];
 }
@@ -321,6 +338,44 @@ function shelfBook(b: PreviewData["seriesBooks"][number]): HTMLElement {
     ),
     h("span", { class: "pp-book-title" }, b.title),
     h("span", { class: "pp-book-label" }, b.label),
+  );
+}
+
+/** An edition as the app's Add to library sheet shows it. */
+function editionCard(
+  e: PreviewEdition,
+  bookTitle: string,
+  bookCover: string,
+): HTMLElement {
+  const own = e.coverUrl.trim();
+  const url = own.startsWith("https://") ? own : bookCover;
+  const name = [formatName(e.format) || "Edition", e.publisher.trim()]
+    .filter(Boolean)
+    .join(" · ");
+  const pages = Number.parseInt(e.pageCount, 10);
+  const length = [
+    pages > 0 ? pagesLabel(pages) : "",
+    e.audioSeconds > 0 ? clockLength(e.audioSeconds) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return h(
+    "div",
+    { class: "pp-edition" },
+    h(
+      "div",
+      { class: "pp-book-cover" },
+      url
+        ? h("img", { src: url, alt: "", referrerpolicy: "no-referrer" })
+        : monogram(bookTitle, undefined),
+    ),
+    h("span", { class: "pp-book-title" }, name),
+    length && h("span", { class: "pp-book-label" }, length),
+    h(
+      "span",
+      { class: "pp-edition-isbn" },
+      e.isbn.replace(/[\s-]/g, "") || "No ISBN",
+    ),
   );
 }
 
@@ -403,6 +458,15 @@ export function monogram(
 /** "1 page" or "330 pages". */
 export function pagesLabel(n: number): string {
   return `${n} ${n === 1 ? "page" : "pages"}`;
+}
+
+/** "10:05:00", as the app writes an audiobook's length. */
+function clockLength(seconds: number): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = two(Math.floor(seconds % 60));
+  return hours > 0 ? `${hours}:${two(minutes)}:${rest}` : `${minutes}:${rest}`;
 }
 
 const FORMATS: Record<string, string> = {

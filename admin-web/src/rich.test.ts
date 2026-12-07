@@ -113,4 +113,25 @@ describe("pills", () => {
     );
     expect(pills.read()).toEqual(["Romance", "fantasy"]);
   });
+
+  it("keeps the cursor in place when ; is typed inside long text", () => {
+    const pills = pillInput({ id: "g", label: "Genres", initial: [] });
+    const typeAt = (value: string, caret: number) => {
+      pills.input.value = value;
+      pills.input.setSelectionRange(caret, caret);
+      pills.input.dispatchEvent(new Event("input"));
+    };
+    typeAt("Romance;Sports RomanceSports", 8);
+    expect(pills.input.value).toBe("Sports RomanceSports");
+    expect(pills.input.selectionStart).toBe(0);
+    typeAt("Sports Romance;Sports", 15);
+    expect(pills.input.selectionStart).toBe(0);
+    expect(pills.read()).toEqual(["Romance", "Sports Romance", "Sports"]);
+  });
+
+  it("reads pasted line breaks as spaces", () => {
+    const pills = pillInput({ id: "g", label: "Genres", initial: [] });
+    pills.input.value = "New\nAdult";
+    expect(pills.read()).toEqual(["New Adult"]);
+  });
 });

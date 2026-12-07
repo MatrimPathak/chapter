@@ -423,13 +423,10 @@ function bookForm(
   const refreshPreview = () => {
     drafts?.sync();
     const values = readValues(controls);
-    const shownEdition = drafts
-      ? drafts.first()
-      : previewOfEdition(
-          book?.editions.find(
-            (e) => e.id === (defaultEdition?.value ?? book.defaultEditionId),
-          ) ?? book?.editions[0],
-        );
+    const editions = drafts
+      ? drafts.previews()
+      : savedPreviews(book, defaultEdition?.value ?? book?.defaultEditionId);
+    const shownEdition = editions[0] ?? null;
     const picked = authors.read();
     const first = picked[0] ? seen.get(picked[0].id) : undefined;
     preview.update({
@@ -451,7 +448,7 @@ function bookForm(
       tropes: tropes.read(),
       moods: moods.read(),
       edition: shownEdition,
-      editionCount: drafts ? drafts.count() : (book?.editions.length ?? 0),
+      editions,
       author: first
         ? { name: first.name, bio: storedDoc(first.bioRich, first.bio) }
         : null,
@@ -937,6 +934,9 @@ function editionInputs(
         isbn: v.isbn ?? "",
         language: v.language ?? "",
         pageCount: v.pageCount ?? "",
+        audioSeconds:
+          (Number.parseInt(v.audioHours ?? "", 10) || 0) * 3600 +
+          (Number.parseInt(v.audioMinutes ?? "", 10) || 0) * 60,
         coverUrl: v.coverUrl ?? "",
         description: doc,
       };
@@ -948,10 +948,19 @@ function editionInputs(
   };
 }
 
-function previewOfEdition(
-  e: ChapterEdition | undefined,
-): PreviewEdition | null {
-  if (!e) return null;
+/** A saved book's editions, the one the app shows first at the front. */
+function savedPreviews(
+  book: ChapterBook | null,
+  firstId: string | null | undefined,
+): PreviewEdition[] {
+  const all = book?.editions ?? [];
+  const first = all.find((e) => e.id === firstId) ?? all[0];
+  return first
+    ? [first, ...all.filter((e) => e !== first)].map(previewOfEdition)
+    : [];
+}
+
+function previewOfEdition(e: ChapterEdition): PreviewEdition {
   return {
     title: e.title ?? "",
     subtitle: e.subtitle ?? "",
@@ -961,6 +970,7 @@ function previewOfEdition(
     isbn: e.isbn13 ?? e.isbn10 ?? "",
     language: e.language ?? "",
     pageCount: e.pageCount ? String(e.pageCount) : "",
+    audioSeconds: e.audioDurationSec ?? 0,
     coverUrl: e.coverUrl ?? "",
     description: storedDoc(e.descriptionRich, e.description),
   };
@@ -979,8 +989,7 @@ function draftEditions(
   build():
     | { ok: true; editions: Record<string, unknown>[] }
     | { ok: false; error: string; control?: Control };
-  first(): PreviewEdition | null;
-  count(): number;
+  previews(): PreviewEdition[];
   sync(): void;
 } {
   const list = h("div", { class: "draft-editions" });
@@ -1078,11 +1087,8 @@ function draftEditions(
       }
       return { ok: true, editions };
     },
-    first: () => {
-      const d = drafts.find((x) => !x.inputs.isBlank());
-      return d ? d.inputs.preview() : null;
-    },
-    count: () => drafts.filter((d) => !d.inputs.isBlank()).length,
+    previews: () =>
+      drafts.filter((d) => !d.inputs.isBlank()).map((d) => d.inputs.preview()),
     sync: () => {
       for (const d of drafts) d.inputs.sync();
     },
