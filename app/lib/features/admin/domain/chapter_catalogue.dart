@@ -95,7 +95,7 @@ class ChapterEdition {
   final String? coverUrl;
   final int? audioDurationSec;
 
-  /// This edition's own; `null` = the book's.
+  /// This edition's own; `null` = the book's, except on a translation.
   final String? title;
   final String? subtitle;
   final String? description;
@@ -194,7 +194,8 @@ class ChapterBook {
   final List<PickedRecord> authors;
   final String? description;
 
-  /// The original publication language (from Edition 1 when it was added).
+  /// The original language, which [title], [subtitle] and [description] are
+  /// in (Edition 1's when none was picked).
   final String? language;
   final String? firstPublishedDate;
   final List<String> genres;

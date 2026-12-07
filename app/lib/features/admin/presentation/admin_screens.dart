@@ -140,6 +140,7 @@ class _UseChapterTile extends ConsumerStatefulWidget {
 
 class _UseChapterTileState extends ConsumerState<_UseChapterTile> {
   bool _saving = false;
+  bool _retrying = false;
 
   Future<void> _set(bool on) async {
     final l10n = AppLocalizations.of(context);
@@ -154,19 +155,44 @@ class _UseChapterTileState extends ConsumerState<_UseChapterTile> {
     }
   }
 
+  /// Says so when it fails again: the tile would look as if nothing happened.
+  Future<void> _retry() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _retrying = true);
+    try {
+      ref.invalidate(usesChapterCatalogueProvider);
+      await ref.read(usesChapterCatalogueProvider.future);
+    } on Object {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.adminUseChapterStillError)));
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final setting = ref.watch(usesChapterCatalogueProvider);
     if (setting.hasError) {
+      final error = setting.error;
+      // Only a server without this function answers "not found".
+      final outdated = error is CatalogRemoteException && error.code == 'not-found';
       return ListTile(
         key: const Key('admin-use-chapter-error'),
         leading: const Icon(Icons.auto_stories_outlined),
         title: Text(l10n.adminUseChapter),
-        subtitle: Text(l10n.adminUseChapterError),
+        subtitle: Text(outdated ? l10n.adminUseChapterOutdated : l10n.adminUseChapterError),
         trailing: TextButton(
-          onPressed: () => ref.invalidate(usesChapterCatalogueProvider),
-          child: Text(l10n.retry),
+          onPressed: _retrying ? null : () => unawaited(_retry()),
+          child: _retrying
+              ? SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: l10n.loading),
+                )
+              : Text(l10n.retry),
         ),
       );
     }
@@ -317,7 +343,7 @@ class AdminBookFormScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final id = workId;
     return ref
-        .watch(workDetailProvider('id:$id'))
+        .watch(existingWorkProvider(id))
         .when(
           loading: () => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditBook)),
@@ -471,7 +497,9 @@ class _BookFormState extends ConsumerState<_BookForm> {
     final workId = widget.work.id;
     try {
       final id = await repo.correctBook(input, workId: workId);
-      ref.invalidate(workDetailProvider('id:$id'));
+      ref
+        ..invalidate(workDetailProvider('id:$id'))
+        ..invalidate(existingWorkProvider(id));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminSaved)));
       context.pushReplacement(AppRoutes.book('id:$id'));
@@ -775,7 +803,9 @@ class _AdminMergeScreenState extends ConsumerState<AdminMergeScreen> {
       await ref.read(adminRepositoryProvider).mergeBooks(keepId: keepId, duplicateId: duplicateId);
       ref
         ..invalidate(workDetailProvider('id:$keepId'))
-        ..invalidate(workDetailProvider('id:$duplicateId'));
+        ..invalidate(workDetailProvider('id:$duplicateId'))
+        ..invalidate(existingWorkProvider(keepId))
+        ..invalidate(existingWorkProvider(duplicateId));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminMerged)));
       context.pushReplacement(AppRoutes.book('id:$keepId'));
@@ -795,7 +825,7 @@ class _AdminMergeScreenState extends ConsumerState<AdminMergeScreen> {
     final duplicateId = bookIdFrom(_duplicate.text);
     Widget preview(String? id) {
       if (id == null) return const SizedBox.shrink();
-      final work = ref.watch(workDetailProvider('id:$id'));
+      final work = ref.watch(existingWorkProvider(id));
       return Padding(
         padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
         child: work.when(

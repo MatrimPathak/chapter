@@ -65,10 +65,11 @@ class CatalogFake extends FakeCatalogRepository {
   }
 
   @override
-  Future<Result<CatalogWork>> getWork(WorkTarget target) async => switch (target) {
-    WorkById(:final workId) => Result.ok(workFor(workId, title: 'Found By Title')),
-    WorkByRef() => Result.ok(workFor('from-ref', title: 'Found By Title')),
-  };
+  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay = false}) async =>
+      switch (target) {
+        WorkById(:final workId) => Result.ok(workFor(workId, title: 'Found By Title')),
+        WorkByRef() => Result.ok(workFor('from-ref', title: 'Found By Title')),
+      };
 }
 
 class Device {

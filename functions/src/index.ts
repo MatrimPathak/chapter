@@ -17,6 +17,7 @@ export {
   catalogGetWork,
   catalogLookupIsbn,
   catalogSearch,
+  catalogShelf,
   catalogSimilar,
   catalogTrending,
 } from "./catalog/callables";

@@ -925,21 +925,9 @@ Future<void> showEditionPicker(
 ) async {
   final l10n = AppLocalizations.of(context);
   final repo = ref.read(libraryRepositoryProvider);
-  final typed = typedEditions(await repo.watchEditions(entry.workId).first, work);
+  final saved = await repo.watchEditions(entry.workId).first;
   if (!context.mounted) return;
-  bool english(CatalogEdition e) => isEnglishLanguage(e.language);
-  final anyEnglish = work.editions.any(english);
-  final choices =
-      <UserEdition>[
-        ...typed,
-        for (final e in work.editions.take(40))
-          if (!anyEnglish || english(e) || e.id == entry.activeEditionId) userEditionOf(e),
-      ]..sort((a, b) {
-        // The current edition first, so the row opens on it.
-        final aActive = a.editionId == entry.activeEditionId ? 0 : 1;
-        final bActive = b.editionId == entry.activeEditionId ? 0 : 1;
-        return aActive - bActive;
-      });
+  final choices = editionChoices(work, saved, activeEditionId: entry.activeEditionId);
   final picked = await showChapterSheet<UserEdition>(
     context: context,
     title: l10n.libraryChangeEdition,
@@ -964,7 +952,9 @@ Future<void> showEditionPicker(
                   if (e.pageCount != null) l10n.bookPages(e.pageCount!),
                   if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
                 ].join(' · '),
-                coverUrl: e.coverUrl ?? work.coverUrl,
+                coverUrl: work.chapterId != null
+                    ? editionFromChapter(e, work).coverUrl
+                    : e.coverUrl ?? work.coverUrl,
               ),
             ),
           );
@@ -1062,6 +1052,42 @@ Future<void> showChooseCoverSheet(
   if (picked == null || picked == current || !context.mounted) return;
   await ref.read(libraryRepositoryProvider).setCover(edition, picked);
   if (context.mounted) _snack(context, l10n.bookCoverUpdated);
+}
+
+/// What Change edition offers, the current one first: the catalog's editions
+/// (the English ones, when there are any) and the reader's own. For a book of
+/// Chapter's catalogue: all of Chapter's, and only those of the reader's that
+/// they own or are reading, not every one they ever tried.
+List<UserEdition> editionChoices(
+  CatalogWork work,
+  List<UserEdition> saved, {
+  required String? activeEditionId,
+}) {
+  final chapter = work.chapterId != null;
+  bool active(String id) => id == activeEditionId;
+  bool english(CatalogEdition e) => isEnglishLanguage(e.language);
+  final all = chapter || !work.editions.any(english);
+  var mine = typedEditions(saved, work);
+  if (chapter) {
+    final isbns = {for (final e in work.editions) ?isbnOf(e)};
+    mine = [
+      for (final e in mine)
+        if (active(e.editionId) || (e.owned && !isbns.contains(e.isbn13))) e,
+    ];
+  }
+  // The copy being read may be Chapter's edition under the reader's own id.
+  final reading = mine.where((e) => active(e.editionId)).firstOrNull?.isbn13;
+  final choices = [
+    ...mine,
+    for (final e in work.editions.take(40))
+      if ((all || english(e) || active(e.id)) &&
+          !(chapter && reading != null && isbnOf(e) == reading))
+        userEditionOf(e),
+  ];
+  return [
+    ...choices.where((e) => active(e.editionId)),
+    ...choices.where((e) => !active(e.editionId)),
+  ];
 }
 
 /// Editions the reader added by hand, as opposed to catalog ones.

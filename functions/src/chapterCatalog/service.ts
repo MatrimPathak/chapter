@@ -25,6 +25,12 @@ import {
   type ChapterSeries,
   type ChapterStore,
 } from "./store";
+import {
+  isTranslation,
+  keepTranslatedText,
+  shownTranslation,
+  textOf,
+} from "./translations";
 
 // ─── Inputs (absent fields are left as they are; null clears) ───
 
@@ -64,7 +70,7 @@ export interface EditionInput {
   language?: string | null;
   coverUrl?: string | null;
   contributors?: Contributor[];
-  /** This edition's own; null or empty falls back to the book's. */
+  /** This edition's own, which a translation needs; else empty = the book's. */
   title?: string | null;
   subtitle?: string | null;
   description?: string | null;
@@ -79,6 +85,7 @@ export interface BookInput {
   /** Wins over [description], which then holds its plain text. */
   descriptionRich?: RichDocument | null;
   firstPublishedDate?: string | null;
+  /** The original language, which the title and description are in. */
   language?: string | null;
   genres?: string[];
   tropes?: string[];
@@ -220,7 +227,9 @@ export class ChapterCatalogService {
         searchKeys: [],
       };
     }
+    const before = structuredClone(book);
     await this.applyBookInput(book, input, admin, at);
+    if (id) keepTranslatedText(book, before);
     const firsts = input.editions ?? (input.edition ? [input.edition] : []);
     if (!id && firsts.length > MAX_EDITIONS)
       throw new AdminError(
@@ -245,6 +254,7 @@ export class ChapterCatalogService {
         book.editions.find((e) => e.pageCount)?.pageCount ?? null;
       book.language ??= lead.language ?? null;
       book.coverUrl ??= lead.coverUrl ?? null;
+      for (const e of book.editions) requireOwnTitle(book, e);
     }
     return viewOfBook(await this.saveBook(book, admin, at));
   }
@@ -273,6 +283,7 @@ export class ChapterCatalogService {
       index >= 0 ? book.editions[index] : undefined,
       input,
     );
+    requireOwnTitle(book, edition);
     if (index >= 0) book.editions[index] = edition;
     else book.editions.push(edition);
     book.defaultEditionId ??= edition.id;
@@ -976,6 +987,15 @@ function applyEditionFields(edition: ChapterEdition, input: EditionInput) {
     edition.contributors = cleanContributors(input.contributors);
 }
 
+/** The book's title is in another language than a translation's. */
+function requireOwnTitle(book: ChapterBook, edition: ChapterEdition) {
+  if (isTranslation(edition.language, book.language) && !edition.title)
+    throw new AdminError(
+      "invalid-argument",
+      "An edition in another language than the original needs its own title.",
+    );
+}
+
 /** Makes [id] the book's default edition; null means its first. */
 function setDefaultEdition(book: ChapterBook, id: string | null) {
   if (id !== null && !book.editions.some((e) => e.id === id))
@@ -1015,16 +1035,18 @@ function viewOfNamed<T extends ChapterAuthor | ChapterSeries>(
 function summaryOf(book: ChapterBook, link?: CatalogSeriesRef): BookSummary {
   const series = link ?? book.series.find((s) => s.isPrimary) ?? book.series[0];
   const year = Number(book.firstPublishedDate?.slice(0, 4));
+  const shown = shownTranslation(book);
+  const { title, subtitle } = textOf(book, shown);
   return {
     id: book.id,
-    title: book.title,
-    subtitle: book.subtitle,
+    title,
+    subtitle,
     authors: book.authors.map((a) => a.name),
-    coverUrl: book.coverUrl,
+    coverUrl: shown?.coverUrl ?? book.coverUrl,
     firstPublishedYear: Number.isFinite(year) && year > 0 ? year : null,
     seriesName: series?.name ?? null,
     seriesPosition: series?.position ?? null,
-    pageCount: book.pageCount,
+    pageCount: shown?.pageCount ?? book.pageCount,
   };
 }
 

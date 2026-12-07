@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
@@ -6,6 +9,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../progress/domain/progress_event.dart';
 import '../../reading/domain/reading_session.dart';
+import '../domain/isbn_editions.dart';
 import '../domain/library_models.dart';
 import '../domain/library_repository.dart';
 import 'progress_format.dart';
@@ -19,13 +23,75 @@ Stream<T> userScoped<T>(Ref ref, T empty, Stream<T> Function(LibraryRepository) 
   return build(ref.read(libraryRepositoryProvider));
 }
 
+/// Chapter's details for the books on the shelves, by work id, when an admin
+/// uses that catalogue; empty for everyone else. Asked for again only when a
+/// book or its edition changes.
+final shelfDetailsProvider = StreamProvider<Map<String, ShelfDetails>>(
+  (ref) => userScoped(ref, const {}, (library) async* {
+    final catalog = ref.read(catalogRepositoryProvider);
+    if (!await ref.read(authRepositoryProvider).isAdmin()) return;
+    Map<String, String?>? asked;
+    await for (final entries in library.watchEntriesIncludingRemoved()) {
+      final books = {
+        for (final e in entries)
+          if (!isManualWork(e.workId)) e.workId: e.activeEditionId,
+      };
+      if (mapEquals(books, asked)) continue;
+      final found = (await catalog.shelfDetails(books)).valueOrNull;
+      // Offline with nothing saved: what the library has, until the next change.
+      if (found == null) continue;
+      asked = books;
+      yield found;
+    }
+  }),
+);
+
+/// [userScoped] entries showing Chapter's details where there are any. Joined
+/// in the stream, so new details never put the shelf back to loading.
+Stream<T> shownEntries<T>(
+  Ref ref,
+  T empty,
+  Stream<T> Function(LibraryRepository) build,
+  T Function(T saved, Map<String, ShelfDetails> details) show,
+) => userScoped(ref, empty, (library) {
+  final out = StreamController<T>();
+  var details = const <String, ShelfDetails>{};
+  ({T value})? saved;
+  void emit() {
+    if (saved case (:final value) when !out.isClosed) out.add(show(value, details));
+  }
+
+  ref.listen(shelfDetailsProvider, fireImmediately: true, (_, next) {
+    final now = next.value ?? const <String, ShelfDetails>{};
+    if (mapEquals(now, details)) return;
+    details = now;
+    emit();
+  });
+  final sub = build(library).listen((value) {
+    saved = (value: value);
+    emit();
+  }, onError: out.addError);
+  ref.onDispose(() {
+    unawaited(sub.cancel());
+    unawaited(out.close());
+  });
+  return out.stream;
+});
+
+/// [shownEntries] for a list of books.
+Stream<List<LibraryEntry>> shownList(
+  Ref ref,
+  Stream<List<LibraryEntry>> Function(LibraryRepository) build,
+) => shownEntries(ref, const [], build, (saved, d) => [for (final e in saved) e.shownWith(d)]);
+
 /// Safe to watch while signed out: emits nothing-in-library.
 final libraryEntriesProvider = StreamProvider<List<LibraryEntry>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchEntries()),
+  (ref) => shownList(ref, (r) => r.watchEntries()),
 );
 
 final libraryEntryProvider = StreamProvider.family<LibraryEntry?, String>(
-  (ref, workId) => userScoped(ref, null, (r) => r.watchEntry(workId)),
+  (ref, workId) =>
+      shownEntries(ref, null, (r) => r.watchEntry(workId), (saved, d) => saved?.shownWith(d)),
 );
 
 final readThroughsProvider = StreamProvider.family<List<ReadThrough>, String>(
@@ -121,8 +187,8 @@ BookSummary bookSummaryOf(CatalogWork w, {CatalogEdition? edition}) {
     RegExp(r'\d{4}').firstMatch(w.firstPublishedDate ?? '')?.group(0) ?? '',
   );
   return BookSummary(
-    title: w.title,
-    subtitle: w.subtitle,
+    title: w.inEdition(edition).title,
+    subtitle: w.inEdition(edition).subtitle,
     authorNames: [for (final a in w.authors) a.name],
     coverUrl: edition?.coverUrl ?? w.coverUrl,
     // The copy being read sets the page count shown everywhere.

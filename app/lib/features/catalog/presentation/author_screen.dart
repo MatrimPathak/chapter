@@ -11,6 +11,7 @@ import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
 import 'cover_palette.dart';
+import 'rich_text_view.dart';
 
 /// Author details: photo (with credit), dates, biography and known works,
 /// in the colours of the author's photo.
@@ -106,12 +107,14 @@ class _AuthorView extends ConsumerWidget {
                 ),
               const SizedBox(height: ChapterSpacing.lg),
               ChapterCard(
-                child: Text(
-                  author.bio ?? l10n.authorNoBio,
-                  style: author.bio == null
-                      ? context.textTheme.bodyMedium?.copyWith(color: colors.inkMuted)
-                      : context.textTheme.bodyLarge,
-                ),
+                child: author.bio != null && (author.bioRich?.isNotEmpty ?? false)
+                    ? RichTextView(author.bioRich!)
+                    : Text(
+                        author.bio ?? l10n.authorNoBio,
+                        style: author.bio == null
+                            ? context.textTheme.bodyMedium?.copyWith(color: colors.inkMuted)
+                            : context.textTheme.bodyLarge,
+                      ),
               ),
               if (author.works.isNotEmpty)
                 Padding(

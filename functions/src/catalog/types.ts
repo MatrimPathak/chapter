@@ -2,6 +2,7 @@
  * Catalog types shared by providers, the merge and the callables.
  * See docs/03 §2.1 and docs/04 §1.
  */
+import type { RichDocument } from "../chapterCatalog/rich";
 
 export type ProviderId = "hardcover" | "openLibrary" | "googleBooks";
 
@@ -164,6 +165,14 @@ export interface CatalogSeriesRef {
   isPrimary: boolean;
 }
 
+/** A book's details in one edition's language. */
+export interface EditionText {
+  title: string;
+  subtitle: string | null;
+  description: string | null;
+  descriptionRich: RichDocument | null;
+}
+
 export interface CatalogEdition {
   id: string;
   workId: string;
@@ -179,6 +188,10 @@ export interface CatalogEdition {
   language: string | null;
   coverUrl: string | null;
   providerIds: Partial<Record<ProviderId, string>>;
+  /** On Chapter's books with a translation; absent: the work's. Never saved. */
+  text?: EditionText;
+  /** Who translated it, from Chapter's own books only. Never saved. */
+  translators?: string[];
 }
 
 export interface CatalogWork {
@@ -207,6 +220,18 @@ export interface CatalogWork {
    * catalogue. `missing`: they use that one, but it doesn't have this book.
    */
   chapter?: "own" | "missing";
+  /**
+   * Chapter's book whose details these are, on a page for an admin who uses
+   * that catalogue; [id] may be the existing catalogue's. Never saved.
+   */
+  chapterId?: string;
+  /**
+   * The title in the original language ([language]), on Chapter's books with
+   * a translation. Never saved.
+   */
+  originalTitle?: string;
+  /** The formatted description, from Chapter's own books only. Never saved. */
+  descriptionRich?: RichDocument | null;
 }
 
 export interface WorkSummary {
@@ -234,6 +259,8 @@ export interface CatalogAuthor {
   id: string;
   name: string;
   bio: string | null;
+  /** The formatted bio, from Chapter's own authors only. Never saved. */
+  bioRich?: RichDocument | null;
   photoUrl: string | null;
   photoCredit: string | null;
   birthDate: string | null;
@@ -262,6 +289,10 @@ export interface CatalogSeries {
   entriesVersion?: number;
   providerIds: Partial<Record<ProviderId, string>>;
   refreshedAt: string;
+  /** The formatted description, from Chapter's own series only. Never saved. */
+  descriptionRich?: RichDocument | null;
+  /** See [SimilarResponse.chapter]. Never saved. */
+  chapter?: true;
 }
 
 export interface SearchResponse {
@@ -281,6 +312,11 @@ export interface SimilarResponse {
   themes: string[];
   /** Hardcover couldn't be asked: nothing to show, not "nothing similar". */
   degraded: boolean;
+  /**
+   * For an admin using Chapter's catalogue, which they edit: the app asks
+   * again after minutes, not days.
+   */
+  chapter?: true;
 }
 
 export function refKey(ref: ProviderRef): string {

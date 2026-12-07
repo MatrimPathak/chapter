@@ -104,6 +104,7 @@ async function catalogFor(
     catalog(),
     new FirestoreChapterStore(db),
     await getCatalogSource(db, uid),
+    new FirestoreCatalogStore(db),
   );
 }
 
@@ -128,9 +129,11 @@ const SearchInput = z.object({
   pageSize: z.number().int().min(5).max(40).default(20),
 });
 const IsbnInput = z.object({ isbn: z.string().trim().min(10).max(20) });
+/** `chapter`: for showing, so an admin may get Chapter's details instead. */
+const chapter = z.boolean().optional();
 const WorkInput = z.union([
-  z.object({ workId: internalId }),
-  z.object({ ref: providerRef }),
+  z.object({ workId: internalId, chapter }),
+  z.object({ ref: providerRef, chapter }),
 ]);
 const AuthorInput = z.union([
   z.object({ authorId: internalId }),
@@ -144,6 +147,16 @@ const CoversInput = z.object({ workId: internalId });
 const SimilarInput = z.object({
   workId: internalId,
   limit: z.number().int().min(1).max(30).default(12),
+});
+const ShelfInput = z.object({
+  books: z
+    .array(
+      z.object({
+        workId: internalId,
+        editionId: z.string().max(128).nullish(),
+      }),
+    )
+    .max(300),
 });
 const TrendingInput = z.object({
   limit: z.number().int().min(1).max(30).default(12),
@@ -254,6 +267,19 @@ export const catalogSimilar = onCall(options, (request) =>
   }),
 );
 
+/**
+ * Chapter's details for the books on an admin's shelves, when they use that
+ * catalogue; nothing for anyone else.
+ */
+export const catalogShelf = onCall(options, (request) =>
+  handle(request, async (_uid, catalog) => {
+    const { books } = parseInput(ShelfInput, request.data);
+    return catalog instanceof AdminReaderCatalog
+      ? catalog.shelf(books)
+      : { books: [] };
+  }),
+);
+
 /** Exposed for tests. */
 export const schemas = {
   SearchInput,
@@ -264,4 +290,5 @@ export const schemas = {
   TrendingInput,
   CoversInput,
   SimilarInput,
+  ShelfInput,
 };

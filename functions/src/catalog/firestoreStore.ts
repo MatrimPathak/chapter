@@ -68,6 +68,18 @@ export class FirestoreCatalogStore implements CatalogStore {
     return snap.exists ? (snap.data() as CatalogWork) : null;
   }
 
+  /** Saved works titled exactly [title], except merged duplicates. */
+  async worksTitled(title: string): Promise<CatalogWork[]> {
+    const snap = await this.db
+      .collection(C.works)
+      .where("title", "==", title)
+      .limit(20)
+      .get();
+    return snap.docs
+      .map((d) => d.data() as CatalogWork)
+      .filter((w) => !w.mergedInto);
+  }
+
   async getOverride(workId: string): Promise<WorkOverride | null> {
     const snap = await this.db.collection(C.overrides).doc(workId).get();
     return snap.exists ? (snap.data() as WorkOverride) : null;

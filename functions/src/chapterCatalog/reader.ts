@@ -1,4 +1,5 @@
 import { normalizeIsbn } from "../catalog/isbn";
+import { shortBlurb } from "../catalog/providers/hardcover";
 import {
   matchedSummaryOf,
   summaryOf,
@@ -26,8 +27,9 @@ import {
   type BookView,
 } from "./service";
 import { normalizeAsin } from "./asin";
-import type { ChapterStore } from "./store";
+import type { ChapterBook, ChapterSeries, ChapterStore } from "./store";
 import type { CatalogSource } from "./source";
+import { isTranslation, shownTranslation, textOf } from "./translations";
 
 /** The reader calls, whichever catalogue answers them. */
 export type ReaderCatalog = Pick<
@@ -42,12 +44,42 @@ export type ReaderCatalog = Pick<
   | "getSeries"
 >;
 
+/** A book on the reader's shelves, and the edition they have. */
+export interface ShelfItem {
+  workId: string;
+  editionId?: string | null;
+}
+
+/** Chapter's details for a book on the reader's shelves, by its id there. */
+export interface ShelfBook {
+  workId: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  coverUrl: string | null;
+  seriesName: string | null;
+  seriesPosition: number | null;
+  genres: string[];
+  firstPublishedYear: number | null;
+}
+
+/** The existing catalogue's saved books. */
+export interface SavedWorks {
+  getWork(id: string): Promise<CatalogWork | null>;
+  worksTitled(title: string): Promise<CatalogWork[]>;
+}
+
+/** Books of Chapter's catalogue read to match a list; the newest ones. */
+const MAX_INDEXED = 2000;
+
 /**
  * The reader calls for an admin. A book, author or series of Chapter's own
  * catalogue always opens by its id, so one on the admin's shelves keeps
  * working when they switch back. With [source] `chapter`, searches and scans
  * also look there first; what it lacks comes from the existing catalogue,
- * marked `chapter: "missing"` so the app can say so.
+ * marked `chapter: "missing"` so the app can say so. Book pages, shelves and
+ * lists show Chapter's details for the existing catalogue's copy of a book
+ * too, under its own id.
  */
 export class AdminReaderCatalog implements ReaderCatalog {
   private readonly pages: ChapterCatalogService;
@@ -56,6 +88,7 @@ export class AdminReaderCatalog implements ReaderCatalog {
     private readonly existing: ReaderCatalog,
     private readonly store: ChapterStore,
     private readonly source: CatalogSource,
+    private readonly saved: SavedWorks,
   ) {
     this.pages = new ChapterCatalogService(store);
   }
@@ -89,7 +122,7 @@ export class AdminReaderCatalog implements ReaderCatalog {
       this.existing.search(uid, query, page),
     ]);
     const mine = own.map((b) => summaryOf(workOf(b)));
-    const keys = new Set(mine.flatMap(bookKeys));
+    const keys = new Set(own.flatMap(keysOf));
     const others = rest.results.filter(
       (r) => !bookKeys(r).some((k) => keys.has(k)),
     );
@@ -101,8 +134,27 @@ export class AdminReaderCatalog implements ReaderCatalog {
     };
   }
 
-  trending(uid: string, limit: number): Promise<SearchResponse> {
-    return this.existing.trending(uid, limit);
+  async trending(uid: string, limit: number): Promise<SearchResponse> {
+    const found = await this.existing.trending(uid, limit);
+    return { ...found, results: await this.dressed(found.results) };
+  }
+
+  /** Chapter's details for the books on the admin's shelves that it has. */
+  async shelf(items: ShelfItem[]): Promise<{ books: ShelfBook[] }> {
+    if (this.source !== "chapter" || items.length === 0) return { books: [] };
+    const index = await this.index();
+    const books = await Promise.all(
+      items.map(async ({ workId, editionId }) => {
+        const own = index.byId.get(workId);
+        if (own) return shelfBookOf(workOf(own), editionId);
+        const saved = await this.saved.getWork(workId);
+        const match = saved && index.match(saved);
+        return match
+          ? shelfBookOf(shownAs(saved, match).work, editionId)
+          : null;
+      }),
+    );
+    return { books: books.filter((b) => b !== null) };
   }
 
   async similar(
@@ -111,7 +163,12 @@ export class AdminReaderCatalog implements ReaderCatalog {
     limit: number,
   ): Promise<SimilarResponse> {
     const own = await this.store.get("books", workId);
-    if (!own) return this.existing.similar(uid, workId, limit);
+    if (!own) {
+      const found = await this.existing.similar(uid, workId, limit);
+      if (this.source !== "chapter") return found;
+      const results = await this.dressed(found.results);
+      return { ...found, results, chapter: true };
+    }
     return {
       results: [],
       themes: [...own.tropes, ...own.genres].slice(0, 8),
@@ -124,19 +181,34 @@ export class AdminReaderCatalog implements ReaderCatalog {
       return this.existing.lookupIsbn(uid, rawIsbn);
     const isbn = normalizeIsbn(rawIsbn);
     const own = isbn ? await this.byCode(isbn) : null;
-    return own ?? this.marked(await this.existing.lookupIsbn(uid, rawIsbn));
+    if (own) return own;
+    const found = await this.existing.lookupIsbn(uid, rawIsbn);
+    const match = await this.match(found.work);
+    // Another edition of a book Chapter has: its details, and the one scanned.
+    return match
+      ? shownAs(found.work, match, found.editionId)
+      : this.marked(found);
   }
 
   async getWork(
     uid: string,
-    target: { workId?: string; ref?: ProviderRef },
+    {
+      chapter = false,
+      ...target
+    }: { workId?: string; ref?: ProviderRef; chapter?: boolean },
   ): Promise<WorkResult> {
     const own = target.workId
       ? await this.store.get("books", target.workId)
       : null;
-    if (own) return { work: workOf(own), editionId: own.defaultEditionId };
+    if (own) {
+      const work = workOf(own);
+      if (chapter && this.source === "chapter") work.chapterId = own.id;
+      return { work, editionId: own.defaultEditionId };
+    }
     const found = await this.existing.getWork(uid, target);
-    return this.source === "chapter" ? this.marked(found) : found;
+    if (this.source !== "chapter") return found;
+    const match = chapter ? await this.match(found.work) : null;
+    return match ? shownAs(found.work, match) : this.marked(found);
   }
 
   async getCovers(uid: string, workId: string): Promise<CoversResponse> {
@@ -170,12 +242,16 @@ export class AdminReaderCatalog implements ReaderCatalog {
     const own = target.authorId
       ? await this.store.get("authors", target.authorId)
       : null;
-    if (!own) return this.existing.getAuthor(uid, target);
+    if (!own) {
+      const found = await this.existing.getAuthor(uid, target);
+      return { ...found, works: await this.dressed(found.works) };
+    }
     const page = await this.pages.getAuthor(own.id);
     return {
       id: own.id,
       name: own.name,
       bio: own.bio,
+      bioRich: own.bioRich ?? null,
       photoUrl: own.photoUrl,
       photoCredit: own.photoCredit,
       birthDate: own.birthDate,
@@ -193,12 +269,22 @@ export class AdminReaderCatalog implements ReaderCatalog {
     const own = target.seriesId
       ? await this.store.get("series", target.seriesId)
       : null;
-    if (!own) return this.existing.getSeries(uid, target);
+    if (!own) {
+      const found = await this.existing.getSeries(uid, target);
+      return this.source === "chapter" ? this.seriesShownAs(found) : found;
+    }
+    return this.ownSeries(own);
+  }
+
+  // ─── Internals ───
+
+  private async ownSeries(own: ChapterSeries): Promise<CatalogSeries> {
     const page = await this.pages.getSeries(own.id);
     return {
       id: own.id,
       name: own.name,
       description: own.description,
+      descriptionRich: own.descriptionRich ?? null,
       entries: page.entries.map(({ book, ...entry }) => ({
         ...entry,
         work: summaryOfOwn(book),
@@ -208,9 +294,113 @@ export class AdminReaderCatalog implements ReaderCatalog {
       author: page.author,
       providerIds: {},
       refreshedAt: own.updatedAt,
+      ...(this.source === "chapter" && { chapter: true as const }),
     };
   }
-  // ─── Internals ───
+
+  /**
+   * Chapter's series in place of [found], under its id: the one of that name,
+   * else the one with most of its books. A book both have keeps the existing
+   * id, which the reader's shelves use. Without one, [found] with Chapter's
+   * details for the books it has.
+   */
+  private async seriesShownAs(found: CatalogSeries): Promise<CatalogSeries> {
+    const { byKey, byId } = await this.index();
+    const existing = new Map<string, WorkSummary>();
+    const shared = new Map<string, { name: string; books: number }>();
+    for (const { work } of found.entries) {
+      const own = bookKeys(work).flatMap((k) => byKey.get(k) ?? [])[0];
+      if (!own || existing.has(own.id)) continue;
+      existing.set(own.id, work);
+      for (const s of own.series) {
+        if (!s.seriesId) continue;
+        const books = (shared.get(s.seriesId)?.books ?? 0) + 1;
+        shared.set(s.seriesId, { name: s.name, books });
+      }
+    }
+    const key = nameKeyOf(found.name);
+    const best = [...shared].sort(
+      ([, a], [, b]) =>
+        Number(nameKeyOf(b.name) === key) - Number(nameKeyOf(a.name) === key) ||
+        b.books - a.books,
+    )[0];
+    const own = best && (await this.store.get("series", best[0]));
+    if (!own) {
+      const works = await this.dressed(found.entries.map((e) => e.work));
+      return {
+        ...found,
+        entries: found.entries.map((e, i) => ({ ...e, work: works[i]! })),
+        chapter: true,
+      };
+    }
+    const series = await this.ownSeries(own);
+    // A book the existing series lacks may still be on the reader's shelves.
+    await Promise.all(
+      series.entries.map(async ({ work }) => {
+        if (existing.has(work.id!)) return;
+        const keys = new Set(bookKeys(work));
+        const same = (await this.saved.worksTitled(work.title))
+          .map(summaryOf)
+          .find((w) => bookKeys(w).some((k) => keys.has(k)));
+        if (same) existing.set(work.id!, same);
+      }),
+    );
+    return {
+      ...series,
+      id: found.id,
+      providerIds: found.providerIds,
+      entries: series.entries.map((e) => {
+        const { id, ref, rating, ratingsCount } =
+          existing.get(e.work.id!) ?? e.work;
+        const own = byId.get(e.work.id!);
+        const description = shortBlurb(
+          (own && workOf(own).description) ?? undefined,
+        );
+        return {
+          ...e,
+          work: { ...e.work, id, ref, rating, ratingsCount, description },
+        };
+      }),
+    };
+  }
+
+  /** [list] with Chapter's details for the books it has, ids unchanged. */
+  private async dressed(list: WorkSummary[]): Promise<WorkSummary[]> {
+    if (this.source !== "chapter" || list.length === 0) return list;
+    const { byKey } = await this.index();
+    return list.map((r) => {
+      const own = bookKeys(r).flatMap((k) => byKey.get(k) ?? [])[0];
+      if (!own) return r;
+      const s = summaryOf(workOf(own));
+      return {
+        ...r,
+        title: s.title,
+        subtitle: s.subtitle,
+        authors: s.authors,
+        coverUrl: s.coverUrl ?? r.coverUrl,
+        firstPublishedYear: s.firstPublishedYear ?? r.firstPublishedYear,
+        pageCount: s.pageCount ?? r.pageCount,
+      };
+    });
+  }
+
+  /** Chapter's books in memory, to match many at once (as [match] does one). */
+  private async index() {
+    const byId = new Map<string, ChapterBook>();
+    const byKey = new Map<string, ChapterBook>();
+    const byIsbn = new Map<string, ChapterBook>();
+    for (const b of await this.store.listNewest("books", MAX_INDEXED)) {
+      byId.set(b.id, b);
+      for (const k of keysOf(b)) byKey.set(k, b);
+      for (const e of b.editions) if (e.isbn13) byIsbn.set(e.isbn13, b);
+    }
+    const match = (work: CatalogWork): ChapterBook | undefined =>
+      bookKeys(summaryOf(work)).flatMap((k) => byKey.get(k) ?? [])[0] ??
+      work.editions.flatMap((e) =>
+        e.isbn13 ? (byIsbn.get(e.isbn13) ?? []) : [],
+      )[0];
+    return { byId, byKey, match };
+  }
 
   /** By ISBN-13 or ASIN. */
   private async byCode(code: string): Promise<WorkResult | null> {
@@ -227,7 +417,12 @@ export class AdminReaderCatalog implements ReaderCatalog {
     if (field === "all") return found;
     const typed = words(text);
     const within = (b: BookView) => {
-      if (field === "title") return words(`${b.title} ${b.subtitle ?? ""}`);
+      if (field === "title")
+        return words(
+          [b, ...b.editions]
+            .map((x) => `${x.title ?? ""} ${x.subtitle ?? ""}`)
+            .join(" "),
+        );
       const named = field === "author" ? b.authors : b.series;
       return words(named.map((x) => x.name).join(" "));
     };
@@ -239,29 +434,26 @@ export class AdminReaderCatalog implements ReaderCatalog {
 
   /** Says so when Chapter's catalogue doesn't have this book either. */
   private async marked(found: WorkResult): Promise<WorkResult> {
-    if (await this.has(found.work)) return found;
+    if (await this.match(found.work)) return found;
     return { ...found, work: { ...found.work, chapter: "missing" } };
   }
 
-  /** By title and author, else by any of its editions' ISBNs. */
-  private async has(work: CatalogWork): Promise<boolean> {
+  /** Chapter's copy, by title and author, else by any edition's ISBN. */
+  private async match(work: CatalogWork): Promise<BookView | null> {
     const keys = new Set(bookKeys(summaryOf(work)));
     const sameTitle = (await this.pages.find(
       "books",
       work.title,
     )) as BookView[];
-    if (
-      sameTitle.some((b) =>
-        bookKeys(summaryOf(workOf(b))).some((k) => keys.has(k)),
-      )
-    )
-      return true;
+    const same = sameTitle.find((b) => keysOf(b).some((k) => keys.has(k)));
+    if (same) return same;
     const hits = await Promise.all(
       work.editions.flatMap((e) =>
         e.isbn13 ? [this.store.findByIsbn(e.isbn13)] : [],
       ),
     );
-    return hits.some((h) => h !== null);
+    const hit = hits.find((h) => h !== null);
+    return hit ? await this.store.get("books", hit.workId) : null;
   }
 }
 
@@ -270,20 +462,93 @@ function bookKeys(b: Pick<WorkSummary, "title" | "authors">): string[] {
   return b.authors.map((a) => `${nameKeyOf(b.title)}|${nameKeyOf(a)}`);
 }
 
-/** A book of Chapter's catalogue as readers get it, without admin fields. */
-function workOf(b: BookView): CatalogWork {
+/** [bookKeys] under every title [b] has: the original's and its editions'. */
+function keysOf(b: BookView | ChapterBook): string[] {
+  const authors = b.authors.map((a) => a.name);
+  return [b, ...b.editions].flatMap(({ title }) =>
+    title ? bookKeys({ title, authors }) : [],
+  );
+}
+
+/**
+ * [own]'s details under [existing]'s id, so the reader's shelf, progress and
+ * notes still belong to it. Only Chapter's editions are listed; one both have
+ * keeps the existing id. The app knows the reader's own copy without it, and
+ * [scanned] keeps the one just looked up. A series both have keeps the
+ * existing link, whose books have the ids the reader's shelves use.
+ */
+function shownAs(
+  existing: CatalogWork,
+  own: BookView | ChapterBook,
+  scanned: string | null = null,
+): WorkResult {
+  const work = workOf(own);
+  const idOf = new Map<string, string>();
+  for (const e of work.editions) {
+    const same =
+      e.isbn13 && existing.editions.find((x) => x.isbn13 === e.isbn13);
+    idOf.set(e.id, same ? same.id : e.id);
+  }
+  const taken = new Set(idOf.values());
+  const defaultEditionId = work.defaultEditionId
+    ? (idOf.get(work.defaultEditionId) ?? null)
+    : null;
+  return {
+    work: {
+      ...work,
+      id: existing.id,
+      chapterId: own.id,
+      providerIds: existing.providerIds,
+      series: work.series.map((s) => ({
+        ...s,
+        seriesId:
+          (
+            existing.series.find(
+              (x) => nameKeyOf(x.name) === nameKeyOf(s.name),
+            ) ??
+            // One series each, named differently: the same one.
+            (work.series.length === 1 && existing.series.length === 1
+              ? existing.series[0]
+              : undefined)
+          )?.seriesId ?? s.seriesId,
+      })),
+      defaultEditionId,
+      editions: [
+        ...work.editions.map((e) => ({
+          ...e,
+          id: idOf.get(e.id)!,
+          workId: existing.id,
+        })),
+        ...existing.editions
+          .filter((e) => e.id === scanned && !taken.has(e.id))
+          .map((e) => ({ ...e, coverUrl: work.coverUrl ?? e.coverUrl })),
+      ],
+    },
+    editionId: scanned ?? defaultEditionId,
+  };
+}
+
+/**
+ * A book of Chapter's catalogue as readers get it, without admin fields. One
+ * first published in another language has its English edition's details when
+ * there is one, and each edition says its own.
+ */
+function workOf(b: BookView | ChapterBook): CatalogWork {
+  const shown = shownTranslation(b);
+  const translated = b.editions.some((e) =>
+    isTranslation(e.language, b.language),
+  );
   return {
     id: b.id,
-    title: b.title,
-    subtitle: b.subtitle,
+    ...textOf(b, shown),
+    ...(translated && { originalTitle: b.title }),
     authors: b.authors,
-    description: b.description,
     firstPublishedDate: b.firstPublishedDate,
     language: b.language,
     genres: b.genres,
     series: b.series,
-    coverUrl: b.coverUrl,
-    pageCount: b.pageCount,
+    coverUrl: shown?.coverUrl ?? b.coverUrl,
+    pageCount: shown?.pageCount ?? b.pageCount,
     defaultEditionId: b.defaultEditionId,
     editions: b.editions.map((e): CatalogEdition => ({
       id: e.id,
@@ -297,13 +562,42 @@ function workOf(b: BookView): CatalogWork {
       pageCount: e.pageCount,
       audioDurationSec: e.audioDurationSec,
       language: e.language,
-      coverUrl: e.coverUrl,
+      // The work's cover may be a translation's, so each has its own.
+      coverUrl: e.coverUrl ?? (translated ? b.coverUrl : null),
       providerIds: e.providerIds,
+      ...(translated && {
+        text: textOf(b, e),
+        translators: (e.contributors ?? [])
+          .filter((c) => c.role === "translator")
+          .map((c) => c.name),
+      }),
     })),
     providerIds: b.providerIds,
     provenance: b.provenance,
     refreshedAt: b.refreshedAt,
     chapter: "own",
+  };
+}
+
+/** With the cover of the edition the reader has, when Chapter has that one. */
+function shelfBookOf(work: CatalogWork, editionId?: string | null): ShelfBook {
+  const edition = work.editions.find(
+    // An edition the reader added by ISBN is `isbn-<ISBN-13>` in the app.
+    (e) => e.id === editionId || `isbn-${e.isbn13}` === editionId,
+  );
+  const series = work.series.find((s) => s.isPrimary) ?? work.series[0];
+  const { authors, firstPublishedYear } = summaryOf(work);
+  const { title, subtitle } = edition?.text ?? work;
+  return {
+    workId: work.id,
+    title,
+    subtitle,
+    authors,
+    coverUrl: edition?.coverUrl ?? work.coverUrl,
+    seriesName: series?.name ?? null,
+    seriesPosition: series?.position ?? null,
+    genres: work.genres,
+    firstPublishedYear,
   };
 }
 

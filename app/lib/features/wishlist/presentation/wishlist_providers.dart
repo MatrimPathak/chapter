@@ -9,7 +9,7 @@ import '../domain/bookstores.dart';
 
 /// Books on the wishlist, newest first. Safe to watch while signed out.
 final wishlistProvider = StreamProvider<List<LibraryEntry>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchWishlist()),
+  (ref) => shownList(ref, (r) => r.watchWishlist()),
 );
 
 /// Work ids on the wishlist, for quick "is it wished for?" checks.

@@ -785,6 +785,8 @@ export function matchedSummaryOf(found: WorkResult): WorkSummary {
   const edition = found.work.editions.find((e) => e.id === found.editionId);
   return {
     ...summary,
+    title: edition?.text?.title ?? summary.title,
+    subtitle: edition?.text ? edition.text.subtitle : summary.subtitle,
     matchedEditionId: found.editionId,
     coverUrl: edition?.coverUrl ?? summary.coverUrl,
   };

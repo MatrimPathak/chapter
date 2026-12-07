@@ -11,7 +11,7 @@ import '../domain/stats_engine.dart';
 
 /// Removed books included: their reads still count (W32).
 final statsEntriesProvider = StreamProvider<List<LibraryEntry>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchEntriesIncludingRemoved()),
+  (ref) => shownList(ref, (r) => r.watchEntriesIncludingRemoved()),
 );
 
 final allReadThroughsProvider = StreamProvider<List<ReadThrough>>(

@@ -27,6 +27,7 @@ import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
 import 'cover_palette.dart';
+import 'rich_text_view.dart';
 import 'search_controller.dart';
 
 /// Book (work) detail: cover, titles, clickable authors and series,
@@ -106,24 +107,26 @@ class _WorkPageState extends ConsumerState<_WorkPage> {
 
   @override
   Widget build(BuildContext context) {
-    final shown = _chosenEdition(
+    final edition = _chosenEdition(
       ref,
       widget.work,
       editionId: widget.editionId,
       isbn: widget.isbn,
-    ).chosen?.coverUrl;
+    ).chosen;
+    final shown = edition?.coverUrl;
+    final work = widget.work.inEdition(edition ?? _editionAtFirst(widget.work));
     return CoverThemed(
       // The cover shown at the top of the page sets the colours of all of it.
       coverUrl: shown ?? widget.work.coverUrl,
       child: Scaffold(
         appBar: AppBar(
           title: _titleOffScreen
-              ? Text(widget.work.title, maxLines: 1, overflow: TextOverflow.ellipsis)
+              ? Text(work.title, maxLines: 1, overflow: TextOverflow.ellipsis)
               : null,
-          actions: [_BookActions(work: widget.work, coverUrl: shown)],
+          actions: [_BookActions(work: work, coverUrl: shown)],
         ),
         body: _WorkView(
-          work: widget.work,
+          work: work,
           editionId: widget.editionId,
           isbn: widget.isbn,
           scrollController: _scroll,
@@ -151,10 +154,23 @@ class _WorkPageState extends ConsumerState<_WorkPage> {
       : (ref.watch(userEditionsProvider(work.id)).value ?? const <UserEdition>[]);
   final active = mine.where((e) => e.editionId == entry?.activeEditionId).firstOrNull;
   final chosen =
-      (active == null ? null : editionFromUser(active, catalog: edition(active.editionId))) ??
+      (active == null
+          ? null
+          : work.chapterId != null
+          ? editionFromChapter(active, work)
+          : editionFromUser(active, catalog: edition(active.editionId))) ??
       (isbn == null ? null : editionForIsbn(work, isbn)) ??
       edition(editionId);
   return (chosen: chosen, mine: mine);
+}
+
+/// The edition described when none was chosen: the one with the cover the
+/// reader tapped, else the default.
+CatalogEdition? _editionAtFirst(CatalogWork work) {
+  final fallback = work.defaultEdition;
+  return fallback?.coverUrl == work.coverUrl
+      ? fallback
+      : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback;
 }
 
 class _WorkView extends ConsumerWidget {
@@ -177,13 +193,7 @@ class _WorkView extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final (:chosen, :mine) = _chosenEdition(ref, work, editionId: editionId, isbn: isbn);
     final entry = ref.watch(libraryEntryProvider(work.id)).value;
-    final fallback = work.defaultEdition;
-    // Nothing chosen: keep the cover the reader tapped, and describe that edition.
-    final edition =
-        chosen ??
-        (fallback?.coverUrl == work.coverUrl
-            ? fallback
-            : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback);
+    final edition = chosen ?? _editionAtFirst(work);
     final owned = mine.where((e) => e.owned).toList();
     // An audiobook has a length, not the pages of another edition.
     final isAudio = edition != null && isAudioFormat(edition.format);
@@ -340,7 +350,9 @@ class _WorkView extends ConsumerWidget {
         ],
         if (work.description != null) ...[
           _Heading(l10n.bookAbout),
-          ChapterCard(child: _ExpandableText(text: work.description!)),
+          ChapterCard(
+            child: ExpandableText(text: work.description!, rich: work.descriptionRich),
+          ),
         ],
         if (work.genres.isNotEmpty) ...[
           const SizedBox(height: ChapterSpacing.lg),
@@ -350,7 +362,8 @@ class _WorkView extends ConsumerWidget {
             children: [for (final g in work.genres) Chip(label: Text(g))],
           ),
         ],
-        if (series?.seriesId != null) _SeriesBooks(seriesId: series!.seriesId!, workId: work.id),
+        if (series?.seriesId != null)
+          _SeriesBooks(seriesId: series!.seriesId!, workIds: {work.id, ?work.chapterId}),
         if (author?.id != null) _AboutAuthor(authorId: author!.id!),
         _Heading(l10n.bookDetails),
         ChapterCard(
@@ -381,6 +394,14 @@ class _WorkView extends ConsumerWidget {
                 label: l10n.bookLanguage,
                 value: languageName(edition?.language ?? work.language),
               ),
+              if (work.isTranslated(edition)) ...[
+                _Fact(
+                  label: l10n.bookTranslatedBy,
+                  value: edition!.translators.isEmpty ? null : edition.translators.join(', '),
+                ),
+                _Fact(label: l10n.bookOriginalTitle, value: work.originalTitle),
+                _Fact(label: l10n.bookOriginalLanguage, value: languageName(work.language)),
+              ],
             ],
           ),
         ),
@@ -406,7 +427,9 @@ class _WorkView extends ConsumerWidget {
                             if (e.pageCount != null) l10n.bookPages(e.pageCount!),
                             if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
                           ].join(' · '),
-                          coverUrl: e.coverUrl ?? work.coverUrl,
+                          coverUrl: work.chapterId != null
+                              ? editionFromChapter(e, work).coverUrl
+                              : e.coverUrl ?? work.coverUrl,
                         ),
                       ),
                       PositionedDirectional(
@@ -464,10 +487,12 @@ class _WorkView extends ConsumerWidget {
 
 /// Every book in the series, in reading order. If it can't load, it isn't shown.
 class _SeriesBooks extends ConsumerWidget {
-  const _SeriesBooks({required this.seriesId, required this.workId});
+  const _SeriesBooks({required this.seriesId, required this.workIds});
 
   final String seriesId;
-  final String workId;
+
+  /// This book: its id, and Chapter's when that differs.
+  final Set<String> workIds;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -488,7 +513,7 @@ class _SeriesBooks extends ConsumerWidget {
             separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.lg),
             itemBuilder: (context, i) => _SeriesBookCard(
               entry: series.entries[i],
-              current: series.entries[i].work.id == workId,
+              current: workIds.contains(series.entries[i].work.id),
             ),
           ),
         ),
@@ -569,7 +594,7 @@ class _AboutAuthor extends ConsumerWidget {
               if (author.bio == null)
                 Text(l10n.authorNoBio, style: context.textTheme.bodyMedium)
               else
-                _ExpandableText(text: author.bio!),
+                ExpandableText(text: author.bio!, rich: author.bioRich),
               if (largeText) view,
             ],
           ),
@@ -642,42 +667,6 @@ class _Fact extends StatelessWidget {
           Expanded(child: Text(value!, style: context.textTheme.bodyMedium)),
         ],
       ),
-    );
-  }
-}
-
-class _ExpandableText extends StatefulWidget {
-  const _ExpandableText({required this.text});
-
-  final String text;
-
-  @override
-  State<_ExpandableText> createState() => _ExpandableTextState();
-}
-
-class _ExpandableTextState extends State<_ExpandableText> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final long = widget.text.length > 360;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          widget.text,
-          style: context.textTheme.bodyLarge,
-          maxLines: _expanded || !long ? null : 6,
-          overflow: _expanded || !long ? null : TextOverflow.fade,
-        ),
-        if (long)
-          TextButton(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => setState(() => _expanded = !_expanded),
-            child: Text(_expanded ? l10n.bookShowLess : l10n.bookShowMore),
-          ),
-      ],
     );
   }
 }
@@ -862,7 +851,7 @@ class _BookActions extends ConsumerWidget {
                 value: () => unawaited(
                   context.push(
                     own
-                        ? AppRoutes.adminChapterBook(work.id)
+                        ? AppRoutes.adminChapterBook(work.chapterId ?? work.id)
                         : AppRoutes.adminBook(workId: work.id),
                   ),
                 ),
@@ -903,7 +892,8 @@ class _BookActions extends ConsumerWidget {
         typedAudio.where((e) => e.editionId == entry.activeEditionId).firstOrNull ??
         typedAudio.firstOrNull;
     return [
-      if (yours != null)
+      // Chapter's cover is shown instead of a chosen one.
+      if (yours != null && work.chapterId == null)
         PopupMenuItem(
           key: const Key('book-change-cover'),
           value: () => unawaited(
@@ -917,7 +907,7 @@ class _BookActions extends ConsumerWidget {
           ),
           child: Text(l10n.bookChangeCover),
         ),
-      if (work.editions.length + typedEditions(editions, work).length > 1)
+      if (editionChoices(work, editions, activeEditionId: entry.activeEditionId).length > 1)
         PopupMenuItem(
           value: () => unawaited(showEditionPicker(context, ref, work, entry)),
           child: Text(l10n.libraryChangeEdition),

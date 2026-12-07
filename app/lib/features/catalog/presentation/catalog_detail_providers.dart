@@ -34,7 +34,17 @@ final workDetailProvider = FutureProvider.autoDispose.family<CatalogWork, String
     final editions = await ref.watch(userEditionsProvider(workId).future);
     return manualWork(entry, editions);
   }
-  final result = await ref.watch(catalogRepositoryProvider).getWork(target);
+  final result = await ref.watch(catalogRepositoryProvider).getWork(target, forDisplay: true);
+  return result.fold((work) => work, (failure) => throw failure);
+});
+
+/// The existing catalogue's own record of book [workId], for the admin forms
+/// that correct or merge it: never Chapter's details.
+final existingWorkProvider = FutureProvider.autoDispose.family<CatalogWork, String>((
+  ref,
+  workId,
+) async {
+  final result = await ref.watch(catalogRepositoryProvider).getWork(WorkById(workId));
   return result.fold((work) => work, (failure) => throw failure);
 });
 

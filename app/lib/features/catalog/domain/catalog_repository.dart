@@ -15,7 +15,9 @@ abstract interface class CatalogRepository {
   /// Exact lookup; [isbn] may be ISBN-10 or ISBN-13.
   Future<Result<WorkLookup>> lookupIsbn(String isbn);
 
-  Future<Result<CatalogWork>> getWork(WorkTarget target);
+  /// [forDisplay]: an admin using Chapter's catalogue gets its details for
+  /// this book. Leave it off when the existing record itself is needed.
+  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay});
 
   Future<Result<CatalogAuthor>> getAuthor({String? authorId, ProviderRef? ref});
 
@@ -23,6 +25,15 @@ abstract interface class CatalogRepository {
 
   /// Every cover the catalog has for [workId], for choosing one.
   Future<Result<CoverList>> getCovers(String workId);
+
+  /// Chapter's details for the [books] on the reader's shelves (work id →
+  /// edition id) that it has, by work id; empty unless they're an admin who
+  /// uses that catalogue.
+  Future<Result<Map<String, ShelfDetails>>> shelfDetails(Map<String, String?> books);
+
+  /// Drops saved lists (series, authors, trending, similar), so the next ones
+  /// show the catalogue now in use.
+  Future<void> forgetLists();
 
   /// Most recent first, at most [limit].
   Stream<List<String>> watchRecentSearches({int limit});

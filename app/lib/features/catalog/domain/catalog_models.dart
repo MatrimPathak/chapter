@@ -115,6 +115,19 @@ bool isAudioFormat(String format) => format == 'audiobook' || format == 'audible
 /// Formats sold by Amazon, which identifies them by ASIN, not ISBN.
 bool usesAsin(String format) => format == 'audible' || format == 'kindle';
 
+/// A book's details in one edition's language.
+@freezed
+abstract class EditionText with _$EditionText {
+  const factory EditionText({
+    required String title,
+    String? subtitle,
+    String? description,
+    List<Map<String, dynamic>>? descriptionRich,
+  }) = _EditionText;
+
+  factory EditionText.fromJson(Map<String, dynamic> json) => _$EditionTextFromJson(json);
+}
+
 @freezed
 abstract class CatalogEdition with _$CatalogEdition {
   const factory CatalogEdition({
@@ -130,6 +143,10 @@ abstract class CatalogEdition with _$CatalogEdition {
     int? audioDurationSec,
     String? language,
     String? coverUrl,
+
+    /// Its own details, on Chapter's books with a translation; `null` = the book's.
+    EditionText? text,
+    @Default([]) List<String> translators,
   }) = _CatalogEdition;
 
   factory CatalogEdition.fromJson(Map<String, dynamic> json) => _$CatalogEditionFromJson(json);
@@ -138,6 +155,24 @@ abstract class CatalogEdition with _$CatalogEdition {
 /// [own]: the book is from Chapter's own catalogue. [missing]: the admin uses
 /// that catalogue, but it doesn't have this book, so the existing one answered.
 enum ChapterMatch { own, missing }
+
+/// Chapter's details for book [workId] of the reader's shelves.
+@freezed
+abstract class ShelfDetails with _$ShelfDetails {
+  const factory ShelfDetails({
+    required String workId,
+    required String title,
+    String? subtitle,
+    @Default([]) List<String> authors,
+    String? coverUrl,
+    String? seriesName,
+    double? seriesPosition,
+    @Default([]) List<String> genres,
+    int? firstPublishedYear,
+  }) = _ShelfDetails;
+
+  factory ShelfDetails.fromJson(Map<String, dynamic> json) => _$ShelfDetailsFromJson(json);
+}
 
 @freezed
 abstract class CatalogWork with _$CatalogWork {
@@ -158,13 +193,44 @@ abstract class CatalogWork with _$CatalogWork {
     @Default({}) Map<String, String> providerIds,
     required String refreshedAt,
 
+    /// The title in the original [language], on Chapter's books with a translation.
+    String? originalTitle,
+
+    /// The description with its formatting; only Chapter's books have it.
+    List<Map<String, dynamic>>? descriptionRich,
+
     /// How Chapter's own catalogue relates to this book; only admins get it.
     @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) ChapterMatch? chapter,
+
+    /// Chapter's book whose details these are, for an admin who uses that
+    /// catalogue: they win over what the library saved. [id] may be the
+    /// existing catalogue's, for a book already on a shelf.
+    String? chapterId,
   }) = _CatalogWork;
 
   const CatalogWork._();
 
   factory CatalogWork.fromJson(Map<String, dynamic> json) => _$CatalogWorkFromJson(json);
+
+  /// This book with [edition]'s own title, subtitle and description, when it
+  /// has them.
+  CatalogWork inEdition(CatalogEdition? edition) {
+    final text = edition?.text;
+    if (text == null) return this;
+    return copyWith(
+      title: text.title,
+      subtitle: text.subtitle,
+      description: text.description,
+      descriptionRich: text.descriptionRich,
+    );
+  }
+
+  /// Whether [edition] is a translation from the original language.
+  bool isTranslated(CatalogEdition? edition) {
+    final own = edition?.language?.trim().toLowerCase() ?? '';
+    final original = language?.trim().toLowerCase() ?? '';
+    return originalTitle != null && own.isNotEmpty && original.isNotEmpty && own != original;
+  }
 
   /// The edition to show when no particular one was asked for: English when
   /// there is one, because the app is in English.
@@ -194,6 +260,9 @@ abstract class CatalogAuthor with _$CatalogAuthor {
     required String id,
     required String name,
     String? bio,
+
+    /// The bio with its formatting; only Chapter's authors have it.
+    List<Map<String, dynamic>>? bioRich,
     String? photoUrl,
     String? photoCredit,
     String? birthDate,
@@ -230,6 +299,9 @@ abstract class CatalogSeries with _$CatalogSeries {
 
     /// The series' main author, when the catalog names one.
     String? author,
+
+    /// The description with its formatting; only Chapter's series have it.
+    List<Map<String, dynamic>>? descriptionRich,
   }) = _CatalogSeries;
 
   factory CatalogSeries.fromJson(Map<String, dynamic> json) => _$CatalogSeriesFromJson(json);
