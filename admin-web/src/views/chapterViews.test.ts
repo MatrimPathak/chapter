@@ -514,6 +514,59 @@ describe("Add a book", () => {
     expect(screen.textContent).toContain("12 Mar 2015");
   });
 
+  const editionCards = (view: ParentNode) =>
+    [...view.querySelectorAll(".phone-screen .pp-edition")].map((c) =>
+      [...c.querySelectorAll(":scope > span")].map((s) => s.textContent),
+    );
+
+  it("previews every edition as they're typed, leaving out blank ones", async () => {
+    const { ctx } = context(reply);
+    const view = chapterAddView(ctx);
+    document.body.replaceChildren(view);
+    fill(view, "title", "The Deal");
+    fill(view, "de-0-isbn", "978-0-306-40615-7");
+    fill(view, "de-0-publisher", "Piatkus");
+    fill(view, "de-0-pageCount", "400");
+    const another = [...view.querySelectorAll("button")].find(
+      (b) => b.textContent === "Add another edition",
+    )!;
+    another.click();
+    another.click();
+    const format = view.querySelector<HTMLSelectElement>("#de-1-format")!;
+    format.value = "audiobook";
+    format.dispatchEvent(new Event("change", { bubbles: true }));
+    fill(view, "de-1-publisher", "Audio House");
+    fill(view, "de-1-h", "10");
+    fill(view, "de-1-m", "5");
+    view
+      .querySelector("form")!
+      .dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(160);
+    expect(editionCards(view)).toEqual([
+      ["Paperback · Piatkus", "400 pages", "9780306406157"],
+      ["Audiobook · Audio House", "400 pages · 10:05:00", "No ISBN"],
+    ]);
+  });
+
+  it("previews a saved book's editions, the default one first", async () => {
+    const e1 = book.editions[0]!;
+    const e2 = { ...e1, id: "e2", format: "hardcover", isbn13: null };
+    const { ctx } = context((name, data) =>
+      name === "chapterGet"
+        ? {
+            work: { ...book, defaultEditionId: "e2", editions: [e1, e2] },
+          }
+        : reply(name, data),
+    );
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await wait(200);
+    expect(editionCards(view).map((c) => c[0])).toEqual([
+      "Hardcover · Piatkus",
+      "Paperback · Piatkus",
+    ]);
+  });
+
   it("adds a new author in a dialog and picks them", async () => {
     const added = { ...author, id: SERIES, name: "Ann New", bio: null };
     const { ctx, calls } = context((name) => {

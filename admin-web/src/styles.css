@@ -1236,6 +1236,17 @@ textarea:focus {
   padding: 0.25rem !important;
   background: transparent !important;
 }
+.pill-area {
+  min-height: 0;
+  resize: none;
+  overflow-wrap: anywhere;
+}
+.pill-area::placeholder {
+  white-space: nowrap;
+}
+.pill-area-long {
+  flex-basis: 100%;
+}
 .pill {
   display: inline-flex;
   align-items: center;
@@ -1769,6 +1780,23 @@ textarea:focus {
   text-overflow: ellipsis;
   font: 400 12px/18px var(--sans);
   color: var(--pp-muted);
+}
+.pp-editions-note {
+  margin: 0 0 8px;
+}
+.pp-edition {
+  flex: none;
+  width: 84px;
+  display: grid;
+  align-content: start;
+}
+.pp-edition .pp-book-cover {
+  width: 84px;
+  height: 126px;
+}
+.pp-edition-isbn {
+  font: 600 10px/16px var(--sans);
+  white-space: nowrap;
 }
 /* Author and series pages. */
 .pp-clamp-5 {

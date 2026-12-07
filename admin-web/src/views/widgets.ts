@@ -347,13 +347,14 @@ function linkAtSelection(area: HTMLElement): string | null {
 export interface PillInput {
   el: HTMLElement;
   read(): string[];
-  input: HTMLInputElement;
+  input: HTMLTextAreaElement;
 }
 
 /**
  * A list as pills: typing ";" or pressing Enter turns what's typed into a
  * pill straight away; × or Backspace in the empty box removes one. Text
- * still in the box when it loses focus becomes a pill too.
+ * still in the box when it loses focus becomes a pill too. Long (pasted) text
+ * wraps and the box grows, so ";" can be typed anywhere in it.
  */
 export function pillInput(opts: {
   id: string;
@@ -367,18 +368,35 @@ export function pillInput(opts: {
   const values: string[] = [];
   const max = opts.max ?? 30;
   const pills = h("span", { class: "pill-list" });
-  const input = h("input", {
+  const input = h("textarea", {
     id: opts.id,
-    class: "pill-text",
+    class: "pill-text pill-area",
+    rows: 1,
     autocomplete: "off",
     placeholder: "Type, then ; or Enter",
   });
   const box = h(
     "div",
-    { class: "pill-box", onclick: () => input.focus() },
+    {
+      class: "pill-box",
+      onclick: () => input.focus(),
+      // Clicking beside the text or on a pill's × mustn't blur the box, which
+      // would turn unfinished text into a pill.
+      onmousedown: (e: Event) => {
+        if (e.target !== input) e.preventDefault();
+      },
+    },
     pills,
     input,
   );
+  /** Text too long for the space beside the pills gets its own full rows. */
+  const fit = () => {
+    input.classList.remove("pill-area-long");
+    input.style.height = "";
+    if (!input.value || input.scrollHeight <= input.clientHeight) return;
+    input.classList.add("pill-area-long");
+    input.style.height = `${input.scrollHeight}px`;
+  };
 
   const render = () => {
     replace(
@@ -425,16 +443,24 @@ export function pillInput(opts: {
   };
 
   input.addEventListener("input", () => {
-    if (!input.value.includes(";")) return;
-    const parts = input.value.split(";");
-    input.value = parts.pop() ?? "";
-    commit(parts);
+    if (input.value.includes(";")) {
+      const parts = input.value.split(";");
+      const rest = parts.pop() ?? "";
+      // Setting the value moves the cursor to the end; keep it in place.
+      const removed = input.value.length - rest.length;
+      const caret = Math.max(0, input.selectionStart - removed);
+      input.value = rest;
+      input.setSelectionRange(caret, caret);
+      commit(parts);
+    }
+    fit();
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
       commit([input.value]);
       input.value = "";
+      fit();
     } else if (e.key === "Backspace" && input.value === "" && values.length) {
       values.pop();
       render();
@@ -445,6 +471,7 @@ export function pillInput(opts: {
     if (!input.value.trim()) return;
     commit([input.value]);
     input.value = "";
+    fit();
   });
 
   for (const v of opts.initial) add(v);
@@ -459,7 +486,7 @@ export function pillInput(opts: {
     ),
     read: () => {
       // Include what's still typed, as a blur would.
-      const pending = input.value.trim();
+      const pending = input.value.trim().replace(/\s+/g, " ");
       return pending &&
         !values.some((x) => x.toLowerCase() === pending.toLowerCase())
         ? [...values, pending]
