@@ -31,7 +31,10 @@ export interface Contributor {
 }
 
 export interface ChapterEdition extends CatalogEdition {
-  /** This edition's own title, subtitle and description; null = the book's. */
+  /**
+   * This edition's own title, subtitle and description; null = the book's,
+   * except on a translation (see translations.ts).
+   */
   title: string | null;
   subtitle: string | null;
   description: string | null;

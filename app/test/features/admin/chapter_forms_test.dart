@@ -202,7 +202,7 @@ void main() {
         peopleOf(const [
           EditionDraft(language: 'en', translators: 'Not me'),
           EditionDraft(isbn: '1', translators: 'Same language'), // takes Edition 1's 'en'
-          EditionDraft(isbn: '2', language: 'fr', translators: 'Marie'),
+          EditionDraft(isbn: '2', language: 'fr', title: 'Le Deal', translators: 'Marie'),
         ]),
         [
           null,
@@ -258,11 +258,66 @@ void main() {
         },
       );
       final french = fieldsOf(
-        buildSavedEditionFields(saved, const EditionDraft(language: 'fr', translators: 'Marie')),
+        buildSavedEditionFields(
+          saved,
+          const EditionDraft(language: 'fr', title: 'Le Deal', translators: 'Marie'),
+        ),
       );
-      expect(french['contributors'], [
-        {'name': 'Marie', 'role': 'translator'},
-      ]);
+      // Nothing of the English edition's.
+      expect(french, {
+        'title': 'Le Deal',
+        'language': 'fr',
+        'format': 'paperback',
+        'contributors': [
+          {'name': 'Marie', 'role': 'translator'},
+        ],
+      });
+    });
+
+    test('an edition in another language than the book has its own details', () {
+      const swedish = BookDraft(
+        title: 'Flickan',
+        subtitle: 'Roman',
+        language: 'sv',
+        firstPublishedDate: '2005',
+        description: 'En flicka.',
+      );
+      List<Object?> editionsOf(List<EditionDraft> drafts) =>
+          fieldsOf(buildDraftEditions(drafts, swedish))['editions']! as List;
+      expect(fieldsOf(buildBookFields(swedish))['language'], 'sv');
+      // Edition 1 is the original; the English one takes nothing from it.
+      expect(
+        editionsOf(const [
+          EditionDraft(publisher: 'Norstedts'),
+          EditionDraft(language: 'en', title: 'The Girl'),
+        ]),
+        [
+          {
+            'format': 'paperback',
+            'publisher': 'Norstedts',
+            'publishedDate': '2005',
+            'language': 'sv',
+          },
+          {'format': 'paperback', 'title': 'The Girl', 'language': 'en'},
+        ],
+      );
+      // Only the English one: a second English one follows it, and a Swedish
+      // one takes the book's.
+      expect(
+        editionsOf(const [
+          EditionDraft(language: 'en', title: 'The Girl', publisher: 'Quercus'),
+          EditionDraft(format: 'ebook'),
+          EditionDraft(format: 'ebook', language: 'sv'),
+        ]),
+        [
+          {'format': 'paperback', 'title': 'The Girl', 'publisher': 'Quercus', 'language': 'en'},
+          {'format': 'ebook', 'title': 'The Girl', 'publisher': 'Quercus', 'language': 'en'},
+          {'format': 'ebook', 'publishedDate': '2005', 'language': 'sv'},
+        ],
+      );
+      final untitled = buildDraftEditions(const [EditionDraft(language: 'en')], swedish);
+      expect((untitled as FormProblem).error, FormError.translatedTitle);
+      expect(untitled.field, 'edition0.title');
     });
 
     test('a problem names the edition and field', () {

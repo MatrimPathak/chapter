@@ -59,7 +59,19 @@ describe("AdminReaderCatalog", () => {
     getSeries: vi.fn(),
   };
   const reader = (source: CatalogSource) =>
-    new AdminReaderCatalog(existing as unknown as ReaderCatalog, store, source);
+    new AdminReaderCatalog(
+      existing as unknown as ReaderCatalog,
+      store,
+      source,
+      {
+        getWork: async (id) => (id === found.id ? found : null),
+        worksTitled: async (title) => (title === found.title ? [found] : []),
+        findByIsbn: async (isbns) =>
+          found.editions.some((e) => e.isbn13 && isbns.includes(e.isbn13))
+            ? { workId: found.id }
+            : null,
+      },
+    );
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -92,6 +104,151 @@ describe("AdminReaderCatalog", () => {
       work: found,
       editionId: null,
     }));
+  });
+
+  describe("a book first published in another language", () => {
+    const SV = "Män som hatar kvinnor";
+    const EN = "The Girl with the Dragon Tattoo";
+    let girl: BookView;
+    beforeEach(async () => {
+      girl = await new ChapterCatalogService(store).upsertBook(UID, undefined, {
+        title: SV,
+        subtitle: "Roman",
+        description: "En flicka.",
+        language: "sv",
+        authors: ["Stieg Larsson"],
+        series: [{ name: "Millennium", position: 1 }],
+        coverUrl: "https://example.com/sv.jpg",
+        editions: [
+          { language: "sv" },
+          {
+            language: "en",
+            title: EN,
+            isbn: ISBN_B,
+            coverUrl: "https://example.com/en.jpg",
+            description: "A girl.",
+            contributors: [{ name: "Reg Keeland", role: "translator" }],
+          },
+        ],
+      });
+      found = work({
+        title: EN,
+        authors: [{ id: null, name: "Stieg Larsson" }],
+      });
+      existing.search.mockResolvedValue({
+        results: [hit(EN, "Stieg Larsson")],
+        page: 1,
+        hasMore: false,
+        provider: "hardcover",
+        degraded: false,
+      });
+    });
+
+    it("shows the English edition's details, and each edition's own", async () => {
+      const { work: shown } = await reader("chapter").getWork(UID, {
+        workId: "existing-1",
+        chapter: true,
+      });
+      expect(shown).toMatchObject({
+        id: "existing-1",
+        chapterId: girl.id,
+        title: EN,
+        // The Swedish one isn't the English edition's.
+        subtitle: null,
+        description: "A girl.",
+        coverUrl: "https://example.com/en.jpg",
+        language: "sv",
+        originalTitle: SV,
+      });
+      expect(shown.editions).toMatchObject([
+        {
+          text: { title: SV, subtitle: "Roman", description: "En flicka." },
+          coverUrl: "https://example.com/sv.jpg",
+          translators: [],
+        },
+        { text: { title: EN, subtitle: null }, translators: ["Reg Keeland"] },
+      ]);
+    });
+
+    it("is found by either title, and listed once in English", async () => {
+      for (const text of ["dragon tattoo", "hatar kvinnor"])
+        for (const field of ["all", "title"] as const) {
+          const r = await reader("chapter").search(UID, { text, field }, PAGE);
+          expect(r.results.map((x) => [x.id, x.title])).toEqual([
+            [girl.id, EN],
+          ]);
+        }
+      const author = await reader("chapter").getAuthor(UID, {
+        authorId: girl.authors[0]!.id!,
+      });
+      expect(author.works.map((w) => w.title)).toEqual([EN]);
+    });
+
+    it("shows the edition on the reader's shelf", async () => {
+      const [sv, en] = girl.editions;
+      for (const [editionId, title] of [
+        [sv!.id, SV],
+        [en!.id, EN],
+        [null, EN],
+      ] as const) {
+        const { books } = await reader("chapter").shelf([
+          { workId: "existing-1", editionId },
+        ]);
+        expect(books.map((b) => b.title)).toEqual([title]);
+      }
+    });
+
+    it("keeps the shelf's id in a series, whatever title it's saved under", async () => {
+      // The existing series lists another book of it, but not this one.
+      await new ChapterCatalogService(store).upsertBook(UID, undefined, {
+        title: "The Girl Who Played with Fire",
+        authors: ["Stieg Larsson"],
+        series: [{ name: "Millennium", position: 2 }],
+      });
+      existing.getSeries.mockResolvedValue({
+        id: "s-old",
+        name: "Millennium",
+        description: null,
+        entries: [
+          {
+            work: hit("The Girl Who Played with Fire", "Stieg Larsson"),
+            position: 2,
+            positionLabel: "2",
+            isPrimary: true,
+          },
+        ],
+        primaryCount: 1,
+        providerIds: {},
+        refreshedAt: "2026-12-01T00:00:00Z",
+      });
+      const authors = [{ id: null, name: "Stieg Larsson" }];
+      const edition = { ...girl.editions[1]!, id: "e-old" };
+      for (const saved of [
+        work({ title: EN, authors }),
+        work({ title: SV, authors }),
+        work({ title: "Verblendung", authors, editions: [edition] }),
+      ]) {
+        found = saved;
+        const { entries } = await reader("chapter").getSeries(UID, {
+          seriesId: "s-old",
+        });
+        expect(entries[0]!.work).toMatchObject({ id: "existing-1", title: EN });
+      }
+    });
+
+    it("keeps the original's details without an English edition", async () => {
+      await new ChapterCatalogService(store).removeEdition(
+        UID,
+        girl.id,
+        girl.editions[1]!.id,
+      );
+      const { work: shown } = await reader("chapter").getWork(UID, {
+        workId: girl.id,
+      });
+      expect(shown.title).toBe(SV);
+      expect(shown).not.toHaveProperty("originalTitle");
+      expect(shown.editions[0]).not.toHaveProperty("text");
+    });
   });
 
   it("lists your books first and drops the existing catalogue's copy", async () => {
@@ -131,6 +288,25 @@ describe("AdminReaderCatalog", () => {
     expect(found).not.toHaveProperty("chapter");
   });
 
+  it("shows your details when another edition of your book is scanned", async () => {
+    const scanned = { ...deal.editions[0]!, id: "e-scan", isbn13: ISBN_B };
+    found = work({
+      title: "The Deal",
+      authors: [{ id: null, name: "Elle Kennedy" }],
+      editions: [scanned, { ...scanned, id: "e-x", isbn13: null }],
+    });
+    existing.lookupIsbn.mockResolvedValue({ work: found, editionId: "e-scan" });
+    const shown = await reader("chapter").lookupIsbn(UID, ISBN_B);
+    expect(shown).toMatchObject({
+      editionId: "e-scan",
+      work: { id: "existing-1", chapterId: deal.id, genres: ["Romance"] },
+    });
+    expect(shown.work.editions.map((e) => e.id)).toEqual([
+      deal.editions[0]!.id,
+      "e-scan",
+    ]);
+  });
+
   it("finds your edition by ASIN, even one that is also an ISBN-10", async () => {
     const chapter = new ChapterCatalogService(store);
     for (const asin of ["B002V1A0WE", "1861972717"]) {
@@ -166,6 +342,182 @@ describe("AdminReaderCatalog", () => {
     expect(await open()).toBeUndefined();
   });
 
+  it("shows your details for an existing book, under its own id", async () => {
+    const mine = deal.editions[0]!;
+    const shared = { ...mine, id: "e-shared", workId: "existing-1" };
+    const other = {
+      ...shared,
+      id: "e-other",
+      isbn13: ISBN_B,
+      coverUrl: "https://example.com/old.jpg",
+    };
+    found = work({
+      title: "The Deal",
+      authors: [{ id: "a-old", name: "Elle Kennedy" }],
+      description: "Old",
+      series: [{ ...deal.series[0]!, name: "Off-campus", seriesId: "s-old" }],
+      editions: [other, { ...shared, coverUrl: null }],
+    });
+    const target = { workId: "existing-1", chapter: true };
+    const shown = await reader("chapter").getWork(UID, target);
+    expect(shown.work).toMatchObject({
+      id: "existing-1",
+      chapter: "own",
+      chapterId: deal.id,
+      genres: ["Romance"],
+      description: null,
+      authors: deal.authors,
+      series: [{ name: "Off-Campus", seriesId: "s-old" }],
+      providerIds: { hardcover: "1" },
+      defaultEditionId: "e-shared",
+    });
+    expect(
+      shown.work.editions.map((e) => [e.id, e.workId, e.coverUrl]),
+    ).toEqual([["e-shared", "existing-1", mine.coverUrl]]);
+    expect(shown.editionId).toBe("e-shared");
+
+    // An edition only yours has, on a book matched by title.
+    found = { ...found, editions: [other], series: [] };
+    const added = (await reader("chapter").getWork(UID, target)).work;
+    expect(added.editions.map((e) => [e.id, e.workId])).toEqual([
+      [mine.id, "existing-1"],
+    ]);
+    expect(added.series[0]!.seriesId).toBe(deal.series[0]!.seriesId);
+
+    // Matched by ISBN alone.
+    found = work({ title: "Off-Campus 1", editions: [shared] });
+    expect((await reader("chapter").getWork(UID, target)).work.title).toBe(
+      "The Deal",
+    );
+  });
+
+  it("gives your details for the books on the shelves, only when switched on", async () => {
+    found = work({
+      title: "The deal",
+      authors: [{ id: null, name: "Elle Kennedy" }],
+      coverUrl: "https://example.com/old.jpg",
+    });
+    const items = [
+      { workId: "existing-1", editionId: "e-any" },
+      { workId: deal.id },
+      { workId: "unknown" },
+    ];
+    const { books } = await reader("chapter").shelf(items);
+    expect(books.map((b) => b.workId)).toEqual(["existing-1", deal.id]);
+    expect(books[0]).toEqual({
+      workId: "existing-1",
+      title: "The Deal",
+      subtitle: null,
+      authors: ["Elle Kennedy"],
+      coverUrl: "https://example.com/c.jpg",
+      seriesName: "Off-Campus",
+      seriesPosition: 1,
+      genres: ["Romance"],
+      firstPublishedYear: null,
+    });
+    expect(await reader("existing").shelf(items)).toEqual({ books: [] });
+  });
+
+  it("uses your titles and covers in the existing catalogue's lists", async () => {
+    const list = [hit("THE DEAL", "Elle Kennedy"), hit("Dune", "Herbert")];
+    existing.trending.mockResolvedValue({ results: list });
+    existing.similar.mockResolvedValue({ results: list });
+    existing.getAuthor.mockResolvedValue({ works: list });
+    const lists = async (source: CatalogSource) => {
+      const r = reader(source);
+      return [
+        (await r.trending(UID, 5)).results,
+        (await r.similar(UID, "x", 5)).results,
+        (await r.getAuthor(UID, { authorId: "x" })).works,
+      ];
+    };
+    for (const shown of await lists("chapter"))
+      expect(shown).toEqual([
+        {
+          ...list[0],
+          title: "The Deal",
+          coverUrl: "https://example.com/c.jpg",
+        },
+        list[1],
+      ]);
+    for (const shown of await lists("existing")) expect(shown).toEqual(list);
+  });
+
+  it("shows your series instead of the existing one, linked to the shelves", async () => {
+    const chapter = new ChapterCatalogService(store);
+    const prequel = await chapter.upsertBook(UID, undefined, {
+      title: "The Prequel",
+      authors: ["Elle Kennedy"],
+      description: "Before it all.",
+      series: [{ name: "Off-Campus", position: 0 }],
+    });
+    const old = { ...hit("The Deal", "Elle Kennedy"), id: "w-old", rating: 4 };
+    const entry = (w: WorkSummary) => ({ position: 5, work: w });
+    const open = async (source: CatalogSource, name: string) => {
+      existing.getSeries.mockResolvedValue({
+        id: "s-old",
+        name,
+        entries: [entry(old), entry(hit("Colouring Book", "Someone"))],
+      });
+      return reader(source).getSeries(UID, { seriesId: "s-old" });
+    };
+    // By name, or by the books in it when the names differ.
+    for (const name of ["Off Campus", "Hockey Boys"]) {
+      const shown = await open("chapter", name);
+      expect(shown).toMatchObject({
+        id: "s-old",
+        name: "Off-Campus",
+        chapter: true,
+      });
+      expect(
+        shown.entries.map((e) => [e.position, e.work.id, e.work.title]),
+      ).toEqual([
+        [0, prequel.id, "The Prequel"],
+        [1, "w-old", "The Deal"],
+      ]);
+      expect(shown.entries[0]!.work.description).toBe("Before it all.");
+      expect(shown.entries[1]!.work).toMatchObject({
+        ref: old.ref,
+        rating: 4,
+        coverUrl: "https://example.com/c.jpg",
+      });
+    }
+    expect((await open("existing", "Off Campus")).entries).toHaveLength(2);
+
+    // The existing catalogue has the prequel, but not in its series.
+    found = work({
+      title: "The Prequel",
+      authors: [{ id: null, name: "Elle Kennedy" }],
+    });
+    const linked = await open("chapter", "Off Campus");
+    expect(linked.entries.map((e) => e.work.id)).toEqual([
+      "existing-1",
+      "w-old",
+    ]);
+
+    // None of its books are yours: the existing series as it is.
+    old.title = "Another";
+    const other = await open("chapter", "Off Campus");
+    expect(other.entries.map((e) => e.work.title)).toEqual([
+      "Another",
+      "Colouring Book",
+    ]);
+  });
+
+  it("leaves the existing record alone when switched off or not for showing", async () => {
+    found = work({
+      title: "The Deal",
+      authors: [{ id: null, name: "Elle Kennedy" }],
+    });
+    const open = async (source: CatalogSource, chapter?: boolean) =>
+      (await reader(source).getWork(UID, { workId: "existing-1", chapter }))
+        .work;
+    expect(await open("existing", true)).toBe(found);
+    expect(await open("chapter")).toBe(found);
+    found = work();
+    expect((await open("chapter", true)).chapter).toBe("missing");
+  });
+
   it("uses the existing catalogue when chosen, but still opens your books", async () => {
     const r = reader("existing");
     await r.lookupIsbn(UID, ISBN);
@@ -179,6 +531,30 @@ describe("AdminReaderCatalog", () => {
     expect((await r.getWork(UID, { workId: deal.id })).work.title).toBe(
       "The Deal",
     );
+  });
+
+  it("sends the formatting of descriptions and bios", async () => {
+    const chapter = new ChapterCatalogService(store);
+    const rich = [
+      {
+        type: "paragraph" as const,
+        content: [{ text: "Hi", bold: true as const }],
+      },
+    ];
+    await chapter.upsertBook(UID, deal.id, { descriptionRich: rich });
+    await chapter.upsertAuthor(UID, deal.authors[0]!.id!, { bioRich: rich });
+    const seriesId = deal.series[0]!.seriesId!;
+    await chapter.upsertSeries(UID, seriesId, { descriptionRich: rich });
+    const r = reader("chapter");
+    const { work: own } = await r.getWork(UID, { workId: deal.id });
+    expect(own).toMatchObject({ description: "Hi", descriptionRich: rich });
+    expect(
+      await r.getAuthor(UID, { authorId: deal.authors[0]!.id! }),
+    ).toMatchObject({ bio: "Hi", bioRich: rich });
+    expect(await r.getSeries(UID, { seriesId })).toMatchObject({
+      description: "Hi",
+      descriptionRich: rich,
+    });
   });
 
   it("serves your authors, series, covers and themes", async () => {

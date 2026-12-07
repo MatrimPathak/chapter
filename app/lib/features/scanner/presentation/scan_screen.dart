@@ -259,8 +259,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
   Future<void> _showFound(String isbn, WorkLookup lookup) async {
     final l10n = AppLocalizations.of(context);
-    final work = lookup.work;
-    final edition = work.editions.where((e) => e.id == lookup.editionId).firstOrNull;
+    final edition = lookup.work.editions.where((e) => e.id == lookup.editionId).firstOrNull;
+    final work = lookup.work.inEdition(edition);
     // Already on the shelves: there's nothing to add, only the book to open.
     // Signed out (only during sign-out), there is no library to look in.
     final signedIn = ref.read(currentUserIdProvider) != null;

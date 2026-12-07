@@ -56,6 +56,45 @@ void main() {
     },
   );
 
+  test("Chapter's details are asked for and kept only for showing", () async {
+    const id = WorkById('w1');
+    final shown = theDeal.copyWith(id: 'w1', chapter: ChapterMatch.own, chapterId: 'c1');
+    remote.handlers['catalogGetWork'] = (_) => {'work': shown.toJson()};
+    expect((await repo.getWork(id, forDisplay: true)).valueOrNull?.chapterId, 'c1');
+    expect(remote.calls.last.$2, {'workId': 'w1', 'chapter': true});
+    remote.handlers['catalogGetWork'] = (_) => throw const CatalogRemoteException('unavailable');
+    expect((await repo.getWork(id, forDisplay: true)).valueOrNull?.chapterId, 'c1');
+    // The edit form must not start from them.
+    expect((await repo.getWork(id)).failureOrNull, isA<NetworkFailure>());
+    expect(remote.calls.last.$2, {'workId': 'w1'});
+  });
+
+  test("the shelf's details come from the server, else the saved copy", () async {
+    remote.handlers['catalogShelf'] = (_) => {
+      'books': [
+        {'workId': 'w1', 'title': 'The Deal', 'seriesPosition': 1},
+      ],
+    };
+    const books = {'w1': 'e1', 'w2': null};
+    expect((await repo.shelfDetails(books)).valueOrNull?['w1']?.title, 'The Deal');
+    expect(remote.calls.single.$2, {
+      'books': [
+        {'workId': 'w1', 'editionId': 'e1'},
+        {'workId': 'w2', 'editionId': null},
+      ],
+    });
+    remote.handlers['catalogShelf'] = (_) => throw const CatalogRemoteException('unavailable');
+    expect((await repo.shelfDetails(books)).valueOrNull?.keys, ['w1']);
+  });
+
+  test('forgetting lists makes a saved series be asked for again', () async {
+    remote.handlers['catalogGetSeries'] = (_) => const CatalogSeries(id: 's1', name: 'S').toJson();
+    await repo.getSeries('s1');
+    await repo.forgetLists();
+    await repo.getSeries('s1');
+    expect(remote.calls, hasLength(2));
+  });
+
   group('search', () {
     test('sends normalized query and decodes results', () async {
       remote.handlers['catalogSearch'] = (_) => pageJson([summary('The Deal', year: 2015)]);
@@ -155,6 +194,21 @@ void main() {
       await repo.getSeries('s1');
       expect(remote.calls.where((c) => c.$1 == 'catalogGetSeries'), hasLength(2));
     });
+  });
+
+  test("a series of Chapter's catalogue is asked for again after minutes", () async {
+    remote.handlers['catalogGetSeries'] = (_) => {
+      ...const CatalogSeries(id: 's1', name: 'Saga').toJson(),
+      'chapter': true,
+    };
+    await repo.getSeries('s1');
+    await repo.getSeries('s1');
+    expect(remote.calls, hasLength(1));
+    final later = CatalogRepositoryImpl.chapterFreshFor + const Duration(seconds: 1);
+    clock.advance(later);
+    addTearDown(() => clock.advance(-later));
+    await repo.getSeries('s1');
+    expect(remote.calls, hasLength(2));
   });
 
   group('recent searches', () {

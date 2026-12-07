@@ -49,6 +49,7 @@ export const FORM_MESSAGES = {
   seriesNumber: "The series number must be a number, like 3 or 2.5.",
   seriesName: "Choose a series for that number, or empty the number.",
   audio: "Write the length like 10 h 5 min or 10:05.",
+  translatedTitle: "An edition in another language needs its own title.",
 } as const;
 
 // ─── Field lists ───
@@ -74,23 +75,6 @@ export function isAudioFormat(format: string): boolean {
 export function usesAsin(format: string): boolean {
   return format === "audible" || format === "kindle";
 }
-
-export const BOOK_FIELDS: FieldSpec[] = [
-  { key: "title", label: "Title", kind: "text", required: true },
-  { key: "subtitle", label: "Subtitle", kind: "text" },
-  {
-    key: "firstPublishedDate",
-    label: "First published",
-    kind: "date",
-    hint: "YYYY, YYYY-MM or YYYY-MM-DD",
-  },
-  {
-    key: "coverUrl",
-    label: "Cover image link",
-    kind: "url",
-    hint: "https://… Editions without their own cover use this one.",
-  },
-];
 
 /**
  * Languages an edition can be in, as the ISO 639-1 codes the catalogue
@@ -150,6 +134,30 @@ export const LANGUAGE_OPTIONS: [string, string][] = [
 export function languageLabel(code: string): string {
   return LANGUAGE_OPTIONS.find(([v]) => v === code)?.[1] ?? code;
 }
+
+export const BOOK_FIELDS: FieldSpec[] = [
+  { key: "title", label: "Title", kind: "text", required: true },
+  { key: "subtitle", label: "Subtitle", kind: "text" },
+  {
+    key: "language",
+    label: "Original language",
+    kind: "select",
+    options: LANGUAGE_OPTIONS,
+    hint: "The book's title, subtitle and description are in this language. Not set: Edition 1's.",
+  },
+  {
+    key: "firstPublishedDate",
+    label: "First published",
+    kind: "date",
+    hint: "The original's: YYYY, YYYY-MM or YYYY-MM-DD",
+  },
+  {
+    key: "coverUrl",
+    label: "Cover image link",
+    kind: "url",
+    hint: "https://… Editions without their own cover use this one.",
+  },
+];
 
 export const EDITION_FIELDS: FieldSpec[] = [
   { key: "title", label: "Edition title", kind: "text" },
@@ -273,6 +281,7 @@ export function bookValues(book: ChapterBook | null): Values {
   return {
     title: s(book?.title),
     subtitle: s(book?.subtitle),
+    language: s(book?.language),
     firstPublishedDate: s(book?.firstPublishedDate),
     coverUrl: s(book?.coverUrl),
     defaultEditionId: s(book?.defaultEditionId),
@@ -551,7 +560,7 @@ export function buildEdition(
 /**
  * Whether an edition in [language] is a translation of a book first
  * published in [original]: both known and different. Only then do the forms
- * (here and in the app) ask for translators.
+ * (here and in the app) ask for translators, and for its own title.
  */
 export function isTranslation(language: string, original: string): boolean {
   const a = language.trim().toLowerCase();

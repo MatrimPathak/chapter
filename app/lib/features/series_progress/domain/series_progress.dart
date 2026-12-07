@@ -156,8 +156,9 @@ class SeriesProgress {
     Iterable<SeriesShelfBook> mine, {
     int? asOfYear,
   }) {
+    // A prequel numbered 0 counts when the catalog calls it a main book.
     final main = series.entries
-        .where((e) => e.isPrimary && e.position != null && e.position! >= 1)
+        .where((e) => e.isPrimary && e.position != null && e.position! >= 0)
         .toList();
     if (main.isEmpty) return null;
     final byWork = <String, SeriesShelfBook>{};

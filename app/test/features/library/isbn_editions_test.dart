@@ -1,6 +1,7 @@
 import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/library/domain/isbn_editions.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
+import 'package:chapter/features/library/presentation/library_sheets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/fake_catalog.dart';
@@ -56,6 +57,80 @@ void main() {
     expect(shown.isbn13, '9780349440842');
     expect(shown.publisher, 'Piatkus');
     expect(shown.publishedDate, '2015-02-17');
+  });
+
+  test("Chapter's details win over the saved copy, but not over a correction", () {
+    const mine = UserEdition(
+      editionId: 'isbn-9780349440842',
+      workId: 'w',
+      format: 'paperback',
+      isbn13: '9780349440842',
+      publisher: 'Old',
+      coverUrl: 'old',
+      pageCount: 300,
+    );
+    final work = theDeal.copyWith(
+      coverUrl: 'book',
+      editions: [paperback.copyWith(publisher: 'New', coverUrl: 'new', pageCount: 320)],
+    );
+    final shown = editionFromChapter(mine, work);
+    expect(
+      (shown.id, shown.publisher, shown.coverUrl, shown.pageCount),
+      (mine.editionId, 'New', 'new', 320),
+    );
+    // A copy Chapter doesn't have keeps its own facts, with the book's cover.
+    final other = editionFromChapter(mine, work.copyWith(editions: const []));
+    expect((other.publisher, other.coverUrl, other.pageCount), ('Old', 'book', 300));
+    const corrected = UserEdition(
+      editionId: 'p',
+      workId: 'w',
+      format: 'paperback',
+      pageCountOverride: 280,
+    );
+    expect(editionFromChapter(corrected, work).pageCount, 280);
+  });
+
+  test("a copy Chapter doesn't list is in the language shown, not the original one", () {
+    const text = EditionText(title: 'The Girl');
+    final work = theDeal.copyWith(
+      chapterId: 'c',
+      language: 'sv',
+      originalTitle: 'Flickan',
+      editions: [
+        paperback.copyWith(language: 'sv'),
+        kindle.copyWith(language: 'en', text: text),
+      ],
+    );
+    const mine = UserEdition(editionId: 'old', workId: 'w', format: 'paperback');
+    for (final e in [editionFromChapter(mine, work), editionForIsbn(work, '9780306406157')]) {
+      expect((e.language, e.text), ('en', text));
+    }
+  });
+
+  test("Change edition offers Chapter's editions and the reader's own copies", () {
+    UserEdition saved(String id, {String? isbn, bool owned = false}) =>
+        UserEdition(editionId: id, workId: 'w', format: 'kindle', isbn13: isbn, owned: owned);
+    final work = theDeal.copyWith(
+      chapterId: 'c',
+      editions: [
+        paperback,
+        kindle.copyWith(language: 'fra'),
+      ],
+    );
+    List<String> ids(List<UserEdition> mine, {String? active}) => [
+      for (final e in editionChoices(work, mine, activeEditionId: active)) e.editionId,
+    ];
+    // One tried once and not owned is left out; the one being read leads.
+    expect(ids([saved('tried'), saved('own', owned: true), saved('now')], active: 'now'), [
+      'now',
+      'own',
+      'p',
+      'k',
+    ]);
+    // Chapter's paperback under the reader's own id is listed once.
+    const isbn = '9780349440842';
+    expect(ids([saved('isbn-$isbn', isbn: isbn)], active: 'isbn-$isbn'), ['isbn-$isbn', 'k']);
+    expect(ids([saved('isbn-$isbn', isbn: isbn, owned: true)], active: 'k'), ['k', 'p']);
   });
 
   test('a hand-added book is rebuilt from the library', () {

@@ -64,7 +64,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
     'catalogSimilar',
     {'workId': workId, 'limit': 12},
     SimilarBooks.fromJson,
-    cacheKey: 'similar:$workId',
+    cacheKey: 'similar:v2:$workId',
     // Hardcover rebuilds these lists weekly; Discover asks on every visit.
     freshFor: similarFreshFor,
     // Hardcover was busy: an empty answer that mustn't be kept for days.
@@ -83,7 +83,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
   }
 
   @override
-  Future<Result<CatalogWork>> getWork(WorkTarget target) async {
+  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay = false}) async {
     final (Map<String, Object?> data, String? refKey) = switch (target) {
       WorkById(:final workId) => ({'workId': workId}, null),
       WorkByRef(:final ref) => (
@@ -93,7 +93,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
         'workref:${ref.provider.name}:${ref.externalId}',
       ),
     };
-    final result = await _fetch('catalogGetWork', data, WorkLookup.fromJson);
+    final result = await _fetch('catalogGetWork', {
+      ...data,
+      if (forDisplay) 'chapter': true,
+    }, WorkLookup.fromJson);
     final lookup = result.valueOrNull;
     if (lookup != null) {
       await _putWork(lookup.work);
@@ -107,7 +110,9 @@ class CatalogRepositoryImpl implements CatalogRepository {
     };
     final cached = cachedId == null ? null : await _get('work:$cachedId');
     if (cached != null && _servableFromCache(result.failureOrNull)) {
-      return Result.ok(CatalogWork.fromJson(cached));
+      final work = CatalogWork.fromJson(cached);
+      // A copy with Chapter's details isn't the existing record.
+      if (forDisplay || work.chapterId == null || work.chapterId == work.id) return Result.ok(work);
     }
     return Result.err(result.failureOrNull!);
   }
@@ -142,7 +147,9 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
   /// Bump when series gain fields, so copies saved before don't hide them.
   /// v2: authors, complete/ongoing, and each book's pages, rating and blurb.
-  static const seriesCacheVersion = 2;
+  /// v3: whether it came from Chapter's catalogue.
+  /// v4: formatted descriptions.
+  static const seriesCacheVersion = 4;
 
   @override
   Future<Result<CoverList>> getCovers(String workId) => _fetch(
@@ -151,6 +158,51 @@ class CatalogRepositoryImpl implements CatalogRepository {
     CoverList.fromJson,
     cacheKey: 'covers:$workId',
   );
+
+  /// The same for a list of Chapter's catalogue, which its admin is editing.
+  static const chapterFreshFor = Duration(minutes: 2);
+
+  /// The most books `catalogShelf` takes in one call.
+  static const shelfChunk = 300;
+
+  @override
+  Future<Result<Map<String, ShelfDetails>>> shelfDetails(Map<String, String?> books) async {
+    final out = <String, ShelfDetails>{};
+    final all = books.entries.toList();
+    for (var i = 0; i < all.length; i += shelfChunk) {
+      final result = await _fetch(
+        'catalogShelf',
+        {
+          'books': [
+            for (final b in all.skip(i).take(shelfChunk)) {'workId': b.key, 'editionId': b.value},
+          ],
+        },
+        (json) => [
+          for (final b in json['books'] as List<Object?>)
+            ShelfDetails.fromJson(b! as Map<String, dynamic>),
+        ],
+        cacheKey: 'shelf:${i ~/ shelfChunk}',
+      );
+      final found = result.valueOrNull;
+      if (found == null) return Result.err(result.failureOrNull!);
+      for (final d in found) {
+        out[d.workId] = d;
+      }
+    }
+    return Result.ok(out);
+  }
+
+  @override
+  Future<void> forgetLists() =>
+      (_db.delete(_db.catalogCacheEntries)..where(
+            (t) =>
+                t.key.like('series:%') |
+                t.key.like('similar:%') |
+                t.key.like('author:%') |
+                t.key.like('authorref:%') |
+                t.key.equals('trending'),
+          ))
+          .go();
 
   @override
   Stream<List<String>> watchRecentSearches({int limit = 8}) {
@@ -198,7 +250,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
       final row = await _getRow(cacheKey);
       if (row != null && _clock.now().difference(row.cachedAt) < freshFor) {
         try {
-          return Result.ok(decode(jsonDecode(row.json) as Map<String, dynamic>));
+          final json = jsonDecode(row.json) as Map<String, dynamic>;
+          if (json['chapter'] != true || _clock.now().difference(row.cachedAt) < chapterFreshFor) {
+            return Result.ok(decode(json));
+          }
         } on Object {
           // An unreadable copy: fetch a new one below.
         }

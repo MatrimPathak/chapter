@@ -49,6 +49,23 @@ void main() {
     expect(p.books[5].state, SeriesBookState.notInLibrary);
   });
 
+  test('a book 0 counts only when it is a main book', () {
+    SeriesProgress of({required bool primary}) => SeriesProgress.from(
+      CatalogSeries(
+        id: 's',
+        name: 'Saga',
+        entries: [
+          book(0, primary: primary),
+          book(1),
+          book(2),
+        ],
+      ),
+      [mine('w0', read), mine('w1', read)],
+    )!;
+    expect((of(primary: true).total, of(primary: true).read), (3, 2));
+    expect((of(primary: false).total, of(primary: false).read), (2, 1));
+  });
+
   test('just starting book 1 counts', () {
     final p = SeriesProgress.from(series(3), [mine('w1', reading)])!;
     expect(p.kind, SeriesKind.inProgress);

@@ -326,6 +326,73 @@ describe("Add a book", () => {
     expect(translators(1).hidden).toBe(true);
   });
 
+  it("adds an English edition of a Swedish book with its own details", async () => {
+    const { ctx, calls } = context(reply);
+    const view = chapterAddView(ctx);
+    document.body.replaceChildren(view);
+    const setLanguage = (id: string, code: string) => {
+      const select = view.querySelector<HTMLSelectElement>(`#${id}`)!;
+      select.value = code;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const placeholder = (id: string) =>
+      view.querySelector<HTMLInputElement>(`#${id}`)!.placeholder;
+    typeInto(view, "b-title", "Flickan");
+    typeInto(view, "b-subtitle", "Roman");
+    typeInto(view, "b-firstPublishedDate", "2005");
+    setLanguage("b-language", "sv");
+    await wait(160);
+    const first = view.querySelector<HTMLSelectElement>("#de-0-language")!;
+    expect(first.options[0]!.text).toBe("Same as the book (Swedish)");
+    expect(placeholder("de-0-title")).toBe("Flickan");
+    typeInto(view, "de-0-publisher", "Norstedts");
+    [...view.querySelectorAll("button")]
+      .find((b) => b.textContent === "Add another edition")!
+      .click();
+    await wait(160);
+    expect(placeholder("de-1-publisher")).toBe("Norstedts");
+    setLanguage("de-1-language", "en");
+    for (const key of ["title", "subtitle", "publisher"])
+      expect(placeholder(`de-1-${key}`)).toBe("");
+
+    const form = view.querySelector("form")!;
+    form.requestSubmit();
+    await settle();
+    expect(view.textContent).toContain("needs its own title");
+    expect(calls.some((c) => c.name === "chapterUpsertBook")).toBe(false);
+
+    typeInto(view, "de-1-title", "The Girl");
+    typeInto(view, "de-1-translators", "Reg Keeland");
+    await wait(160);
+    const phone = view.querySelector(".phone-screen")!;
+    expect(phone.querySelector(".pp-title")!.textContent).toBe("The Girl");
+    expect(phone.querySelector(".pp-subtitle")).toBeNull();
+    for (const text of ["Reg Keeland", "Flickan", "Swedish"])
+      expect(phone.textContent).toContain(text);
+
+    form.requestSubmit();
+    await settle();
+    const saved = calls.find((c) => c.name === "chapterUpsertBook")!;
+    expect((saved.data as { fields: unknown }).fields).toMatchObject({
+      title: "Flickan",
+      language: "sv",
+      editions: [
+        {
+          format: "paperback",
+          language: "sv",
+          publisher: "Norstedts",
+          publishedDate: "2005",
+        },
+        {
+          format: "paperback",
+          language: "en",
+          title: "The Girl",
+          contributors: [{ name: "Reg Keeland", role: "translator" }],
+        },
+      ],
+    });
+  });
+
   it("previews the page as the app shows it", async () => {
     const { ctx } = context(reply);
     const view = chapterAddView(ctx);

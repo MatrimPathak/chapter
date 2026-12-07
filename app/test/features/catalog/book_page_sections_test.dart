@@ -1,3 +1,4 @@
+import 'package:chapter/app/router/routes.dart';
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/admin/presentation/admin_providers.dart';
 import 'package:chapter/features/admin/presentation/chapter_widgets.dart';
@@ -10,6 +11,7 @@ import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 const _ref = ProviderRef(provider: CatalogProvider.hardcover, externalId: '1');
 
@@ -55,6 +57,19 @@ Future<void> _pump(
 }) async {
   tester.view.physicalSize = tall ? const Size(1080, 6000) : const Size(1080, 1800);
   addTearDown(tester.view.reset);
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => BookDetailScreen(workKey: 'id:w1', editionId: editionId),
+      ),
+      GoRoute(
+        path: AppRoutes.adminChapterBookPattern,
+        builder: (_, s) => Text("edits Chapter's ${s.uri.queryParameters['id']}"),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -73,11 +88,11 @@ Future<void> _pump(
         userEditionsProvider(work.id).overrideWith((ref) => Stream.value(const [])),
         coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
         theme: ChapterTheme.light(),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: BookDetailScreen(workKey: 'id:w1', editionId: editionId),
+        routerConfig: router,
       ),
     ),
   );
@@ -141,6 +156,27 @@ void main() {
     expect(find.text('Second Book'), findsWidgets);
     expect(find.text('Book 2'), findsWidgets);
     expect(find.text('This book'), findsWidgets);
+  });
+
+  testWidgets("marks this book by Chapter's id too", (tester) async {
+    await _pump(
+      tester,
+      work: _work.copyWith(id: _catalogId, chapter: ChapterMatch.own, chapterId: 'w1'),
+    );
+    expect(find.text('This book'), findsWidgets);
+  });
+
+  testWidgets("Edit opens Chapter's book, not the id on the shelf", (tester) async {
+    await _pump(
+      tester,
+      work: _work.copyWith(id: _catalogId, chapter: ChapterMatch.own, chapterId: 'w1'),
+      admin: true,
+    );
+    await tester.tap(find.byKey(const Key('book-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin-edit-book')));
+    await tester.pumpAndSettle();
+    expect(find.text("edits Chapter's w1"), findsOneWidget);
   });
 
   testWidgets('shows the series in one sideways row', (tester) async {
@@ -284,6 +320,43 @@ void main() {
     expect(find.text('B002V1A0WE'), findsOneWidget);
     expect(find.text('Pages'), findsNothing);
     expect(find.textContaining('400'), findsNothing);
+  });
+
+  testWidgets('each edition of a translated book has its own title and details', (tester) async {
+    final work = _work.copyWith(
+      title: 'The Girl',
+      subtitle: null,
+      language: 'sv',
+      originalTitle: 'Flickan',
+      editions: const [
+        CatalogEdition(
+          id: 'sv',
+          workId: 'w1',
+          language: 'sv',
+          text: EditionText(title: 'Flickan', description: 'En flicka.'),
+        ),
+        CatalogEdition(
+          id: 'en',
+          workId: 'w1',
+          language: 'en',
+          text: EditionText(title: 'The Girl', description: 'A girl.'),
+          translators: ['Reg Keeland'],
+        ),
+      ],
+    );
+    final rows = ['Translated by', 'Reg Keeland', 'Original title', 'Original language'];
+    await _pump(tester, work: work);
+    expect(find.text('A girl.'), findsOneWidget);
+    for (final t in [...rows, 'Flickan', 'Swedish', 'English']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, work: work, editionId: 'sv');
+    expect(find.text('En flicka.'), findsOneWidget);
+    expect(find.text('The Girl'), findsNothing);
+    for (final t in rows) {
+      expect(find.text(t), findsNothing, reason: t);
+    }
   });
 
   testWidgets('leaves out the subtitle when there is none', (tester) async {

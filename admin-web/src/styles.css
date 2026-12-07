@@ -2026,6 +2026,8 @@ textarea:focus {
 }
 
 .edition-note {
+  /* Clear of the trash icon in the corner. */
+  padding-right: 40px;
   margin: 0;
   font-size: 0.85rem;
   color: var(--ink-muted);

@@ -2,6 +2,7 @@ import {
   BOOK_FIELDS,
   CONTRIBUTOR_FIELDS,
   EDITION_FIELDS,
+  FORM_MESSAGES,
   LENGTH_FIELD,
   audioSeconds,
   bookValues,
@@ -418,6 +419,7 @@ function bookForm(
         subtitle: v.subtitle ?? "",
         coverUrl: v.coverUrl ?? "",
         publishedDate: v.firstPublishedDate ?? "",
+        language: v.language ?? "",
       },
       description: description.read(),
     };
@@ -427,16 +429,26 @@ function bookForm(
   const refreshPreview = () => {
     drafts?.sync();
     const values = readValues(controls);
-    const editions = drafts
-      ? drafts.previews()
-      : savedPreviews(book, defaultEdition?.value ?? book?.defaultEditionId);
+    const editions = englishFirst(
+      drafts
+        ? drafts.previews()
+        : savedPreviews(
+            book,
+            defaultEdition?.value ?? book?.defaultEditionId,
+            values.language,
+          ),
+    );
     const shownEdition = editions[0] ?? null;
+    const translation = shownEdition?.translated ? shownEdition : null;
     const picked = authors.read();
     const first = picked[0] ? seen.get(picked[0].id) : undefined;
     preview.update({
       seriesBooks: seriesBooks(
-        values.title ?? "",
-        values.coverUrl || shownEdition?.coverUrl || "",
+        translation?.title || (values.title ?? ""),
+        translation?.coverUrl ||
+          values.coverUrl ||
+          shownEdition?.coverUrl ||
+          "",
       ),
       title: values.title ?? "",
       subtitle: values.subtitle ?? "",
@@ -445,6 +457,7 @@ function bookForm(
         .read()
         .filter((r) => r.seriesId)
         .map((r) => ({ name: r.name, position: r.position })),
+      language: values.language || (book?.editions[0]?.language ?? ""),
       firstPublishedDate: values.firstPublishedDate ?? "",
       coverUrl: values.coverUrl ?? "",
       description: description.read(),
@@ -478,7 +491,7 @@ function bookForm(
       els.title,
       els.subtitle,
       authors.el,
-      h("div", { class: "row" }, els.firstPublishedDate),
+      h("div", { class: "row" }, els.language, els.firstPublishedDate),
       h(
         "div",
         { class: "with-cover" },
@@ -701,6 +714,8 @@ interface EditionBase {
  * [keys] (and its description) show as placeholder text in empty fields and
  * are used unless something else is typed. Edition 1 on the add page takes
  * the book's; other editions take Edition 1's. Fields are never filled in.
+ * An edition in another language than [base] can't use its details: one in
+ * the original language takes the book's, a translation only the cover.
  */
 interface EditionLink {
   book: () => EditionBase;
@@ -712,17 +727,20 @@ interface EditionLink {
   note: string;
   /** Saved even when nothing is typed (Edition 1 is the book's own). */
   keep?: boolean;
-  /**
-   * The book's original language. Translators are asked for only when the
-   * edition's differs; absent for the original itself (Edition 1).
-   */
-  original?: () => string;
+  /** The book's original language; an edition in another is a translation. */
+  original: () => string;
 }
 
 /** Left empty when the same as the book's: the app shows the book's then. */
 const FALLBACK_KEYS = ["title", "subtitle", "coverUrl"];
 /** Edition 1 shows the book's for these. */
-const BOOK_KEYS = ["title", "subtitle", "coverUrl", "publishedDate"];
+const BOOK_KEYS = [
+  "title",
+  "subtitle",
+  "coverUrl",
+  "publishedDate",
+  "language",
+];
 /** Shown as placeholders, and used when left empty, on other new editions. */
 const PLACEHOLDER_KEYS = [
   "title",
@@ -780,13 +798,6 @@ function editionInputs(
     initial: storedDoc(edition?.descriptionRich, edition?.description),
   });
   const descriptionBefore = description.read();
-  const coverBox = coverPreview(
-    controls.coverUrl as HTMLInputElement,
-    () =>
-      link.keys.includes("coverUrl") ? (link.base().values.coverUrl ?? "") : "",
-    touch,
-  );
-
   // Audio has a length and narrators instead of pages; Amazon has ASINs.
   const format = controls.format as HTMLSelectElement;
   const isAudio = () => isAudioFormat(format.value);
@@ -806,28 +817,50 @@ function editionInputs(
   const language = () =>
     languageSelect.value ||
     (link.keys.includes("language") ? (link.base().values.language ?? "") : "");
-  const translated = () => isTranslation(language(), link.original?.() ?? "");
-  const showTranslators = () => {
-    els.translators!.hidden = !translated();
+  const translated = () => isTranslation(language(), link.original());
+
+  /** Whose details empty fields show and use, and which ones. */
+  const source = (): { base: EditionBase; keys: readonly string[] } => {
+    const base = link.base();
+    if (!isTranslation(language(), base.values.language ?? ""))
+      return { base, keys: link.keys };
+    const book = link.book();
+    return translated()
+      ? { base: { ...book, description: [] }, keys: ["coverUrl"] }
+      : { base: book, keys: link.keys.filter((k) => BOOK_KEYS.includes(k)) };
   };
-  languageSelect.addEventListener("change", showTranslators);
-  showTranslators();
+  const coverBox = coverPreview(
+    controls.coverUrl as HTMLInputElement,
+    () =>
+      source().keys.includes("coverUrl")
+        ? (source().base.values.coverUrl ?? "")
+        : "",
+    touch,
+  );
+  const note = h("p", { class: "edition-note" });
 
   /** Brings the placeholder text up to date with what it shows. */
   const sync = () => {
-    const base = link.base();
+    const { base, keys } = source();
     for (const key of PLACEHOLDER_KEYS) {
-      const shown = link.keys.includes(key) ? (base.values[key] ?? "") : "";
+      // "Same as Edition 1" stays on offer whatever language is picked.
+      const from = key === "language" ? link.base() : base;
+      const used = key === "language" ? link.keys : keys;
+      const shown = used.includes(key) ? (from.values[key] ?? "") : "";
       const changed = showPlaceholder(controls[key]!, shown, link.from);
       if (changed && key === "coverUrl")
         coverBox.dispatchEvent(new Event("refresh"));
     }
     description.setPlaceholder(plainText(base.description));
-    showTranslators();
+    els.translators!.hidden = !translated();
+    note.textContent = translated()
+      ? `Translated from ${languageLabel(link.original())}. Write this edition's details in ${languageLabel(language())}; the title is needed.`
+      : link.note;
   };
+  languageSelect.addEventListener("change", sync);
 
   const fieldsets = [
-    h("p", { class: "edition-note" }, link.note),
+    note,
     h("div", { class: "row" }, els.title, els.subtitle),
     h("div", { class: "row" }, els.format, els.asin, els.isbn, els.publisher),
     h(
@@ -870,8 +903,8 @@ function editionInputs(
   const effective = (): { values: Values; description: RichDocument } => {
     const v = typed();
     let doc = description.read();
-    const base = link.base();
-    for (const key of link.keys)
+    const { base, keys } = source();
+    for (const key of keys)
       if (!(v[key] ?? "").trim()) v[key] = base.values[key] ?? "";
     if (isAudio()) v.pageCount = "";
     if (isEmptyDoc(doc)) doc = base.description;
@@ -889,12 +922,19 @@ function editionInputs(
       | { ok: true; fields: Record<string, unknown> }
       | { ok: false; error: string; control?: Control } {
       const { values, description: doc } = effective();
-      // What equals the book's is left empty, so the book's shows.
+      if (translated() && !(values.title ?? "").trim())
+        return {
+          ok: false,
+          error: FORM_MESSAGES.translatedTitle,
+          control: controls.title,
+        };
+      // What equals the book's is left empty, so the book's shows. A
+      // translation keeps its own, even a title that's the same in both.
       const book = link.book();
-      for (const key of FALLBACK_KEYS)
+      for (const key of translated() ? ["coverUrl"] : FALLBACK_KEYS)
         if ((values[key] ?? "").trim() === (book.values[key] ?? "").trim())
           values[key] = "";
-      const ownDoc = sameDoc(doc, book.description) ? [] : doc;
+      const ownDoc = !translated() && sameDoc(doc, book.description) ? [] : doc;
       const built = buildEdition(values, initial, isNew);
       if (!built.ok)
         return {
@@ -934,6 +974,8 @@ function editionInputs(
         audioSeconds: (length.ok && length.value) || 0,
         coverUrl: v.coverUrl ?? "",
         description: doc,
+        translated: translated(),
+        translators: v.translators ?? "",
       };
     },
     /** For the next editions' greyed-out details. */
@@ -947,15 +989,28 @@ function editionInputs(
 function savedPreviews(
   book: ChapterBook | null,
   firstId: string | null | undefined,
+  original: string | undefined,
 ): PreviewEdition[] {
   const all = book?.editions ?? [];
   const first = all.find((e) => e.id === firstId) ?? all[0];
   return first
-    ? [first, ...all.filter((e) => e !== first)].map(previewOfEdition)
+    ? [first, ...all.filter((e) => e !== first)].map((e) =>
+        previewOfEdition(e, original || (all[0]!.language ?? "")),
+      )
     : [];
 }
 
-function previewOfEdition(e: ChapterEdition): PreviewEdition {
+/** The app shows an English edition first when there is one. */
+function englishFirst(all: PreviewEdition[]): PreviewEdition[] {
+  const english = all.filter((e) => e.language === "en");
+  const first =
+    all[0]?.language === "en"
+      ? all[0]
+      : (english.find((e) => e.pageCount) ?? english[0]);
+  return first ? [first, ...all.filter((e) => e !== first)] : all;
+}
+
+function previewOfEdition(e: ChapterEdition, original: string): PreviewEdition {
   return {
     title: e.title ?? "",
     subtitle: e.subtitle ?? "",
@@ -969,6 +1024,8 @@ function previewOfEdition(e: ChapterEdition): PreviewEdition {
     audioSeconds: e.audioDurationSec ?? 0,
     coverUrl: e.coverUrl ?? "",
     description: storedDoc(e.descriptionRich, e.description),
+    translated: isTranslation(e.language ?? "", original),
+    translators: editionValues(e).translators ?? "",
   };
 }
 
@@ -1019,7 +1076,9 @@ function draftEditions(
           base: () => first.inputs.asBase(),
           keys: PLACEHOLDER_KEYS,
           from: "Edition 1",
-          original: () => first.inputs.asBase().values.language ?? "",
+          original: () =>
+            book().values.language ||
+            (first.inputs.asBase().values.language ?? ""),
           note: "The grey placeholder text is Edition 1's details. It's used unless you type something else.",
         }
       : {
@@ -1027,6 +1086,7 @@ function draftEditions(
           base: book,
           keys: BOOK_KEYS,
           from: "the book",
+          original: () => book().values.language ?? "",
           keep: true,
           note: "The grey placeholder text is the book's details. It's used unless you type something else, so type here only what's different for this edition.",
         };
@@ -1068,7 +1128,7 @@ function draftEditions(
       h(
         "p",
         { class: "hint" },
-        "One for each format, ISBN or translation: paperback, hardcover, ebook, audiobook. Edition 1 shows the book's details as placeholder text; the others show Edition 1's. Type only what's different. An added edition left empty is skipped.",
+        "One for each format, ISBN or translation: paperback, hardcover, ebook, audiobook. Edition 1 shows the book's details as placeholder text; the others show Edition 1's. Type only what's different. An edition in another language than the book starts empty and needs its own title. An added edition left empty is skipped.",
       ),
       list,
       addButton,
@@ -1244,8 +1304,10 @@ function editionForm(
   cancel: () => void,
 ): HTMLFormElement {
   const isNew = edition === null;
+  const original = book.language ?? book.editions[0]?.language ?? "";
   const bookBase: EditionBase = {
     values: {
+      language: original,
       title: book.title,
       subtitle: book.subtitle ?? "",
       coverUrl: book.coverUrl ?? "",
@@ -1258,22 +1320,26 @@ function editionForm(
   const lead =
     book.editions.find((e) => e.id === book.defaultEditionId) ??
     book.editions[0];
+  // A translation has its own details, not the book's.
+  const under = isTranslation(lead?.language ?? "", original)
+    ? { values: { coverUrl: bookBase.values.coverUrl! }, description: [] }
+    : bookBase;
+  const fromLead = (key: "title" | "subtitle" | "coverUrl" | "publishedDate") =>
+    lead?.[key] || ((under.values as Values)[key] ?? "");
   const leadBase: EditionBase = {
     values: {
-      title: lead?.title || bookBase.values.title!,
-      subtitle: lead?.subtitle || bookBase.values.subtitle!,
-      coverUrl: lead?.coverUrl || bookBase.values.coverUrl!,
-      publishedDate: lead?.publishedDate || bookBase.values.publishedDate!,
+      title: fromLead("title"),
+      subtitle: fromLead("subtitle"),
+      coverUrl: fromLead("coverUrl"),
+      publishedDate: fromLead("publishedDate"),
       publisher: lead?.publisher ?? "",
       pageCount: lead?.pageCount ? String(lead.pageCount) : "",
-      language: lead?.language ?? "",
+      language: lead?.language || original,
     },
-    description: lead
-      ? storedDoc(lead.descriptionRich, lead.description)
-      : bookBase.description,
+    description: lead ? storedDoc(lead.descriptionRich, lead.description) : [],
   };
   if (leadBase.description.length === 0)
-    leadBase.description = bookBase.description;
+    leadBase.description = under.description;
   const inputs = editionInputs(
     `ed-${edition?.id ?? "new"}`,
     edition,
@@ -1283,7 +1349,7 @@ function editionForm(
       base: () => (isNew ? leadBase : bookBase),
       keys: isNew ? PLACEHOLDER_KEYS : FALLBACK_KEYS,
       from: isNew ? "the main edition" : "the book",
-      original: () => book.language ?? book.editions[0]?.language ?? "",
+      original: () => original,
       note: isNew
         ? "The grey placeholder text is the main edition's details. It's used unless you type something else."
         : "The grey placeholder text is the book's details. Leave a field empty to keep the book's.",

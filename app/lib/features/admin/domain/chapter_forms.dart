@@ -10,7 +10,16 @@ import 'chapter_catalogue.dart';
 /// fields as `null` (lists as `[]`).
 
 /// Why a form can't be saved.
-enum FormError { required, wholeNumber, date, link, seriesNumber, seriesNotChosen, audioLength }
+enum FormError {
+  required,
+  translatedTitle,
+  wholeNumber,
+  date,
+  link,
+  seriesNumber,
+  seriesNotChosen,
+  audioLength,
+}
 
 @immutable
 sealed class FormOutcome {
@@ -152,6 +161,7 @@ class BookDraft {
   const BookDraft({
     this.title = '',
     this.subtitle = '',
+    this.language = '',
     this.firstPublishedDate = '',
     this.coverUrl = '',
     this.description = '',
@@ -166,6 +176,7 @@ class BookDraft {
   factory BookDraft.of(ChapterBook b) => BookDraft(
     title: b.title,
     subtitle: b.subtitle ?? '',
+    language: b.language ?? '',
     firstPublishedDate: b.firstPublishedDate ?? '',
     coverUrl: b.coverUrl ?? '',
     description: b.description ?? '',
@@ -179,6 +190,9 @@ class BookDraft {
 
   final String title;
   final String subtitle;
+
+  /// The original language, which the title and description are in.
+  final String language;
   final String firstPublishedDate;
   final String coverUrl;
 
@@ -227,6 +241,7 @@ FormOutcome buildBookFields(
   final problem =
       _put(out, 'title', now.title, before?.title, required: true) ??
       _put(out, 'subtitle', now.subtitle, before?.subtitle) ??
+      _put(out, 'language', now.language, before?.language) ??
       _put(
         out,
         'firstPublishedDate',
@@ -402,7 +417,7 @@ class EditionDraft {
 
 /// Whether an edition in [language] is a translation of a book first
 /// published in [original]: both known and different. Only then does the
-/// form ask for translators.
+/// form ask for translators, and for its own title.
 bool isTranslation(String? language, String? original) {
   final a = language?.trim().toLowerCase() ?? '';
   final b = original?.trim().toLowerCase() ?? '';
@@ -447,7 +462,7 @@ FormOutcome buildEditionFields(EditionDraft now, {EditionDraft? before, bool tra
 }
 
 /// Edition 1 shows the book's for these when left empty.
-const editionBookKeys = {'title', 'subtitle', 'coverUrl', 'publishedDate'};
+const editionBookKeys = {'title', 'subtitle', 'coverUrl', 'publishedDate', 'language'};
 
 /// Other new editions show Edition 1's for these when left empty.
 const editionFirstKeys = {
@@ -488,8 +503,51 @@ EditionDraft bookAsEdition(BookDraft b) => EditionDraft(
   subtitle: b.subtitle,
   coverUrl: b.coverUrl,
   publishedDate: b.firstPublishedDate,
+  language: b.language,
   description: b.description,
 );
+
+/// Whose details [d] shows greyed out, and for which fields: [base]'s for
+/// [keys], unless [d] is in another language than [base]. Then one in the
+/// [original] language takes the book's, and a translation only the cover.
+({EditionDraft base, Set<String> keys, bool translated}) editionSource(
+  EditionDraft d, {
+  required EditionDraft base,
+  required Set<String> keys,
+  required EditionDraft book,
+  required String? original,
+}) {
+  final language = d.language.isEmpty && keys.contains('language') ? base.language : d.language;
+  final translated = isTranslation(language, original);
+  if (!isTranslation(language, base.language)) {
+    return (base: base, keys: keys, translated: translated);
+  }
+  return translated
+      ? (base: EditionDraft(coverUrl: book.coverUrl), keys: const {'coverUrl'}, translated: true)
+      : (base: book, keys: keys.intersection(editionBookKeys), translated: false);
+}
+
+/// [d]'s fields to send once its empty ones take what they show (see
+/// [editionSource]). A translation needs its own title.
+FormOutcome _editionFrom(
+  EditionDraft d, {
+  required EditionDraft base,
+  required Set<String> keys,
+  required EditionDraft book,
+  required String? original,
+  EditionDraft? before,
+}) {
+  final from = editionSource(d, base: base, keys: keys, book: book, original: original);
+  final full = withFallbacks(d, from.base, from.keys);
+  if (from.translated && full.title.trim().isEmpty) {
+    return const FormProblem(FormError.translatedTitle, 'title');
+  }
+  return buildEditionFields(
+    withoutBooks(full, book, translated: from.translated),
+    before: before,
+    translated: from.translated,
+  );
+}
 
 /// [d] with its empty [keys] (and description) taken from [base]: what
 /// the form shows greyed out and uses unless something else is typed.
@@ -504,20 +562,36 @@ EditionDraft withFallbacks(EditionDraft d, EditionDraft base, Set<String> keys) 
 }
 
 /// [d] with what equals the book's (title, subtitle, cover, description)
-/// left empty, so the app shows the book's.
-EditionDraft withoutBooks(EditionDraft d, EditionDraft book) {
-  for (final k in const ['title', 'subtitle', 'coverUrl']) {
+/// left empty, so the app shows the book's. A translation keeps all but the
+/// cover, even a title that's the same in both languages.
+EditionDraft withoutBooks(EditionDraft d, EditionDraft book, {bool translated = false}) {
+  for (final k in [
+    if (!translated) ...['title', 'subtitle'],
+    'coverUrl',
+  ]) {
     if (_t(_get(d, k)) == _t(_get(book, k))) d = _with(d, k, '');
   }
-  if (_t(d.description) == _t(book.description)) d = d.copyWith(description: '');
+  if (!translated && _t(d.description) == _t(book.description)) d = d.copyWith(description: '');
   return d;
 }
 
 /// What new edition [index] is once its empty fields take what they show:
 /// the book's for Edition 1, Edition 1's for the others.
-EditionDraft effectiveDraft(List<EditionDraft> drafts, int index, BookDraft book) => index == 0
-    ? withFallbacks(drafts[0], bookAsEdition(book), editionBookKeys)
-    : withFallbacks(drafts[index], effectiveDraft(drafts, 0, book), editionFirstKeys);
+EditionDraft effectiveDraft(List<EditionDraft> drafts, int index, BookDraft book) {
+  final own = bookAsEdition(book);
+  final from = editionSource(
+    drafts[index],
+    base: index == 0 ? own : effectiveDraft(drafts, 0, book),
+    keys: index == 0 ? editionBookKeys : editionFirstKeys,
+    book: own,
+    original: index == 0 ? book.language : originalLanguageOf(drafts, book),
+  );
+  return withFallbacks(drafts[index], from.base, from.keys);
+}
+
+/// The new book's original language: the one picked, else Edition 1's.
+String originalLanguageOf(List<EditionDraft> drafts, BookDraft book) =>
+    book.language.isEmpty ? drafts.first.language : book.language;
 
 /// A saved book as the base its editions fall back to.
 EditionDraft savedBookAsEdition(ChapterBook b) => EditionDraft(
@@ -525,6 +599,7 @@ EditionDraft savedBookAsEdition(ChapterBook b) => EditionDraft(
   subtitle: b.subtitle ?? '',
   coverUrl: b.coverUrl ?? '',
   publishedDate: b.firstPublishedDate ?? '',
+  language: b.originalLanguage ?? '',
   description: b.description ?? '',
 );
 
@@ -534,20 +609,24 @@ EditionDraft mainEditionBase(ChapterBook b) {
   final lead = b.shownEdition;
   final book = savedBookAsEdition(b);
   if (lead == null) return book;
-  return withFallbacks(
-    EditionDraft(
-      title: lead.title ?? '',
-      subtitle: lead.subtitle ?? '',
-      coverUrl: lead.coverUrl ?? '',
-      publishedDate: lead.publishedDate ?? '',
-      publisher: lead.publisher ?? '',
-      pageCount: lead.pageCount?.toString() ?? '',
-      language: lead.language ?? '',
-      description: lead.description ?? '',
-    ),
-    book,
-    editionBookKeys,
+  final draft = EditionDraft(
+    title: lead.title ?? '',
+    subtitle: lead.subtitle ?? '',
+    coverUrl: lead.coverUrl ?? '',
+    publishedDate: lead.publishedDate ?? '',
+    publisher: lead.publisher ?? '',
+    pageCount: lead.pageCount?.toString() ?? '',
+    language: lead.language ?? '',
+    description: lead.description ?? '',
   );
+  final from = editionSource(
+    draft,
+    base: book,
+    keys: editionBookKeys,
+    book: book,
+    original: b.originalLanguage,
+  );
+  return withFallbacks(draft, from.base, from.keys);
 }
 
 /// An edition of a saved book: a new one ([before] null) uses the main
@@ -555,26 +634,33 @@ EditionDraft mainEditionBase(ChapterBook b) {
 FormOutcome buildSavedEditionFields(ChapterBook book, EditionDraft now, {EditionDraft? before}) {
   final base = before == null ? mainEditionBase(book) : savedBookAsEdition(book);
   final keys = before == null ? editionFirstKeys : const {'title', 'subtitle', 'coverUrl'};
-  final d = withoutBooks(withFallbacks(now, base, keys), savedBookAsEdition(book));
-  return buildEditionFields(
-    d,
+  return _editionFrom(
+    now,
+    base: base,
+    keys: keys,
+    book: savedBookAsEdition(book),
+    original: book.originalLanguage,
     before: before,
-    translated: isTranslation(d.language, book.originalLanguage),
   );
 }
 
 /// A new book's `editions`: Edition 1 always, the others unless blank.
 /// What equals the book's (title, subtitle, cover, description) is left
-/// out, so the app shows the book's. Edition 1 is the original, so only
-/// other editions in another language keep translators. Problems name
+/// out, so the app shows the book's; editions in another language than the
+/// original have their own (see [editionSource]). Problems name
 /// `edition<N>.<field>`.
 FormOutcome buildDraftEditions(List<EditionDraft> drafts, BookDraft book) {
-  final original = effectiveDraft(drafts, 0, book).language;
+  final own = bookAsEdition(book);
   final out = <Map<String, Object?>>[];
   for (var i = 0; i < drafts.length; i++) {
     if (i > 0 && drafts[i].isBlank) continue;
-    final d = withoutBooks(effectiveDraft(drafts, i, book), bookAsEdition(book));
-    final built = buildEditionFields(d, translated: i > 0 && isTranslation(d.language, original));
+    final built = _editionFrom(
+      drafts[i],
+      base: i == 0 ? own : effectiveDraft(drafts, 0, book),
+      keys: i == 0 ? editionBookKeys : editionFirstKeys,
+      book: own,
+      original: i == 0 ? book.language : originalLanguageOf(drafts, book),
+    );
     if (built is FormProblem) return FormProblem(built.error, 'edition$i.${built.field}');
     out.add((built as FormFields).fields);
   }

@@ -32,6 +32,9 @@ export interface PreviewEdition {
   audioSeconds: number;
   coverUrl: string;
   description: RichDocument;
+  /** In another language than the book's original, with its own details. */
+  translated: boolean;
+  translators: string;
 }
 
 export interface PreviewData {
@@ -39,6 +42,8 @@ export interface PreviewData {
   subtitle: string;
   authors: string[];
   series: { name: string; position: string }[];
+  /** The original language, which the title and description are in. */
+  language: string;
   firstPublishedDate: string;
   coverUrl: string;
   description: RichDocument;
@@ -70,8 +75,8 @@ export function phonePreview(): PhonePreview {
     label: "Preview of the book page in the app",
     caption:
       "As readers see it before adding the book. Updates as you type; colours come from the cover, as in the app.",
-    render: (d, open, toggle) => page(d, open, toggle),
-    tint: coverOf,
+    render: (d, open, toggle) => page(d, inEdition(d), open, toggle),
+    tint: (d) => coverOf(inEdition(d)),
   });
 }
 
@@ -192,6 +197,19 @@ export function withPreview(
 
 // ─── The page ───
 
+/** [d] with the shown edition's own details when it's a translation. */
+function inEdition(d: PreviewData): PreviewData {
+  const e = d.edition;
+  if (!e?.translated) return d;
+  return {
+    ...d,
+    title: e.title.trim() || d.title,
+    subtitle: e.subtitle,
+    description: e.description,
+    coverUrl: e.coverUrl.trim() || d.coverUrl,
+  };
+}
+
 /** The app shows the book's cover, else the first edition's (as saved). */
 function coverOf(d: PreviewData): string {
   const url = d.coverUrl.trim() || d.edition?.coverUrl.trim() || "";
@@ -201,6 +219,7 @@ function coverOf(d: PreviewData): string {
 export type Part = HTMLElement | SVGElement | false | "" | null | undefined;
 
 function page(
+  original: PreviewData,
   d: PreviewData,
   open: Open,
   toggle: (key: string) => void,
@@ -300,6 +319,11 @@ function page(
         fact("ISBN", e?.isbn.replace(/[\s-]/g, "")),
         fact("Format", e ? formatName(e.format) : ""),
         fact("Language", languageName(e?.language.trim() ?? "")),
+        e?.translated && [
+          fact("Translated by", e.translators.trim()),
+          fact("Original title", original.title.trim()),
+          fact("Original language", languageName(original.language)),
+        ],
       ),
       d.editions.length > 0 && [
         heading("Editions"),

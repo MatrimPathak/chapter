@@ -33,12 +33,24 @@ bool isManualWork(String workId) => workId.startsWith('manual-');
 /// the catalog doesn't list.
 CatalogEdition editionForIsbn(CatalogWork work, String isbn13) =>
     editionWithIsbn(work.editions, isbn13) ??
-    CatalogEdition(
-      id: isbnEditionId(isbn13),
-      workId: work.id,
-      isbn13: isbn13,
-      pageCount: work.pageCount,
+    _inShownLanguage(
+      CatalogEdition(
+        id: isbnEditionId(isbn13),
+        workId: work.id,
+        isbn13: isbn13,
+        pageCount: work.pageCount,
+      ),
+      work,
     );
+
+/// A copy the catalogue doesn't list, of a book with a translation: taken to
+/// be in the language the book is shown in, not the original one.
+CatalogEdition _inShownLanguage(CatalogEdition e, CatalogWork work) {
+  final shown = work.originalTitle == null ? null : work.defaultEdition;
+  return shown == null
+      ? e
+      : e.copyWith(language: shown.language, text: shown.text, translators: shown.translators);
+}
 
 /// The reader's copy as the book page shows it: their record wins, and the
 /// catalog fills in what it doesn't keep (published date, language).
@@ -51,6 +63,26 @@ CatalogEdition editionFromUser(UserEdition u, {CatalogEdition? catalog}) =>
       pageCount: u.effectivePageCount ?? catalog?.pageCount,
       audioDurationSec: u.effectiveAudioDuration ?? catalog?.audioDurationSec,
     );
+
+/// The reader's copy as Chapter's catalogue describes it: the catalogue wins,
+/// except for a length the reader corrected, and their record fills the gaps.
+CatalogEdition editionFromChapter(UserEdition u, CatalogWork work) {
+  final isbn = u.isbn13;
+  final catalog =
+      work.editions.where((e) => e.id == u.editionId).firstOrNull ??
+      (isbn == null ? null : editionWithIsbn(work.editions, isbn));
+  final own = editionFromUser(u, catalog: catalog);
+  final mine = catalog == null ? _inShownLanguage(own, work) : own;
+  return mine.copyWith(
+    id: u.editionId,
+    format: catalog?.format ?? mine.format,
+    isbn13: catalog?.isbn13 ?? mine.isbn13,
+    publisher: catalog?.publisher ?? mine.publisher,
+    coverUrl: catalog?.coverUrl ?? work.coverUrl ?? mine.coverUrl,
+    pageCount: u.pageCountOverride ?? catalog?.pageCount ?? mine.pageCount,
+    audioDurationSec: u.audioDurationOverride ?? catalog?.audioDurationSec ?? mine.audioDurationSec,
+  );
+}
 
 /// The book page for a book added by hand, built from the library.
 CatalogWork manualWork(LibraryEntry entry, List<UserEdition> editions) => CatalogWork(

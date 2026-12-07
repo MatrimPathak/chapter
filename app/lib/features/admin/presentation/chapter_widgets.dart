@@ -59,6 +59,7 @@ class CatalogueField extends StatelessWidget {
 /// The words for a [FormError] on [field].
 String formErrorText(AppLocalizations l10n, FormError error, String field) => switch (error) {
   FormError.required => field.endsWith('title') ? l10n.adminTitleNeeded : l10n.adminNameNeeded,
+  FormError.translatedTitle => l10n.adminTranslatedTitleNeeded,
   FormError.wholeNumber => l10n.adminInvalidNumber,
   FormError.date => l10n.adminInvalidDate,
   FormError.link => l10n.adminInvalidLink,

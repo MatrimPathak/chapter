@@ -776,6 +776,55 @@ describe("ChapterCatalogService", () => {
       });
     });
 
+    it("needs a title on an edition in another language than the original", async () => {
+      const needed = /needs its own title/;
+      await expect(
+        add({
+          title: "Män som hatar kvinnor",
+          language: "sv",
+          editions: [{ language: "en" }],
+        }),
+      ).rejects.toThrow(needed);
+      const book = await add({ title: "Männen", language: "sv" });
+      const save = (title?: string) =>
+        chapter.saveEdition(ADMIN, book.id, undefined, {
+          language: "en",
+          title,
+        });
+      await expect(save()).rejects.toThrow(needed);
+      expect((await save("The Men")).editions).toHaveLength(1);
+    });
+
+    it("keeps an English edition's details when the book becomes Swedish", async () => {
+      const book = await add({
+        title: "The Girl",
+        subtitle: "A novel",
+        description: "A missing girl.",
+        coverUrl: "https://example.com/en.jpg",
+        editions: [{ language: "en" }, { language: "sv", title: "Flickan" }],
+      });
+      const now = await chapter.upsertBook(ADMIN, book.id, {
+        title: "Män som hatar kvinnor",
+        subtitle: null,
+        description: "En flicka.",
+        language: "sv",
+      });
+      expect(now).toMatchObject({
+        title: "Män som hatar kvinnor",
+        language: "sv",
+      });
+      expect(now.editions[0]).toMatchObject({
+        title: "The Girl",
+        subtitle: "A novel",
+        description: "A missing girl.",
+        coverUrl: "https://example.com/en.jpg",
+      });
+      expect(now.editions[1]).toMatchObject({
+        title: "Flickan",
+        description: null,
+      });
+    });
+
     it("takes a new book's pages, language and cover from its first edition", async () => {
       const book = await add({
         title: "Dune",
@@ -786,7 +835,7 @@ describe("ChapterCatalogService", () => {
             language: "en",
             coverUrl: "https://example.com/dune.jpg",
           },
-          { format: "ebook", pageCount: 600, language: "fr" },
+          { format: "ebook", pageCount: 600, language: "fr", title: "Dune" },
         ],
       });
       expect(book).toMatchObject({

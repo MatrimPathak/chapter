@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../../catalog/domain/catalog_models.dart' show ShelfDetails;
 import '../../progress/domain/progress_mapper.dart';
 
 /// Shelf status of a work in the user's library (docs/03 §5).
@@ -80,6 +81,22 @@ class BookSummary {
 
   String get authorLine => authorNames.join(', ');
 
+  /// These details as Chapter's catalogue has them, for showing only. The
+  /// page count stays: progress is counted in the reader's own copy. So does
+  /// the series id, which the shelf's series are grouped by.
+  BookSummary shownAs(ShelfDetails d) => BookSummary(
+    title: d.title,
+    subtitle: d.subtitle,
+    authorNames: d.authors.isEmpty ? authorNames : d.authors,
+    coverUrl: d.coverUrl ?? coverUrl,
+    pageCount: pageCount,
+    seriesId: seriesId,
+    seriesName: d.seriesName ?? seriesName,
+    seriesPosition: d.seriesName == null ? seriesPosition : d.seriesPosition,
+    genres: d.genres.isEmpty ? genres : d.genres,
+    firstPublishedYear: d.firstPublishedYear ?? firstPublishedYear,
+  );
+
   Map<String, Object?> toFields() => {
     LibraryFields.title: _trim(title, 500),
     LibraryFields.subtitle: _trimOrNull(subtitle, 500),
@@ -140,6 +157,25 @@ class LibraryEntry {
   /// 0.5–5 in half stars, or `null`.
   final double? rating;
   final String? review;
+
+  /// This entry showing Chapter's details, when [details] has the book.
+  LibraryEntry shownWith(Map<String, ShelfDetails> details) {
+    final d = details[workId];
+    if (d == null) return this;
+    return LibraryEntry(
+      workId: workId,
+      status: status,
+      book: book.shownAs(d),
+      addedAt: addedAt,
+      statusChangedAt: statusChangedAt,
+      isWishlist: isWishlist,
+      isFavorite: isFavorite,
+      activeEditionId: activeEditionId,
+      activeReadThroughId: activeReadThroughId,
+      rating: rating,
+      review: review,
+    );
+  }
 
   /// On the reader's shelves. A book only on the wishlist (to buy, not
   /// added yet) has no status and isn't in the library.

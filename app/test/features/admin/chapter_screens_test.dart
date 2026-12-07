@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:chapter/app/providers.dart';
 import 'package:chapter/app/router/routes.dart';
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/admin/data/admin_repository.dart';
@@ -87,6 +88,7 @@ Future<void> pumpAdmin(WidgetTester tester, FakeCatalogRemote remote, String loc
         retry: (_, _) => null,
         overrides: [
           adminRepositoryProvider.overrideWithValue(AdminRepository(remote)),
+          catalogRepositoryProvider.overrideWithValue(FakeCatalogRepository()),
           isAdminProvider.overrideWith((ref) async => true),
         ],
         child: MaterialApp.router(
@@ -152,6 +154,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(on(), isTrue);
     expect(find.byType(SnackBar), findsOneWidget);
+  });
+
+  testWidgets('a setting that will not load says why, and trying again shows the result', (
+    tester,
+  ) async {
+    var code = 'not-found';
+    remote.handlers['adminCatalogSource'] = (_) =>
+        code.isEmpty ? {'source': 'chapter'} : throw CatalogRemoteException(code);
+    await pumpAdmin(tester, remote, AppRoutes.admin);
+    expect(find.textContaining('Deploy the latest functions'), findsOneWidget);
+
+    code = 'unavailable';
+    final retry = find.descendant(
+      of: find.byKey(const Key('admin-use-chapter-error')),
+      matching: find.byType(TextButton),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn’t load this setting.'), findsOneWidget);
+    expect(find.text('Still couldn’t load this setting.'), findsOneWidget);
+
+    code = '';
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('admin-use-chapter'))).value, isTrue);
   });
 
   testWidgets('Admin shows your books, authors and series with their counts', (tester) async {
@@ -355,6 +382,7 @@ void main() {
     expect(translators1, findsNothing); // same language as Edition 1
     await setLanguage(1, 'French');
     expect(translators1, findsOneWidget);
+    expect(find.textContaining('Translated from English'), findsOneWidget);
   });
 
   testWidgets('descriptions grow with their text', (tester) async {

@@ -248,6 +248,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
   late List<String> _moods = [...?_before?.moods];
   late List<SeriesRowDraft> _series = [...?_before?.series];
   late String? _defaultEdition = _before?.defaultEditionId;
+  late String _language = _before?.language ?? '';
 
   /// The add page's editions.
   final List<EditionDraft> _drafts = [const EditionDraft()];
@@ -293,6 +294,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
   BookDraft get _draft => BookDraft(
     title: _title.text,
     subtitle: _subtitle.text,
+    language: _language,
     firstPublishedDate: _published.text,
     coverUrl: _cover.text,
     description: _description.text,
@@ -424,6 +426,14 @@ class _BookFormState extends ConsumerState<_BookForm> {
             authors: _authors,
             onAdd: enabled ? () => unawaited(_pickAuthor()) : null,
             onRemove: (a) => setState(() => _authors = [..._authors]..remove(a)),
+          ),
+          _LanguageField(
+            id: 'language',
+            label: l10n.adminOriginalLanguage,
+            helper: l10n.adminOriginalLanguageHint,
+            emptyLabel: l10n.adminLanguageNotSet,
+            value: _language,
+            onChanged: enabled ? (v) => setState(() => _language = v) : null,
           ),
           CatalogueField(
             id: 'firstPublishedDate',
@@ -630,18 +640,16 @@ class _BookFormState extends ConsumerState<_BookForm> {
                       ),
                   ],
                 ),
-                Text(
-                  i == 0 ? l10n.adminEditionFirstNote : l10n.adminEditionOtherNote,
-                  style: context.textTheme.bodySmall,
-                ),
-                const SizedBox(height: ChapterSpacing.md),
                 EditionFields(
                   key: ValueKey('draft-${_draftIds[i]}'),
                   prefix: 'edition$i',
                   initial: _drafts[i],
                   shown: i == 0 ? bookAsEdition(book) : effectiveDraft(_drafts, 0, book),
                   shownKeys: i == 0 ? editionBookKeys : editionFirstKeys,
-                  originalLanguage: i == 0 ? null : effectiveDraft(_drafts, 0, book).language,
+                  note: i == 0 ? l10n.adminEditionFirstNote : l10n.adminEditionOtherNote,
+                  shownFrom: i == 0 ? l10n.adminFromBook : l10n.adminFromEditionOne,
+                  book: bookAsEdition(book),
+                  originalLanguage: i == 0 ? book.language : originalLanguageOf(_drafts, book),
                   title: _title.text,
                   enabled: !_saving,
                   onChanged: (d) {
@@ -737,17 +745,63 @@ class _AuthorsField extends StatelessWidget {
   }
 }
 
+/// A language picked from a list, English first; '' is [emptyLabel].
+class _LanguageField extends StatelessWidget {
+  const _LanguageField({
+    required this.id,
+    required this.label,
+    required this.emptyLabel,
+    required this.value,
+    required this.onChanged,
+    this.helper,
+  });
+
+  final String id;
+  final String label;
+  final String emptyLabel;
+  final String? helper;
+  final String value;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    String nameOf(String code) => languageName(code) ?? code;
+    final codes = {...knownLanguageCodes, if (value.isNotEmpty) value}.toList()
+      ..sort((a, b) => nameOf(a).compareTo(nameOf(b)));
+    codes
+      ..remove('en')
+      ..insert(0, 'en');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+      child: DropdownButtonFormField<String>(
+        key: ValueKey('chapter-field-$id'),
+        initialValue: value,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 3),
+        items: [
+          DropdownMenuItem(value: '', child: Text(emptyLabel)),
+          for (final code in codes) DropdownMenuItem(value: code, child: Text(nameOf(code))),
+        ],
+        onChanged: onChanged == null ? null : (v) => onChanged!(v ?? ''),
+      ),
+    );
+  }
+}
+
 /// One edition's fields, shared by the add page's editions and the edition
 /// screen. Empty fields in [shownKeys] show [shown]'s value as their hint
-/// (what the edition uses unless something else is typed).
+/// (what the edition uses unless something else is typed); one in another
+/// language shows [editionSource]'s instead.
 class EditionFields extends StatefulWidget {
   const EditionFields({
     required this.prefix,
     required this.initial,
     required this.onChanged,
     super.key,
-    this.shown,
+    this.shown = const EditionDraft(),
     this.shownKeys = const {},
+    this.book = const EditionDraft(),
+    this.note,
     this.title = '',
     this.enabled = true,
     this.originalLanguage,
@@ -759,12 +813,17 @@ class EditionFields extends StatefulWidget {
   /// Whose details [shown] are, for the language list ("Edition 1").
   final String? shownFrom;
 
-  /// The book's original language; translators are asked for only when
-  /// this edition's differs. `null` for the original itself.
+  /// The book's original language; an edition in another is a translation.
   final String? originalLanguage;
   final EditionDraft initial;
-  final EditionDraft? shown;
+  final EditionDraft shown;
   final Set<String> shownKeys;
+
+  /// The book's own details.
+  final EditionDraft book;
+
+  /// What empty fields use; a translation says what it needs instead.
+  final String? note;
   final String title;
   final bool enabled;
   final ValueChanged<EditionDraft> onChanged;
@@ -823,10 +882,17 @@ class _EditionFieldsState extends State<EditionFields> {
 
   void _changed() => widget.onChanged(_draft);
 
+  ({EditionDraft base, Set<String> keys, bool translated}) get _source => editionSource(
+    _draft,
+    base: widget.shown,
+    keys: widget.shownKeys,
+    book: widget.book,
+    original: widget.originalLanguage,
+  );
+
   /// The hint for [key]: what the edition shows when it's left empty.
   String? _shown(String key, String? hint) {
-    final s = widget.shown;
-    if (s == null) return hint;
+    final (base: s, :keys, translated: _) = _source;
     final v = switch (key) {
       'title' => s.title,
       'subtitle' => s.subtitle,
@@ -837,7 +903,7 @@ class _EditionFieldsState extends State<EditionFields> {
       'description' => s.description,
       _ => '',
     };
-    final uses = key == 'description' || widget.shownKeys.contains(key);
+    final uses = key == 'description' || keys.contains(key);
     return uses && v.trim().isNotEmpty ? v.trim() : hint;
   }
 
@@ -857,16 +923,15 @@ class _EditionFieldsState extends State<EditionFields> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isAudio = isAudioFormat(_format);
-    final shownLanguage = widget.shownKeys.contains('language') ? widget.shown?.language ?? '' : '';
-    final translated = isTranslation(
-      _language.isEmpty ? shownLanguage : _language,
-      widget.originalLanguage,
-    );
-    final languages = {...knownLanguageCodes, if (_language.isNotEmpty) _language}.toList()
-      ..sort((a, b) => (languageName(a) ?? a).compareTo(languageName(b) ?? b));
-    languages
-      ..remove('en')
-      ..insert(0, 'en');
+    final shownLanguage = widget.shownKeys.contains('language') ? widget.shown.language : '';
+    final (:base, :keys, :translated) = _source;
+    String nameOf(String code) => languageName(code) ?? code;
+    final note = translated
+        ? l10n.adminTranslationNote(
+            nameOf(widget.originalLanguage!),
+            nameOf(_language.isEmpty ? shownLanguage : _language),
+          )
+        : widget.note;
     Widget pair(Widget a, Widget b) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -878,6 +943,10 @@ class _EditionFieldsState extends State<EditionFields> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (note != null) ...[
+          Text(note, style: context.textTheme.bodySmall),
+          const SizedBox(height: ChapterSpacing.md),
+        ],
         _field('title', l10n.adminEditionTitle),
         _field('subtitle', l10n.adminEditionSubtitle),
         Padding(
@@ -916,35 +985,22 @@ class _EditionFieldsState extends State<EditionFields> {
               ? _field('audioLength', l10n.adminAudioLength, hint: l10n.adminAudioLengthHint)
               : _field('pageCount', l10n.adminPages, type: TextInputType.number),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-          child: DropdownButtonFormField<String>(
-            key: ValueKey('chapter-field-${widget.prefix}-language'),
-            initialValue: _language,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: l10n.adminLanguage),
-            items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(
-                  shownLanguage.isEmpty
-                      ? l10n.adminLanguageNotSet
-                      : l10n.adminLanguageSame(
-                          widget.shownFrom ?? l10n.adminFromEditionOne,
-                          languageName(shownLanguage) ?? shownLanguage,
-                        ),
+        _LanguageField(
+          id: '${widget.prefix}-language',
+          label: l10n.adminLanguage,
+          emptyLabel: shownLanguage.isEmpty
+              ? l10n.adminLanguageNotSet
+              : l10n.adminLanguageSame(
+                  widget.shownFrom ?? l10n.adminFromEditionOne,
+                  nameOf(shownLanguage),
                 ),
-              ),
-              for (final code in languages)
-                DropdownMenuItem(value: code, child: Text(languageName(code) ?? code)),
-            ],
-            onChanged: widget.enabled
-                ? (v) {
-                    setState(() => _language = v ?? '');
-                    _changed();
-                  }
-                : null,
-          ),
+          value: _language,
+          onChanged: widget.enabled
+              ? (v) {
+                  setState(() => _language = v);
+                  _changed();
+                }
+              : null,
         ),
         if (isAudio) _field('narrators', l10n.adminNarrators, hint: l10n.adminCommaHint),
         Row(
@@ -962,7 +1018,7 @@ class _EditionFieldsState extends State<EditionFields> {
             CoverPreview(
               controller: _c['coverUrl']!,
               title: widget.title,
-              fallback: widget.shownKeys.contains('coverUrl') ? widget.shown?.coverUrl : null,
+              fallback: keys.contains('coverUrl') ? base.coverUrl : null,
             ),
           ],
         ),
@@ -1122,13 +1178,10 @@ class _ChapterEditionScreenState extends ConsumerState<ChapterEditionScreen> {
       body: ListView(
         padding: const EdgeInsets.all(ChapterSpacing.gutter),
         children: [
-          Text(
-            edition == null ? l10n.adminEditionMainNote : l10n.adminEditionBookNote,
-            style: context.textTheme.bodySmall,
-          ),
-          const SizedBox(height: ChapterSpacing.md),
           EditionFields(
             prefix: 'edition',
+            note: edition == null ? l10n.adminEditionMainNote : l10n.adminEditionBookNote,
+            book: savedBookAsEdition(book),
             initial: _draft,
             // A new edition starts from the main one; an existing one only
             // falls back to the book's (as on the website).

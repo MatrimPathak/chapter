@@ -108,11 +108,22 @@ class FakeCatalogRepository implements CatalogRepository {
       onLookup?.call(isbn) ?? Result.ok(WorkLookup(work: work, editionId: 'e1'));
 
   @override
-  Future<Result<CatalogWork>> getWork(WorkTarget target) async => Result.ok(work);
+  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay = false}) async =>
+      Result.ok(work);
 
   @override
   Future<Result<CatalogAuthor>> getAuthor({String? authorId, ProviderRef? ref}) async =>
       author == null ? const Result.err(NotFoundFailure('no author')) : Result.ok(author!);
+
+  /// What shelfDetails answers, as if an admin uses Chapter's catalogue.
+  Map<String, ShelfDetails> shelf = const {};
+
+  @override
+  Future<Result<Map<String, ShelfDetails>>> shelfDetails(Map<String, String?> books) async =>
+      Result.ok({for (final id in books.keys) id: ?shelf[id]});
+
+  @override
+  Future<void> forgetLists() async {}
 
   /// What getCovers answers; [coversFailure] wins when set.
   CoverList covers = const CoverList();

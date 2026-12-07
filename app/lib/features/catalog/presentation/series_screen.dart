@@ -15,6 +15,7 @@ import '../domain/catalog_models.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
 import 'cover_palette.dart';
+import 'rich_text_view.dart';
 
 /// A series at a glance: its covers, author and facts (books, complete or
 /// ongoing, years, length, readers' rating), where the reader stands and
@@ -171,7 +172,7 @@ class _SeriesView extends ConsumerWidget {
         section(_Header(series: series, facts: facts, covers: covers)),
         if (facts.main.isNotEmpty)
           section(_ProgressCard(facts: facts, progress: progress, year: year)),
-        if (description != null) section(_About(text: description)),
+        if (description != null) section(_About(text: description, rich: series.descriptionRich)),
         section(
           ChapterSectionHeader(
             title: l10n.seriesReadingOrder,
@@ -390,9 +391,10 @@ class _ProgressCard extends StatelessWidget {
 }
 
 class _About extends StatefulWidget {
-  const _About({required this.text});
+  const _About({required this.text, this.rich});
 
   final String text;
+  final List<Map<String, dynamic>>? rich;
 
   @override
   State<_About> createState() => _AboutState();
@@ -411,34 +413,37 @@ class _AboutState extends State<_About> {
       children: [
         ChapterSectionHeader(title: l10n.seriesAbout),
         const SizedBox(height: ChapterSpacing.sm),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final painter = TextPainter(
-              text: TextSpan(text: widget.text, style: style),
-              maxLines: _lines,
-              textDirection: Directionality.of(context),
-              textScaler: MediaQuery.textScalerOf(context),
-            )..layout(maxWidth: constraints.maxWidth);
-            final long = painter.didExceedMaxLines;
-            painter.dispose();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.text,
-                  style: style,
-                  maxLines: _open ? null : _lines,
-                  overflow: _open ? null : TextOverflow.ellipsis,
-                ),
-                if (long)
-                  TextButton(
-                    onPressed: () => setState(() => _open = !_open),
-                    child: Text(_open ? l10n.bookShowLess : l10n.bookShowMore),
+        if (widget.rich?.isNotEmpty ?? false)
+          ExpandableText(text: widget.text, rich: widget.rich)
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final painter = TextPainter(
+                text: TextSpan(text: widget.text, style: style),
+                maxLines: _lines,
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              )..layout(maxWidth: constraints.maxWidth);
+              final long = painter.didExceedMaxLines;
+              painter.dispose();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.text,
+                    style: style,
+                    maxLines: _open ? null : _lines,
+                    overflow: _open ? null : TextOverflow.ellipsis,
                   ),
-              ],
-            );
-          },
-        ),
+                  if (long)
+                    TextButton(
+                      onPressed: () => setState(() => _open = !_open),
+                      child: Text(_open ? l10n.bookShowLess : l10n.bookShowMore),
+                    ),
+                ],
+              );
+            },
+          ),
       ],
     );
   }
