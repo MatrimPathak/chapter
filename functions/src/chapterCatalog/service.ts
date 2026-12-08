@@ -28,6 +28,7 @@ import {
 import {
   isTranslation,
   keepTranslatedText,
+  pagesOf,
   shownTranslation,
   textOf,
 } from "./translations";
@@ -1046,7 +1047,7 @@ function summaryOf(book: ChapterBook, link?: CatalogSeriesRef): BookSummary {
     firstPublishedYear: Number.isFinite(year) && year > 0 ? year : null,
     seriesName: series?.name ?? null,
     seriesPosition: series?.position ?? null,
-    pageCount: shown?.pageCount ?? book.pageCount,
+    pageCount: pagesOf(book),
   };
 }
 

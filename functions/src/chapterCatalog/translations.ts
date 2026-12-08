@@ -65,6 +65,21 @@ export function shownTranslation(book: Book): ChapterEdition | null {
 }
 
 /**
+ * Pages of the edition that stands for [book], else of the first that has
+ * them. Pages are edited on editions; the book's own are from when it was added.
+ */
+export function pagesOf(book: Book & Pick<ChapterBook, "pageCount">) {
+  const lead =
+    shownTranslation(book) ??
+    book.editions.find((e) => e.id === book.defaultEditionId);
+  return (
+    lead?.pageCount ??
+    book.editions.find((e) => e.pageCount)?.pageCount ??
+    book.pageCount
+  );
+}
+
+/**
  * After the original language changed from [before]'s: an edition that only
  * now is a translation showed the book's details, so it keeps them.
  */

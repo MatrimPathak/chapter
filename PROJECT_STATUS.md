@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-07 (book page tidy-up, the catalogue switch, and ASIN and audiobook length, in review; functions not deployed)_
+_Last updated: 2026-12-07 (PR #29 merged; functions and the admin website deployed; the website now deploys from GitHub)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -929,6 +929,20 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-08 — Page counts from editions (IN REVIEW, deployed)
+
+- **Reported:** book 1 of A Song of Ice and Fire shows no page count, though the admin page has it.
+- **Cause:** pages are edited on an edition, but series lists and the book page's fallback read the book's own count, which was only filled in when the book was added. Pages added or changed later never reached them.
+- **Fix (`claude/edition-page-count`, server only):** `pagesOf` in `chapterCatalog/translations.ts` takes the pages of the edition shown, else the first edition that has them, else the book's own. Books already saved need no change.
+- **Tests:** a new test in `reader.test.ts` failed before the fix and passes after it. The production record itself wasn't read, so this book is still to be checked in the app.
+- **Deployed 2026-12-08 ("Yes, deploy"):** all 34 functions to `chapter-reads-prod`, from the uncommitted changes on this branch. Until they are merged, a deploy from `main` would undo the fix.
+
+### 2026-12-07 — Admin website deploy from GitHub (COMPLETED)
+
+- **Setup run ("Yes, set it up"):** the one-time steps in docs/09: the `sts` API, the Hosting-only `admin-web-deploy` account, sign-in trust limited to `admin-web.yml` on `main`, and the five `VITE_*` repository variables. This is what every earlier deploy was missing.
+- **Verified:** run 47885327859 deployed `ca7921e` (#29), and https://chapter-admin.web.app serves that build, with the Original language field. Its first attempt, about a minute after the setup, was refused at Google's sign-in; the same job passed when rerun with nothing changed, so new permissions probably needed a few minutes.
+- **PR #29 merged** as `ca7921e`. Its last fix, `ce3b799` (a series book's shelf copy is found by any title or ISBN), was deployed to the production functions before the merge.
 
 ### 2026-12-07 — ASIN and audiobook length (COMPLETED WITH WARNINGS, in review)
 

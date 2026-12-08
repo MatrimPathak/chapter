@@ -29,7 +29,12 @@ import {
 import { normalizeAsin } from "./asin";
 import type { ChapterBook, ChapterSeries, ChapterStore } from "./store";
 import type { CatalogSource } from "./source";
-import { isTranslation, shownTranslation, textOf } from "./translations";
+import {
+  isTranslation,
+  pagesOf,
+  shownTranslation,
+  textOf,
+} from "./translations";
 
 /** The reader calls, whichever catalogue answers them. */
 export type ReaderCatalog = Pick<
@@ -567,7 +572,7 @@ function workOf(b: BookView | ChapterBook): CatalogWork {
     genres: b.genres,
     series: b.series,
     coverUrl: shown?.coverUrl ?? b.coverUrl,
-    pageCount: shown?.pageCount ?? b.pageCount,
+    pageCount: pagesOf(b),
     defaultEditionId: b.defaultEditionId,
     editions: b.editions.map((e): CatalogEdition => ({
       id: e.id,
