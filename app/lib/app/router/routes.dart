@@ -42,6 +42,10 @@ abstract final class AppRoutes {
 
   /// Add a book to your catalogue ([id] `null`) or edit one.
   static String adminChapterBook(String? id) => _withId(adminChapterBookPattern, id);
+
+  /// Add a part of the book [wholeId].
+  static String adminChapterPart(String wholeId) =>
+      '$adminChapterBookPattern?part=${Uri.encodeComponent(wholeId)}';
   static String adminChapterAuthor(String? id) => _withId(adminChapterAuthorPattern, id);
   static String adminChapterSeries(String? id) => _withId(adminChapterSeriesPattern, id);
 

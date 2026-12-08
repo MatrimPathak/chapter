@@ -24,6 +24,7 @@ import '../../shelves/presentation/shelf_sheets.dart';
 import '../../wishlist/presentation/wishlist_widgets.dart';
 import '../domain/book_language.dart';
 import '../domain/catalog_models.dart';
+import '../domain/series_titles.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
 import 'cover_palette.dart';
@@ -328,6 +329,7 @@ class _WorkView extends ConsumerWidget {
               ),
             ),
           ),
+        if (work.parts.isNotEmpty) Center(child: _OtherVersionsLink(work: work)),
         Text(
           [if (pages != null) l10n.bookPages(pages), if (year != null) '$year'].join(' · '),
           textAlign: TextAlign.center,
@@ -336,6 +338,10 @@ class _WorkView extends ConsumerWidget {
         if (work.chapter == ChapterMatch.missing) ...[
           const SizedBox(height: ChapterSpacing.lg),
           const NotInChapterNotice(),
+        ],
+        if (entry == null && work.otherVersions.any((v) => v.isOn(watchShelfIds(ref)))) ...[
+          const SizedBox(height: ChapterSpacing.lg),
+          OtherVersionNotice(work: work),
         ],
         const SizedBox(height: ChapterSpacing.xl),
         LibrarySection(
@@ -498,7 +504,22 @@ class _SeriesBooks extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final series = ref.watch(seriesDetailProvider(seriesId)).value;
-    if (series == null || series.entries.length < 2) return const SizedBox.shrink();
+    if (series == null) return const SizedBox.shrink();
+    final shelf = watchShelfIds(ref);
+    bool isThis(SeriesEntry e) => e.ids.any(workIds.contains);
+    final entries = [
+      for (final t in seriesTitles(series.entries, shelf: shelf))
+        // This book's own version, whichever is on the shelf.
+        ...t.shown(
+          shelf,
+          inParts: isThis(t.single)
+              ? false
+              : t.parts.any(isThis)
+              ? true
+              : null,
+        ),
+    ];
+    if (entries.length < 2) return const SizedBox.shrink();
     return Column(
       key: const Key('book-series-list'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -509,12 +530,10 @@ class _SeriesBooks extends ConsumerWidget {
           height: bookRowHeight(context),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: series.entries.length,
+            itemCount: entries.length,
             separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.lg),
-            itemBuilder: (context, i) => _SeriesBookCard(
-              entry: series.entries[i],
-              current: workIds.contains(series.entries[i].work.id),
-            ),
+            itemBuilder: (context, i) =>
+                _SeriesBookCard(entry: entries[i], current: isThis(entries[i])),
           ),
         ),
       ],
@@ -548,6 +567,54 @@ class _SeriesBookCard extends ConsumerWidget {
         markLabel: owned == null ? null : statusLabel(l10n, owned.status),
       ),
       onTap: current ? null : () => context.push(AppRoutes.book(workKeyOf(work))),
+    );
+  }
+}
+
+/// Opens the book as it's published otherwise: the single volume from a
+/// part, the parts from the single volume.
+class _OtherVersionsLink extends StatelessWidget {
+  const _OtherVersionsLink({required this.work});
+
+  final CatalogWork work;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final part = work.partNumber;
+    final single = work.single;
+    void open(BookVersion v) => unawaited(context.push(AppRoutes.book('id:${v.workId}')));
+    if (part != null && single != null && single.hasEditions) {
+      return _LinkText(text: l10n.bookAlsoSingle, onTap: () => open(single));
+    }
+    return _LinkText(
+      text: part == null
+          ? l10n.bookAlsoInParts(work.parts.length)
+          : l10n.bookPartOfParts(part, work.parts.length),
+      onTap: () async {
+        final picked = await showChapterSheet<BookVersion>(
+          context: context,
+          title: l10n.bookPartsTitle,
+          builder: (sheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final v in work.parts)
+                ListTile(
+                  key: ValueKey('book-part-${v.chapterId}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: BookCover(title: v.title, imageUrl: v.coverUrl, width: 40),
+                  title: Text(v.title),
+                  subtitle: v.number == part
+                      ? Text(l10n.bookThisBook)
+                      : Text(l10n.bookPart(v.number ?? 1)),
+                  enabled: v.number != part,
+                  onTap: () => Navigator.of(sheet).pop(v),
+                ),
+            ],
+          ),
+        );
+        if (picked != null && context.mounted) open(picked);
+      },
     );
   }
 }
@@ -771,10 +838,41 @@ class NotInChapterNotice extends StatelessWidget {
   const NotInChapterNotice({super.key});
 
   @override
+  Widget build(BuildContext context) => _Notice(
+    key: const Key('not-in-chapter'),
+    icon: Icons.warning_amber_rounded,
+    text: AppLocalizations.of(context).bookNotInChapter,
+  );
+}
+
+/// The reader has [work]'s story as it's published otherwise: the single
+/// volume of a part, or the other way round.
+class OtherVersionNotice extends StatelessWidget {
+  const OtherVersionNotice({required this.work, super.key});
+
+  final CatalogWork work;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return _Notice(
+      key: const Key('have-other-version'),
+      icon: Icons.info_outline_rounded,
+      text: work.partNumber == null ? l10n.bookHaveParts : l10n.bookHaveSingle,
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text, super.key});
+
+  final IconData icon;
+  final String text;
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      key: const Key('not-in-chapter'),
       padding: const EdgeInsets.all(ChapterSpacing.md),
       decoration: BoxDecoration(
         color: scheme.tertiaryContainer,
@@ -782,11 +880,11 @@ class NotInChapterNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.warning_amber_rounded, size: 20, color: scheme.onTertiaryContainer),
+          Icon(icon, size: 20, color: scheme.onTertiaryContainer),
           const SizedBox(width: ChapterSpacing.sm),
           Expanded(
             child: Text(
-              AppLocalizations.of(context).bookNotInChapter,
+              text,
               style: context.textTheme.bodySmall?.copyWith(color: scheme.onTertiaryContainer),
             ),
           ),

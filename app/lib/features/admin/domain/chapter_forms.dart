@@ -19,6 +19,7 @@ enum FormError {
   seriesNumber,
   seriesNotChosen,
   audioLength,
+  partNumber,
 }
 
 @immutable
@@ -228,6 +229,29 @@ FormOutcome _seriesLinks(List<SeriesRowDraft> rows) {
     });
   }
   return FormFields({'series': out});
+}
+
+/// A part's number, 1 to 100, or `null`.
+int? partNumberFrom(String text) {
+  final n = int.tryParse(text.trim());
+  return n == null || n < 1 || n > 100 ? null : n;
+}
+
+/// [fields] for part [number] of the book [wholeId] ([before]: the number it
+/// has now): without what comes from the single volume.
+FormOutcome asPart(
+  Map<String, Object?> fields, {
+  required String wholeId,
+  required String number,
+  int? before,
+}) {
+  final n = partNumberFrom(number);
+  if (n == null) return const FormProblem(FormError.partNumber, 'partNumber');
+  return FormFields({
+    for (final MapEntry(:key, :value) in fields.entries)
+      if (!const {'authors', 'series', 'genres', 'language'}.contains(key)) key: value,
+    if (n != before) 'partOf': {'bookId': wholeId, 'number': n},
+  });
 }
 
 /// The `fields` of `chapterUpsertBook`: adding ([before] null) with

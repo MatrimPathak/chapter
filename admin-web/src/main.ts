@@ -256,7 +256,7 @@ function viewFor(ctx: ViewContext, route: Route): HTMLElement {
     case "overview":
       return overviewView(ctx);
     case "add":
-      return chapterAddView(ctx);
+      return chapterAddView(ctx, route.partOf);
     case "catalogue":
       return catalogueView(ctx, route.query);
     case "book":

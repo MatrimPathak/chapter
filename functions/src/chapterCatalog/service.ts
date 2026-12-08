@@ -24,8 +24,11 @@ import {
   type Contributor,
   type ChapterSeries,
   type ChapterStore,
+  type LinkField,
 } from "./store";
+import { inheritFrom } from "./parts";
 import {
+  coverOf,
   isTranslation,
   keepTranslatedText,
   pagesOf,
@@ -95,6 +98,11 @@ export interface BookInput {
   coverUrl?: string | null;
   pageCount?: number | null;
   defaultEditionId?: string | null;
+  /**
+   * Makes this a part of another book, whose authors, series, genres and
+   * language it then has ([number] defaults to the next); null: on its own.
+   */
+  partOf?: { bookId: string; number?: number } | null;
   /** When adding a book: its editions, the first becoming the default. */
   editions?: EditionInput[];
   /** When adding a book: one edition (what the app sends). */
@@ -138,6 +146,10 @@ export interface BookSummary {
   seriesName: string | null;
   seriesPosition: number | null;
   pageCount: number | null;
+  /** On a part: the book it's a part of, and which part. */
+  partOf: string | null;
+  partNumber: number | null;
+  editionCount: number;
 }
 
 export interface AuthorPage {
@@ -163,6 +175,7 @@ export interface SeriesPage {
 }
 
 const MAX_EDITIONS = 50;
+const MAX_PARTS = 20;
 const MAX_RESULTS = 50;
 /** An author or series with more books than this isn't listed in full. */
 const MAX_LINKED = 500;
@@ -229,7 +242,21 @@ export class ChapterCatalogService {
       };
     }
     const before = structuredClone(book);
-    await this.applyBookInput(book, input, admin, at);
+    const link = input.partOf === undefined ? book.partOf : input.partOf;
+    const whole = link ? await this.wholeFor(book, link) : null;
+    await this.applyBookInput(
+      book,
+      whole ? without(input, "authors", "series", "genres", "language") : input,
+      admin,
+      at,
+    );
+    if (whole) inheritFrom(book, whole.book, whole.number);
+    else if (book.partOf) {
+      book.partOf = null;
+      // Its number was the main book's, so it stays uncounted until edited.
+      for (const s of book.series)
+        s.positionLabel = positionLabelOf(s.position);
+    }
     if (id) keepTranslatedText(book, before);
     const firsts = input.editions ?? (input.edition ? [input.edition] : []);
     if (!id && firsts.length > MAX_EDITIONS)
@@ -253,11 +280,11 @@ export class ChapterCatalogService {
       // An audiobook has no pages, so the first edition that does.
       book.pageCount ??=
         book.editions.find((e) => e.pageCount)?.pageCount ?? null;
-      book.language ??= lead.language ?? null;
+      if (!whole) book.language ??= lead.language ?? null;
       book.coverUrl ??= lead.coverUrl ?? null;
       for (const e of book.editions) requireOwnTitle(book, e);
     }
-    return viewOfBook(await this.saveBook(book, admin, at));
+    return this.saveWithParts(book, admin, at);
   }
 
   /** Adds an edition ([editionId] absent) to a book, or edits one. */
@@ -288,7 +315,7 @@ export class ChapterCatalogService {
     if (index >= 0) book.editions[index] = edition;
     else book.editions.push(edition);
     book.defaultEditionId ??= edition.id;
-    return viewOfBook(await this.saveBook(book, admin, at));
+    return this.saveWithParts(book, admin, at);
   }
 
   async removeEdition(
@@ -302,9 +329,66 @@ export class ChapterCatalogService {
     book.editions = book.editions.filter((e) => e.id !== editionId);
     if (book.defaultEditionId === editionId)
       book.defaultEditionId = book.editions[0]?.id ?? null;
-    return viewOfBook(
-      await this.saveBook(book, admin, this.now().toISOString()),
+    return this.saveWithParts(book, admin, this.now().toISOString());
+  }
+
+  // ─── Parts ───
+
+  /** The parts of a book, in order. */
+  async partsOf(id: string): Promise<ChapterBook[]> {
+    const parts = await this.store.booksLinkedTo("partOfIds", id, MAX_LINKED);
+    return parts.sort((a, b) => a.partOf!.number - b.partOf!.number);
+  }
+
+  async listParts(id: string): Promise<BookSummary[]> {
+    return (await this.partsOf(id)).map((b) => summaryOf(b));
+  }
+
+  /** The book [part] is to be a part of, and its number there, checked. */
+  private async wholeFor(
+    part: ChapterBook,
+    link: { bookId: string; number?: number },
+  ): Promise<{ book: ChapterBook; number: number }> {
+    const refuse = (why: string) => new AdminError("failed-precondition", why);
+    if (link.bookId === part.id)
+      throw refuse("A book can't be a part of itself.");
+    const book = await this.mustGet("books", link.bookId);
+    if (book.partOf)
+      throw refuse(
+        `“${book.title}” is itself a part of “${book.partOf.title}”.`,
+      );
+    if ((await this.partsOf(part.id)).length > 0)
+      throw refuse(
+        `“${part.title}” has parts of its own. Take them off first.`,
+      );
+    const others = (await this.partsOf(book.id)).filter(
+      (b) => b.id !== part.id,
     );
+    if (others.length >= MAX_PARTS)
+      throw refuse(`A book can have at most ${MAX_PARTS} parts.`);
+    const number =
+      link.number ?? Math.max(0, ...others.map((b) => b.partOf!.number)) + 1;
+    const taken = others.find((b) => b.partOf!.number === number);
+    if (taken) throw refuse(`“${taken.title}” is already part ${number}.`);
+    return { book, number };
+  }
+
+  /** Saves [book], and its parts when what they take from it changed. */
+  private async saveWithParts(
+    book: ChapterBook,
+    admin: string,
+    at: string,
+  ): Promise<BookView> {
+    const saved = await this.saveBook(book, admin, at);
+    await Promise.all(
+      (await this.partsOf(book.id)).map(async (part) => {
+        const before = structuredClone(part);
+        inheritFrom(part, saved, part.partOf!.number);
+        keepTranslatedText(part, before);
+        await this.saveBook(part, admin, at);
+      }),
+    );
+    return viewOfBook(saved);
   }
 
   // ─── Authors and series ───
@@ -349,7 +433,7 @@ export class ChapterCatalogService {
 
   /** Every book linked to [id], read [MAX_LINKED] at a time. */
   private async allLinkedBooks(
-    field: "authorIds" | "seriesIds",
+    field: LinkField,
     id: string,
   ): Promise<ChapterBook[]> {
     const all: ChapterBook[] = [];
@@ -407,7 +491,14 @@ export class ChapterCatalogService {
    */
   async remove(kind: ChapterKind, id: string): Promise<void> {
     await this.mustGet(kind, id);
-    if (kind === "books") return this.store.deleteBook(id);
+    if (kind === "books") {
+      if ((await this.partsOf(id)).length > 0)
+        throw new AdminError(
+          "failed-precondition",
+          "This book has parts. Delete them, or take them off it, first.",
+        );
+      return this.store.deleteBook(id);
+    }
     const field = kind === "authors" ? "authorIds" : "seriesIds";
     const linked = await this.store.booksLinkedTo(field, id, MAX_LINKED);
     if (linked.length > 0) {
@@ -458,7 +549,12 @@ export class ChapterCatalogService {
       })
       .sort(
         (a, b) =>
-          (a.position ?? Infinity) - (b.position ?? Infinity) ||
+          // Both unnumbered: 0, not Infinity - Infinity.
+          (a.position === b.position
+            ? 0
+            : (a.position ?? Infinity) - (b.position ?? Infinity)) ||
+          // The single volume, then its parts.
+          (a.book.partNumber ?? 0) - (b.book.partNumber ?? 0) ||
           a.book.title.localeCompare(b.book.title),
       );
     const counts = new Map<string, number>();
@@ -804,6 +900,7 @@ export class ChapterCatalogService {
     book.seriesIds = book.series.flatMap((s) =>
       s.seriesId ? [s.seriesId] : [],
     );
+    book.partOfIds = book.partOf ? [book.partOf.bookId] : [];
     book.searchKeys = searchKeysOf([
       book.title,
       book.subtitle ?? "",
@@ -1043,11 +1140,14 @@ function summaryOf(book: ChapterBook, link?: CatalogSeriesRef): BookSummary {
     title,
     subtitle,
     authors: book.authors.map((a) => a.name),
-    coverUrl: shown?.coverUrl ?? book.coverUrl,
+    coverUrl: coverOf(book),
     firstPublishedYear: Number.isFinite(year) && year > 0 ? year : null,
     seriesName: series?.name ?? null,
     seriesPosition: series?.position ?? null,
     pageCount: pagesOf(book),
+    partOf: book.partOf?.bookId ?? null,
+    partNumber: book.partOf?.number ?? null,
+    editionCount: book.editions.length,
   };
 }
 

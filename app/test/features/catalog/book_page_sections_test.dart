@@ -6,6 +6,7 @@ import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/catalog/presentation/book_detail_screen.dart';
 import 'package:chapter/features/catalog/presentation/catalog_detail_providers.dart';
 import 'package:chapter/features/catalog/presentation/cover_palette.dart';
+import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/library/presentation/library_providers.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -54,6 +55,7 @@ Future<void> _pump(
   bool tall = true,
   CoverSchemeLoader? coverLoader,
   bool admin = false,
+  List<String> shelf = const [],
 }) async {
   tester.view.physicalSize = tall ? const Size(1080, 6000) : const Size(1080, 1800);
   addTearDown(tester.view.reset);
@@ -63,6 +65,7 @@ Future<void> _pump(
         path: '/',
         builder: (_, _) => BookDetailScreen(workKey: 'id:w1', editionId: editionId),
       ),
+      GoRoute(path: '/book/:key', builder: (_, s) => Text('BOOK ${s.pathParameters['key']}')),
       GoRoute(
         path: AppRoutes.adminChapterBookPattern,
         builder: (_, s) => Text("edits Chapter's ${s.uri.queryParameters['id']}"),
@@ -85,6 +88,19 @@ Future<void> _pump(
         libraryEntryProvider(work.id).overrideWith((ref) => Stream.value(null)),
         if (work.id != 'w1') libraryEntryProvider('w1').overrideWith((ref) => Stream.value(null)),
         libraryEntryProvider('w2').overrideWith((ref) => Stream.value(null)),
+        for (final id in ['p1', 'p2'])
+          if (id != work.id) libraryEntryProvider(id).overrideWith((ref) => Stream.value(null)),
+        libraryEntriesProvider.overrideWith(
+          (ref) => Stream.value([
+            for (final id in shelf)
+              LibraryEntry(
+                workId: id,
+                status: ReadingStatus.wantToRead,
+                book: BookSummary(title: id),
+                addedAt: DateTime(2026),
+              ),
+          ]),
+        ),
         userEditionsProvider(work.id).overrideWith((ref) => Stream.value(const [])),
         coverSchemeLoaderProvider.overrideWithValue(coverLoader ?? (_, _) async => null),
       ],
@@ -367,5 +383,57 @@ void main() {
   testWidgets('leaves out a blank subtitle', (tester) async {
     await _pump(tester, work: _work.copyWith(subtitle: '   '));
     expect(find.byKey(const Key('book-subtitle')), findsNothing);
+  });
+
+  group('a book also published in parts', () {
+    SeriesEntry entry(String id, String title, {int? part}) => SeriesEntry(
+      work: _summary(id, title),
+      position: 1,
+      positionLabel: part == null ? '1' : '1, Part $part',
+      isPrimary: part == null,
+      chapterId: id,
+      partOf: part == null ? null : 'w1',
+      partNumber: part,
+    );
+    final series = CatalogSeries(
+      id: 's1',
+      name: 'The Saga',
+      entries: [
+        entry('w1', 'First Book'),
+        entry('p1', 'Steel', part: 1),
+        entry('p2', 'Blood', part: 2),
+        SeriesEntry(work: _summary('w2', 'Second Book'), position: 2, positionLabel: '2'),
+      ],
+    );
+    const single = BookVersion(workId: 'w1', chapterId: 'w1', title: 'First Book');
+    const parts = [
+      BookVersion(workId: 'p1', chapterId: 'p1', title: 'Steel', number: 1),
+      BookVersion(workId: 'p2', chapterId: 'p2', title: 'Blood', number: 2),
+    ];
+    final whole = _work.copyWith(single: single, parts: parts);
+    final part1 = whole.copyWith(id: 'p1', title: 'Steel', partNumber: 1);
+
+    testWidgets('the single volume lists itself once and opens its parts', (tester) async {
+      await _pump(tester, work: whole, series: series);
+      expect(find.text('Second Book'), findsWidgets);
+      expect(find.text('Steel'), findsNothing);
+      expect(find.byKey(const Key('have-other-version')), findsNothing);
+      await tester.tap(find.text('Also published in 2 parts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('book-part-p2')));
+      await tester.pumpAndSettle();
+      expect(find.text('BOOK id:p2'), findsOneWidget);
+    });
+
+    testWidgets('a part lists the parts, says you have the other, and opens it', (tester) async {
+      await _pump(tester, work: part1, series: series, shelf: ['w1']);
+      expect(find.text('Blood'), findsWidgets);
+      expect(find.text('Book 1, Part 2'), findsWidgets);
+      expect(find.text('First Book'), findsNothing);
+      expect(find.byKey(const Key('have-other-version')), findsOneWidget);
+      await tester.tap(find.text('Also published as a single volume'));
+      await tester.pumpAndSettle();
+      expect(find.text('BOOK id:w1'), findsOneWidget);
+    });
   });
 }

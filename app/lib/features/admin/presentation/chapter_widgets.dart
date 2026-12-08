@@ -66,6 +66,7 @@ String formErrorText(AppLocalizations l10n, FormError error, String field) => sw
   FormError.seriesNumber => l10n.adminInvalidSeriesNumber,
   FormError.seriesNotChosen => l10n.adminSeriesNotChosen,
   FormError.audioLength => l10n.adminInvalidAudio,
+  FormError.partNumber => l10n.adminInvalidPartNumber,
 };
 
 /// The red line under a form saying what's wrong.
@@ -213,23 +214,29 @@ class AuthorPhoto extends StatelessWidget {
 }
 
 /// Which kind of record a [showRecordPicker] chooses.
-enum PickerKind { author, series }
+enum PickerKind { author, series, book }
 
 /// Searches your catalogue's authors or series as you type; the last
-/// option adds a new one with the full form. Returns the record picked.
-Future<PickedRecord?> showRecordPicker(BuildContext context, PickerKind kind) {
+/// option adds a new one with the full form. For a book, those that can
+/// become a part of [partOf]. Returns the record picked.
+Future<PickedRecord?> showRecordPicker(BuildContext context, PickerKind kind, {String? partOf}) {
   final l10n = AppLocalizations.of(context);
   return showChapterSheet<PickedRecord>(
     context: context,
-    title: kind == PickerKind.author ? l10n.adminChooseAuthor : l10n.adminChooseSeries,
-    builder: (_) => _RecordPicker(kind: kind),
+    title: switch (kind) {
+      PickerKind.author => l10n.adminChooseAuthor,
+      PickerKind.series => l10n.adminChooseSeries,
+      PickerKind.book => l10n.adminLinkPart,
+    },
+    builder: (_) => _RecordPicker(kind: kind, partOf: partOf),
   );
 }
 
 class _RecordPicker extends ConsumerStatefulWidget {
-  const _RecordPicker({required this.kind});
+  const _RecordPicker({required this.kind, this.partOf});
 
   final PickerKind kind;
+  final String? partOf;
 
   @override
   ConsumerState<_RecordPicker> createState() => _RecordPickerState();
@@ -265,17 +272,29 @@ class _RecordPickerState extends ConsumerState<_RecordPicker> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isAuthor = widget.kind == PickerKind.author;
-    final AsyncValue<List<PickedRecord>> results = isAuthor
-        ? ref.watch(chapterAuthorsProvider(_query)).whenData((l) => [for (final a in l) a.picked])
-        : ref
-              .watch(chapterSeriesListProvider(_query))
-              .whenData((l) => [for (final s in l) s.picked]);
-    final details = isAuthor
-        ? {
-            for (final a in ref.watch(chapterAuthorsProvider(_query)).value ?? <ChapterAuthor>[])
-              a.id: a.disambiguation,
-          }
-        : const <String, String?>{};
+    final AsyncValue<List<({PickedRecord record, String? detail})>> results = switch (widget.kind) {
+      PickerKind.author =>
+        ref
+            .watch(chapterAuthorsProvider(_query))
+            .whenData((l) => [for (final a in l) (record: a.picked, detail: a.disambiguation)]),
+      PickerKind.series =>
+        ref
+            .watch(chapterSeriesListProvider(_query))
+            .whenData((l) => [for (final s in l) (record: s.picked, detail: null)]),
+      PickerKind.book =>
+        ref
+            .watch(chapterBooksProvider(_query))
+            .whenData(
+              (l) => [
+                for (final b in l)
+                  if (b.id != widget.partOf && b.partOf == null)
+                    (
+                      record: PickedRecord(id: b.id, name: b.title),
+                      detail: b.authorLine.isEmpty ? null : b.authorLine,
+                    ),
+              ],
+            ),
+    };
     final name = _text.text.trim();
     return Column(
       key: const Key('record-picker'),
@@ -286,7 +305,11 @@ class _RecordPickerState extends ConsumerState<_RecordPicker> {
           key: const Key('record-picker-search'),
           controller: _text,
           autofocus: true,
-          hint: isAuthor ? l10n.adminSearchAuthorsHint : l10n.adminSearchSeriesHint,
+          hint: switch (widget.kind) {
+            PickerKind.author => l10n.adminSearchAuthorsHint,
+            PickerKind.series => l10n.adminSearchSeriesHint,
+            PickerKind.book => l10n.adminSearchBooksHint,
+          },
           prefixIcon: const Icon(Icons.search_rounded),
           onChanged: (v) {
             setState(() {});
@@ -301,13 +324,17 @@ class _RecordPickerState extends ConsumerState<_RecordPicker> {
           loading: () => const [LinearProgressIndicator()],
           error: (_, _) => [Text(l10n.genericError)],
           data: (list) => [
-            for (final r in list)
+            for (final (record: r, :detail) in list)
               ListTile(
                 key: ValueKey('pick-${r.id}'),
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(isAuthor ? Icons.person_outline_rounded : Icons.layers_outlined),
+                leading: Icon(switch (widget.kind) {
+                  PickerKind.author => Icons.person_outline_rounded,
+                  PickerKind.series => Icons.layers_outlined,
+                  PickerKind.book => Icons.menu_book_outlined,
+                }),
                 title: Text(r.name),
-                subtitle: details[r.id] == null ? null : Text(details[r.id]!),
+                subtitle: detail == null ? null : Text(detail),
                 onTap: () => Navigator.of(context).pop(r),
               ),
             if (list.isEmpty && name.isNotEmpty)
@@ -317,18 +344,19 @@ class _RecordPickerState extends ConsumerState<_RecordPicker> {
               ),
           ],
         ),
-        ListTile(
-          key: const Key('pick-add-new'),
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.add_rounded),
-          title: Text(switch ((isAuthor, name.isEmpty)) {
-            (true, true) => l10n.adminAddAuthor,
-            (true, false) => l10n.adminAddNewAuthor(name),
-            (false, true) => l10n.adminAddSeries,
-            (false, false) => l10n.adminAddNewSeries(name),
-          }),
-          onTap: () => unawaited(_addNew()),
-        ),
+        if (widget.kind != PickerKind.book)
+          ListTile(
+            key: const Key('pick-add-new'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.add_rounded),
+            title: Text(switch ((isAuthor, name.isEmpty)) {
+              (true, true) => l10n.adminAddAuthor,
+              (true, false) => l10n.adminAddNewAuthor(name),
+              (false, true) => l10n.adminAddSeries,
+              (false, false) => l10n.adminAddNewSeries(name),
+            }),
+            onTap: () => unawaited(_addNew()),
+          ),
       ],
     );
   }

@@ -65,7 +65,10 @@ Future<void> pumpAdmin(WidgetTester tester, FakeCatalogRemote remote, String loc
       ),
       GoRoute(
         path: AppRoutes.adminChapterBookPattern,
-        builder: (_, s) => ChapterBookScreen(id: s.uri.queryParameters['id']),
+        builder: (_, s) => ChapterBookScreen(
+          id: s.uri.queryParameters['id'],
+          partOf: s.uri.queryParameters['part'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.adminChapterAuthorPattern,
@@ -415,6 +418,136 @@ void main() {
     expect(remote.calls.firstWhere((c) => c.$1 == 'chapterUpsertBook').$2, {
       'workId': _bookId,
       'fields': {'title': 'The Deal!'},
+    });
+  });
+
+  group('Published in parts', () {
+    Finder field(String id) => find.byKey(Key('chapter-field-$id'));
+    final saves = <Map<String, Object?>>[];
+
+    Future<void> open(WidgetTester tester) async {
+      saves.clear();
+      var parts = [
+        {'id': 'p1', 'title': 'Steel', 'partOf': _bookId, 'partNumber': 1, 'editionCount': 2},
+      ];
+      remote.handlers['chapterGet'] = (data) => data['id'] == 'p1'
+          ? {
+              'work': {
+                ..._book(id: 'p1', title: 'Steel'),
+                'partOf': {'bookId': _bookId, 'number': 1, 'title': 'The Deal'},
+              },
+              'parts': <Object?>[],
+            }
+          : {'work': _book(), 'parts': parts};
+      remote.handlers['chapterUpsertBook'] = (data) {
+        saves.add(data);
+        if ((data['fields']! as Map)['partOf'] == null) parts = [];
+        return {'work': _book()};
+      };
+      await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(_bookId));
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('chapter-link-part')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+    }
+
+    testWidgets('lists the parts, and adds one asking only for its own details', (tester) async {
+      await open(tester);
+      expect(find.text('Part 1: Steel'), findsOneWidget);
+      expect(find.text('2 editions'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('chapter-add-part')));
+      await tester.pumpAndSettle();
+      expect(find.text('A part of The Deal'), findsOneWidget);
+      expect(tester.widget<ChapterTextField>(field('partNumber')).controller!.text, '2');
+      for (final id in ['genres', 'tropes', 'language']) {
+        expect(field(id), findsNothing, reason: id);
+      }
+      expect(find.byKey(const Key('chapter-add-author')), findsNothing);
+      expect(find.byKey(const Key('chapter-add-series-row')), findsNothing);
+
+      await tester.enterText(field('title'), 'Blood');
+      await tester.ensureVisible(find.byKey(const Key('chapter-save')));
+      await tester.tap(find.byKey(const Key('chapter-save')));
+      await tester.pumpAndSettle();
+      expect(saves.single, {
+        'fields': {
+          'title': 'Blood',
+          'editions': [
+            {'format': 'paperback'},
+          ],
+          'partOf': {'bookId': _bookId, 'number': 2},
+        },
+      });
+      // Back on the book.
+      expect(find.text('Edit book'), findsOneWidget);
+    });
+
+    testWidgets('links a book already in the catalogue', (tester) async {
+      remote.handlers['chapterFind'] = (_) => {
+        'results': [
+          _book(),
+          _book(id: 'other', title: 'Blood'),
+          {
+            ..._book(id: 'p1', title: 'Steel'),
+            'partOf': {'bookId': _bookId, 'number': 1, 'title': 'The Deal'},
+          },
+        ],
+      };
+      await open(tester);
+      await tester.tap(find.byKey(const Key('chapter-link-part')));
+      await tester.pumpAndSettle();
+      // Not the book itself, nor one that's already a part.
+      expect(find.byKey(const Key('pick-$_bookId')), findsNothing);
+      expect(find.byKey(const Key('pick-p1')), findsNothing);
+      expect(find.byKey(const Key('pick-add-new')), findsNothing);
+      await tester.tap(find.byKey(const Key('pick-other')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(field('linkPartNumber'), '0');
+      await tester.tap(find.byKey(const Key('chapter-link-save')));
+      await tester.pumpAndSettle();
+      expect(saves, isEmpty);
+      await tester.enterText(field('linkPartNumber'), '2');
+      await tester.tap(find.byKey(const Key('chapter-link-save')));
+      await tester.pumpAndSettle();
+      expect(saves.single, {
+        'workId': 'other',
+        'fields': {
+          'partOf': {'bookId': _bookId, 'number': 2},
+        },
+      });
+      expect(find.byKey(const Key('chapter-link-save')), findsNothing);
+    });
+
+    testWidgets('a part says whose it is, and can be unlinked', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('chapter-part-p1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Part 1 of The Deal'), findsOneWidget);
+      expect(find.byKey(const Key('chapter-add-part')), findsNothing);
+      await tester.enterText(field('partNumber'), '3');
+      await tester.ensureVisible(find.byKey(const Key('chapter-save')));
+      await tester.tap(find.byKey(const Key('chapter-save')));
+      await tester.pumpAndSettle();
+      expect(saves.single, {
+        'workId': 'p1',
+        'fields': {
+          'partOf': {'bookId': _bookId, 'number': 3},
+        },
+      });
+
+      await open(tester);
+      await tester.tap(find.byKey(const Key('chapter-unlink-p1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unlink'));
+      await tester.pumpAndSettle();
+      expect(saves.single, {
+        'workId': 'p1',
+        'fields': {'partOf': null},
+      });
+      expect(find.text('Part 1: Steel'), findsNothing);
     });
   });
 }

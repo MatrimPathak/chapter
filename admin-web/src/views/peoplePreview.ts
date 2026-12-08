@@ -45,6 +45,21 @@ export interface SeriesPreviewEntry extends PreviewBook {
   /** "1", "2.5" or a label such as "0.5"; empty for none. */
   label: string;
   isPrimary: boolean;
+  /** When it's also published in parts: those, in order. */
+  parts?: SeriesPreviewEntry[];
+  /** The parts are shown, as the single volume has no editions. */
+  inParts?: boolean;
+  /** Either version can be had. */
+  both?: boolean;
+}
+
+/** The book's pages, else its parts' when all are known. */
+function pagesIn(e: SeriesPreviewEntry): number | null {
+  if (e.pages) return e.pages;
+  const parts = e.parts ?? [];
+  return parts.length > 0 && parts.every((p) => p.pages)
+    ? parts.reduce((sum, p) => sum + p.pages!, 0)
+    : null;
 }
 
 export interface SeriesPreviewData {
@@ -166,8 +181,8 @@ export function seriesFacts(d: SeriesPreviewData, year: number) {
     .map((b) => b.year)
     .filter((y): y is number => y !== null && y <= year)
     .sort((a, b) => a - b);
-  const allPages =
-    books.length > 0 && books.every((b) => b.pages !== null && b.pages > 0);
+  const pages = books.map(pagesIn);
+  const allPages = pages.length > 0 && pages.every((p) => p !== null);
   return {
     main: books,
     extras: main.length > 0 ? d.entries.filter((e) => !e.isPrimary) : [],
@@ -175,7 +190,7 @@ export function seriesFacts(d: SeriesPreviewData, year: number) {
     author,
     years: yearSpan(years),
     totalPages: allPages
-      ? books.reduce((sum, b) => sum + (b.pages ?? 0), 0)
+      ? pages.reduce<number>((sum, p) => sum + (p ?? 0), 0)
       : null,
   };
 }
@@ -232,7 +247,7 @@ function seriesPage(
             "span",
             { class: "pp-btn pp-btn-primary pp-btn-wide" },
             icon(ICONS.read),
-            `Start with ${f.main[0]!.title}`,
+            `Start with ${(f.main[0]!.inParts ? f.main[0]!.parts![0]! : f.main[0]!).title}`,
           ),
         ),
       about &&
@@ -248,14 +263,14 @@ function seriesPage(
         h("h2", { class: "pp-heading pp-heading-flush" }, "Reading order"),
         h("p", { class: "pp-small" }, booksLabel),
       ),
-      f.main.map((e) => seriesBook(e, year)),
+      f.main.flatMap((e) => versions(e, year)),
       f.extras.length > 0 && [
         h(
           "h2",
           { class: "pp-heading pp-heading-flush" },
           "Novellas and extras",
         ),
-        ...f.extras.map((e) => seriesBook(e, year)),
+        ...f.extras.flatMap((e) => versions(e, year)),
       ],
     ),
   ];
@@ -287,6 +302,22 @@ function fan(books: PreviewBook[]): HTMLElement {
       })
       .reverse(),
   );
+}
+
+/** The single volume, or its parts; the link switches between them in the app. */
+function versions(e: SeriesPreviewEntry, year: number): HTMLElement[] {
+  if (e.inParts) return e.parts!.map((p) => seriesBook(p, year));
+  const book = seriesBook(e, year);
+  const n = e.parts?.length ?? 0;
+  if (n === 0 || !e.both) return [book];
+  return [
+    book,
+    h(
+      "p",
+      { class: "pp-link" },
+      `Also published in ${n} ${n === 1 ? "part" : "parts"}`,
+    ),
+  ];
 }
 
 function seriesBook(e: SeriesPreviewEntry, year: number): HTMLElement {

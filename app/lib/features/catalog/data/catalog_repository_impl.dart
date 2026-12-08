@@ -149,7 +149,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
   /// v2: authors, complete/ongoing, and each book's pages, rating and blurb.
   /// v3: whether it came from Chapter's catalogue.
   /// v4: formatted descriptions.
-  static const seriesCacheVersion = 4;
+  /// v5: books published in parts.
+  static const seriesCacheVersion = 5;
 
   @override
   Future<Result<CoverList>> getCovers(String workId) => _fetch(

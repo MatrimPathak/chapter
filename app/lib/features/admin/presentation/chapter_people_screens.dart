@@ -466,7 +466,9 @@ class _SeriesFormState extends ConsumerState<_SeriesForm> {
                 for (final e in page.entries)
                   (
                     book: e.book,
-                    line: e.isPrimary
+                    line: e.book.partNumber != null
+                        ? l10n.adminPartN(e.book.partNumber!)
+                        : e.isPrimary
                         ? l10n.adminBookNumber(
                             e.positionLabel ?? formatSeriesNumber(e.position) ?? '?',
                           )

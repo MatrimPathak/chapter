@@ -147,4 +147,114 @@ void main() {
     expect(SeriesShelfBook.of(entry(ReadingStatus.dnf)).state, owned);
     expect(SeriesShelfBook.of(entry(ReadingStatus.read)).position, 2);
   });
+
+  group('a book also published in parts', () {
+    SeriesEntry part(int n, {String? id, bool hasEditions = true}) => SeriesEntry(
+      work: WorkSummary(
+        id: id ?? 'p$n',
+        ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: 'p$n'),
+        title: 'Part $n',
+      ),
+      position: 3,
+      positionLabel: '3, Part $n',
+      chapterId: 'cp$n',
+      partOf: 'c3',
+      partNumber: n,
+      hasEditions: hasEditions,
+    );
+    CatalogSeries saga({bool single = true}) => CatalogSeries(
+      id: 's',
+      name: 'Saga',
+      entries: [
+        book(1),
+        book(2),
+        book(3).copyWith(chapterId: 'c3', hasEditions: single),
+        part(1),
+        part(2),
+        book(25, position: 3.5, primary: false),
+        book(4),
+        book(5),
+      ],
+      primaryCount: 5,
+    );
+    SeriesProgress of(List<SeriesShelfBook> shelf, {bool single = true}) =>
+        SeriesProgress.from(saga(single: single), [mine('w1', read), mine('w2', read), ...shelf])!;
+
+    test('counts once, whichever way it is on the shelf', () {
+      for (final shelf in [
+        <SeriesShelfBook>[],
+        [mine('w3', owned, position: 3)],
+        [mine('p1', owned, position: 3), mine('p2', owned, position: 3)],
+        [mine('w3', owned, position: 3), mine('p1', owned, position: 3)],
+      ]) {
+        expect(of(shelf).total, 5);
+        expect(of(shelf).inLibrary, shelf.isEmpty ? 0 : 1);
+      }
+    });
+
+    test('is read when the single volume or every part is', () {
+      expect(of([mine('w3', read, position: 3)]).read, 3);
+      final parts = of([mine('p1', read, position: 3), mine('p2', read, position: 3)]);
+      expect(parts.read, 3);
+      expect(parts.upcoming(2026)?.title, 'Book 4');
+      // Owning the other version too, or reading it again, changes nothing.
+      for (final state in [owned, reading]) {
+        final both = of([
+          mine('w3', state, position: 3),
+          mine('p1', read, position: 3),
+          mine('p2', read, position: 3),
+        ]);
+        expect(both.read, 3);
+      }
+    });
+
+    test('with only part 1 read, part 2 is next, not book 4', () {
+      final p = of([mine('p1', read, position: 3), mine('w4', owned, position: 4)]);
+      expect(p.read, 2);
+      expect(p.kind, SeriesKind.inProgress);
+      expect(p.current, isNull);
+      expect((p.next?.position, p.next?.part, p.next?.workKey), (3, 2, 'id:p2'));
+      expect(p.upcoming(2026)?.title, 'Part 2');
+      expect(p.upcoming(2026)?.state, SeriesBookState.notInLibrary);
+      expect(p.completion, closeTo(2.5 / 5, 1e-9));
+    });
+
+    test('reading part 1 is half of the book, with part 2 after it', () {
+      final p = of([mine('p1', reading, position: 3, progress: 0.5)]);
+      expect((p.current?.part, p.current?.title), (1, 'Part 1'));
+      expect(p.current?.progress, 0.25);
+      expect(p.upcoming(2026)?.title, 'Part 2');
+    });
+
+    test("a part on the shelf under Chapter's id is still that part", () {
+      final p = of([mine('cp1', read, position: 3)]);
+      expect(p.read, 2);
+      expect(p.next?.part, 2);
+    });
+
+    test('not started, it is the single volume unless only parts can be had', () {
+      expect(of([]).next?.title, 'Book 3');
+      final p = of([], single: false);
+      expect((p.next?.title, p.next?.part), ('Part 1', 1));
+      expect(p.upcoming(2026)?.state, SeriesBookState.notInLibrary);
+      // Owning only part 2 still starts with part 1.
+      expect(of([mine('p2', owned, position: 3)]).upcoming(2026)?.title, 'Part 1');
+    });
+
+    test('a finished part is enough to continue a series', () {
+      final p = SeriesProgress.from(
+        CatalogSeries(
+          id: 's',
+          name: 'Saga',
+          entries: [
+            book(3).copyWith(chapterId: 'c3'),
+            part(1),
+            part(2),
+          ],
+        ),
+        [mine('p1', read, position: 3)],
+      )!;
+      expect(continueYourSeries([p], year: 2026).single.$2.title, 'Part 2');
+    });
+  });
 }

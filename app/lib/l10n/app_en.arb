@@ -32,14 +32,14 @@
   "seriesProgressReading": "Reading: {position} · {title}",
   "@seriesProgressReading": {
     "placeholders": {
-      "position": {"type": "int"},
+      "position": {"type": "String"},
       "title": {"type": "String"}
     }
   },
   "seriesProgressNext": "Next: {position} · {title}",
   "@seriesProgressNext": {
     "placeholders": {
-      "position": {"type": "int"},
+      "position": {"type": "String"},
       "title": {"type": "String"}
     }
   },
@@ -50,7 +50,7 @@
         "type": "int"
       },
       "position": {
-        "type": "int"
+        "type": "String"
       },
       "title": {
         "type": "String"
@@ -311,6 +311,18 @@
   },
   "seriesReadingOrder": "Reading order",
   "seriesNovella": "Novella or extra",
+  "seriesPart": "{number}, Part {part}",
+  "@seriesPart": {"placeholders": {"number": {"type": "String"}, "part": {"type": "int"}}},
+  "bookAlsoInParts": "{count, plural, =1{Also published in 1 part} other{Also published in {count} parts}}",
+  "@bookAlsoInParts": {"placeholders": {"count": {"type": "int"}}},
+  "bookAlsoSingle": "Also published as a single volume",
+  "bookPartOfParts": "Part {number} of {count}",
+  "@bookPartOfParts": {"placeholders": {"number": {"type": "int"}, "count": {"type": "int"}}},
+  "bookPartsTitle": "The parts",
+  "bookPart": "Part {number}",
+  "@bookPart": {"placeholders": {"number": {"type": "int"}}},
+  "bookHaveSingle": "You already have this story as a single volume. This is a separate copy.",
+  "bookHaveParts": "You already have this story in parts. This is a separate copy.",
   "seriesUnavailable": "Series details aren't available for this book yet.",
   "seriesBy": "by {author}",
   "@seriesBy": {
@@ -539,7 +551,7 @@
   "@homeSeriesBook": {
     "placeholders": {
       "position": {
-        "type": "int"
+        "type": "String"
       },
       "series": {
         "type": "String"
@@ -1335,6 +1347,32 @@
   "adminBookNotFound": "No book with this id",
   "adminEditionsCount": "{count, plural, =1{1 edition} other{{count} editions}}",
   "@adminEditionsCount": {"placeholders": {"count": {"type": "int"}}},
+  "adminParts": "Published in parts",
+  "adminPartsHint": "For a book also sold as several, like A Storm of Swords in two parts. Each part has its own editions and progress. A series counts them all as this one book.",
+  "adminAddPart": "Add a part",
+  "adminThePart": "The part",
+  "adminPartNumber": "Part number",
+  "adminInvalidPartNumber": "The part number must be a whole number from 1.",
+  "adminPartOf": "Part {number} of {title}",
+  "@adminPartOf": {"placeholders": {"number": {"type": "int"}, "title": {"type": "String"}}},
+  "adminNewPartOf": "A part of {title}",
+  "@adminNewPartOf": {"placeholders": {"title": {"type": "String"}}},
+  "adminPartInherits": "Its authors, series, genres and original language come from there.",
+  "adminPartFallback": "Without a cover or description, the app shows the single volume's.",
+  "adminPartTitled": "Part {number}: {title}",
+  "@adminPartTitled": {"placeholders": {"number": {"type": "int"}, "title": {"type": "String"}}},
+  "adminPartN": "Part {number}",
+  "@adminPartN": {"placeholders": {"number": {"type": "int"}}},
+  "adminNoEditionsYet": "No editions yet",
+  "adminLinkPart": "Link an existing book",
+  "adminLinkAsPart": "Link as a part",
+  "adminLinkPartNote": "It keeps its title, cover, description and editions. Its authors, series number, genres and original language are replaced by this book's.",
+  "adminPartLinked": "Linked as a part",
+  "adminUnlink": "Unlink",
+  "adminUnlinkTitle": "Unlink “{title}”?",
+  "@adminUnlinkTitle": {"placeholders": {"title": {"type": "String"}}},
+  "adminUnlinkBody": "It stays in your catalogue as a book of its own, listed in the series as an extra until you change that.",
+  "adminUnlinked": "Unlinked",
   "adminYourCatalogue": "Your catalogue",
   "adminUseChapter": "Use Chapter’s catalogue",
   "adminUseChapterOn": "Your searches, scans and book pages look here first, then in the existing catalogue. Only for your account.",

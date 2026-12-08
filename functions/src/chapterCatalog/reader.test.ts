@@ -273,6 +273,143 @@ describe("AdminReaderCatalog", () => {
     expect(await pages()).toEqual([350, 350]);
   });
 
+  describe("a book also published in parts", () => {
+    const AUTHOR = "George R. R. Martin";
+    const [SINGLE, ONE, TWO] = [
+      "9780553106633",
+      "9780006479901",
+      "9780007119554",
+    ];
+    let storm: BookView;
+    let steel: BookView;
+    let blood: BookView;
+    beforeEach(async () => {
+      const admin = new ChapterCatalogService(store);
+      storm = await admin.upsertBook(UID, undefined, {
+        title: "A Storm of Swords",
+        authors: [AUTHOR],
+        description: "The whole story.",
+        series: [{ name: "A Song of Ice and Fire", position: 3 }],
+        editions: [{ isbn: SINGLE }],
+      });
+      const part = (title: string, isbn: string) =>
+        admin.upsertBook(UID, undefined, {
+          title,
+          partOf: { bookId: storm.id },
+          editions: [{ isbn }],
+        });
+      steel = await part("Steel and Snow", ONE!);
+      blood = await part("Blood and Gold", TWO!);
+    });
+    const edition = (id: string, isbn13: string) =>
+      ({ id, workId: "existing-1", isbn13 }) as CatalogWork["editions"][number];
+
+    it("opens the version scanned and lists the others", async () => {
+      const { work: w, editionId } = await reader("chapter").lookupIsbn(
+        UID,
+        ONE!,
+      );
+      expect(w.id).toBe(steel.id);
+      expect(editionId).toBe(steel.editions[0]!.id);
+      expect(w.description).toBe("The whole story.");
+      expect(w.partNumber).toBe(1);
+      expect(w.series[0]).toMatchObject({
+        position: 3,
+        positionLabel: "3, Part 1",
+        isPrimary: false,
+      });
+      expect(w.single).toMatchObject({ workId: storm.id, number: null });
+      expect(w.parts!.map((p) => [p.workId, p.number])).toEqual([
+        [steel.id, 1],
+        [blood.id, 2],
+      ]);
+      const whole = await reader("chapter").lookupIsbn(UID, SINGLE!);
+      expect(whole.work.id).toBe(storm.id);
+      expect(whole.work.partNumber).toBeUndefined();
+      expect(whole.work.parts).toHaveLength(2);
+    });
+
+    it("never gives two versions the existing catalogue's one book", async () => {
+      for (const title of ["A Storm of Swords", "Storm of Swords, Books 1-2"]) {
+        found = work({
+          title,
+          authors: [{ id: null, name: AUTHOR }],
+          editions: [edition("a", ONE!), edition("b", TWO!)],
+        });
+        // The shelf's copy holds the whole story, so it is the single volume.
+        const { work: shown } = await reader("chapter").getWork(UID, {
+          workId: "existing-1",
+          chapter: true,
+        });
+        expect(shown.chapterId).toBe(storm.id);
+        expect(shown.single!.workId).toBe("existing-1");
+        expect(shown.parts!.map((p) => p.workId)).toEqual([steel.id, blood.id]);
+        const { books } = await reader("chapter").shelf([
+          { workId: "existing-1" },
+          { workId: steel.id },
+        ]);
+        expect(books.map((b) => [b.title, b.partNumber, b.partCount])).toEqual([
+          ["A Storm of Swords", null, null],
+          ["Steel and Snow", 1, 2],
+        ]);
+      }
+    });
+
+    it("keeps a part's own shelf copy apart from the single volume", async () => {
+      found = work({
+        title: "Steel and Snow",
+        authors: [{ id: null, name: AUTHOR }],
+        editions: [edition("a", ONE!)],
+      });
+      const { work: shown } = await reader("chapter").getWork(UID, {
+        workId: "existing-1",
+        chapter: true,
+      });
+      expect(shown.chapterId).toBe(steel.id);
+      expect(shown.single!.workId).toBe(storm.id);
+    });
+
+    it("counts them as one book in the series, linked to each other", async () => {
+      found = work({
+        title: "A Storm of Swords",
+        authors: [{ id: null, name: AUTHOR }],
+        editions: [edition("a", ONE!), edition("b", TWO!)],
+      });
+      existing.getSeries.mockResolvedValue({
+        id: "s-old",
+        name: "A Song of Ice and Fire",
+        description: null,
+        entries: [
+          {
+            work: { ...hit("A Storm of Swords", AUTHOR), id: "existing-1" },
+            position: 3,
+            positionLabel: "3",
+            isPrimary: true,
+          },
+        ],
+        primaryCount: 1,
+        providerIds: {},
+        refreshedAt: "",
+      });
+      const series = await reader("chapter").getSeries(UID, {
+        seriesId: "s-old",
+      });
+      expect(series.primaryCount).toBe(1);
+      expect(
+        series.entries.map((e) => [e.work.id, e.chapterId, e.partOf]),
+      ).toEqual([
+        ["existing-1", storm.id, null],
+        [steel.id, steel.id, storm.id],
+        [blood.id, blood.id, storm.id],
+      ]);
+      expect(series.entries.map((e) => e.positionLabel)).toEqual([
+        "3",
+        "3, Part 1",
+        "3, Part 2",
+      ]);
+    });
+  });
+
   it("lists your books first and drops the existing catalogue's copy", async () => {
     const query = { text: "the deal", field: "all" as const };
     const first = await reader("chapter").search(UID, query, PAGE);
@@ -428,6 +565,8 @@ describe("AdminReaderCatalog", () => {
     expect(books.map((b) => b.workId)).toEqual(["existing-1", deal.id]);
     expect(books[0]).toEqual({
       workId: "existing-1",
+      partNumber: null,
+      partCount: null,
       title: "The Deal",
       subtitle: null,
       authors: ["Elle Kennedy"],

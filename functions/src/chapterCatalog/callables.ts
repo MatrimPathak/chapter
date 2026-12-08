@@ -97,6 +97,13 @@ const BookFields = z.object({
   coverUrl: httpsUrl,
   pageCount: z.number().int().min(1).max(100_000).nullable().optional(),
   defaultEditionId: internalId.nullable().optional(),
+  partOf: z
+    .object({
+      bookId: internalId,
+      number: z.number().int().min(1).max(100).optional(),
+    })
+    .nullable()
+    .optional(),
   editions: z.array(EditionFields).max(50).optional(),
   edition: EditionFields.optional(),
 });
@@ -216,7 +223,7 @@ export const chapterUpsertSeries = onCall(options, (request: CallableRequest) =>
 );
 
 /**
- * A book (`{work}`), an author with their books (`{author, books}`) or a
+ * A book with its parts (`{work, parts}`), an author with their books (`{author, books}`) or a
  * series with its books in order (`{series, entries, primaryCount, author}`).
  */
 export const chapterGet = onCall(options, (request: CallableRequest) =>
@@ -224,7 +231,10 @@ export const chapterGet = onCall(options, (request: CallableRequest) =>
     requireAdmin(request);
     const { kind, id } = parseInput(GetInput, request.data);
     const c = chapterCatalog();
-    if (kind === "books") return { work: await c.getBook(id) };
+    if (kind === "books") {
+      const [work, parts] = await Promise.all([c.getBook(id), c.listParts(id)]);
+      return { work, parts };
+    }
     if (kind === "authors") return c.getAuthor(id);
     return c.getSeries(id);
   }),

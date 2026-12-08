@@ -9,6 +9,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
+import '../../catalog/domain/series_titles.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../catalog/presentation/search_controller.dart';
 import '../../home/domain/recommendation.dart';
@@ -537,11 +538,9 @@ class _SeriesCard extends ConsumerWidget {
     final colors = context.chapterColors;
     // The reader's own covers, for books they have.
     final mine = watchLibraryCovers(ref);
-    final main = [
-      for (final e in series.entries)
-        if (e.isPrimary) e,
-    ];
-    final books = main.isEmpty ? series.entries : main;
+    final titles = seriesTitles(series.entries);
+    final main = titles.where((t) => t.single.isPrimary).toList();
+    final books = [for (final t in main.isEmpty ? titles : main) t.shown(const {}).first];
     final count = series.primaryCount > 0 ? series.primaryCount : books.length;
     // The author most of the books are by.
     final tally = <String, int>{};

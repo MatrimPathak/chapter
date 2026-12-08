@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import '../../catalog/domain/catalog_models.dart';
+import '../../catalog/domain/series_titles.dart';
 import '../../library/domain/library_models.dart';
 
 /// Where one book of a series stands for the reader.
@@ -30,9 +31,25 @@ class SeriesBook {
     this.coverUrl,
     this.workKey,
     this.releaseYear,
+    this.part,
+    this.partsRead = 0,
+    this.upNext,
+    this.betweenParts = false,
   });
 
   final int position;
+
+  /// Which part [title] and [workKey] are, when the reader has it in parts.
+  final int? part;
+
+  /// Parts finished of a book read in parts and not finished.
+  final int partsRead;
+
+  /// The part to read before the next book, as a book of its own.
+  final SeriesBook? upNext;
+
+  /// Some parts are read and none is being read.
+  final bool betweenParts;
   final String title;
   final String workId;
   final SeriesBookState state;
@@ -50,7 +67,7 @@ class SeriesBook {
   /// so a book due later in [year] counts as released.
   bool isUnreleased(int year) => releaseYear != null && releaseYear! > year;
 
-  /// 0-1 for a book being read, when known.
+  /// 0-1 for a book being read, when known; of the whole book for a part.
   final double? progress;
 }
 
@@ -96,7 +113,8 @@ class SeriesProgress {
   SeriesBook? get frontier => books.where((b) => b.state != SeriesBookState.read).firstOrNull;
 
   /// The book being read, wherever it is in the series.
-  SeriesBook? get current => books.where((b) => b.state == SeriesBookState.reading).firstOrNull;
+  SeriesBook? get current =>
+      books.where((b) => b.state == SeriesBookState.reading && !b.betweenParts).firstOrNull;
 
   /// The book to read next, when nothing in the series is being read.
   SeriesBook? get next => current == null ? frontier : null;
@@ -106,7 +124,10 @@ class SeriesProgress {
   /// Books not out yet stay in the series but don't count.
   double get completion {
     if (books.isEmpty) return 0;
-    final partial = (current?.progress ?? 0).clamp(0.0, 1.0);
+    final partial = [
+      ?current,
+      ...books.where((b) => b.betweenParts),
+    ].fold(0.0, (sum, b) => sum + (b.progress ?? 0).clamp(0.0, 1.0));
     final out = released;
     return out == 0 ? 0 : (read + partial) / out;
   }
@@ -115,17 +136,24 @@ class SeriesProgress {
   /// A book the reader owns comes first: the first later book in the library,
   /// even if one before it isn't. Only when no later book is in the library,
   /// the next book from the catalog. Books not out by [year] are never
-  /// offered. `null` when the series has no more.
+  /// offered. `null` when the series has no more. The rest of a book read in
+  /// parts comes before any other.
   SeriesBook? upcoming(int year) {
     final reading = current;
+    final started = reading ?? frontier;
+    if (started != null && started.state == SeriesBookState.reading) {
+      if (started.upNext case final part?) return part.isUnreleased(year) ? null : part;
+    }
     final start = reading != null
         ? books.indexOf(reading) + 1
         : frontier == null
         ? books.length
         : books.indexOf(frontier!);
     final rest = books.skip(start).where((b) => !b.isUnreleased(year));
-    return rest.where((b) => b.state == SeriesBookState.inLibrary).firstOrNull ??
+    final book =
+        rest.where((b) => b.state == SeriesBookState.inLibrary).firstOrNull ??
         rest.where((b) => b.state == SeriesBookState.notInLibrary).firstOrNull;
+    return book?.upNext ?? book;
   }
 
   /// Every book out so far is read, with more still to come: waiting for
@@ -149,7 +177,8 @@ class SeriesProgress {
   }
 
   /// Matches the reader's books to [series]' main books, by catalog id and
-  /// then by series position. `null` when the series has no numbered books or
+  /// then by series position. A book and its parts are one: read when the
+  /// single volume or every part is. `null` when the series has no numbered books or
   /// none of them are in the library.
   static SeriesProgress? from(
     CatalogSeries series,
@@ -157,22 +186,31 @@ class SeriesProgress {
     int? asOfYear,
   }) {
     // A prequel numbered 0 counts when the catalog calls it a main book.
-    final main = series.entries
-        .where((e) => e.isPrimary && e.position != null && e.position! >= 0)
+    final main = seriesTitles(series.entries, shelf: {for (final b in mine) b.workId})
+        .where((t) => t.single.isPrimary && t.single.position != null && t.single.position! >= 0)
         .toList();
     if (main.isEmpty) return null;
+    // A part has its book's position, but isn't the whole of it.
+    final partIds = {
+      for (final t in main)
+        for (final p in t.parts) ...p.ids,
+    };
     final byWork = <String, SeriesShelfBook>{};
     final byPosition = <int, SeriesShelfBook>{};
     for (final b in mine) {
       _keepBest(byWork, b.workId, b);
       final p = b.position;
-      if (b.seriesId == series.id && p != null && p == p.roundToDouble()) {
+      if (b.seriesId == series.id &&
+          p != null &&
+          p == p.roundToDouble() &&
+          !partIds.contains(b.workId)) {
         _keepBest(byPosition, p.round(), b);
       }
     }
     final books = <SeriesBook>[];
     final seen = <int>{};
-    for (final e in main) {
+    for (final t in main) {
+      final e = t.single;
       final position = e.position!.round();
       if (!seen.add(position)) continue;
       // Both a copy with this exact id and one at this position may exist:
@@ -182,25 +220,86 @@ class SeriesProgress {
           ? null
           : candidates.reduce((a, b) => b.state.index < a.state.index ? b : a);
       books.add(
-        SeriesBook(
-          position: position,
-          title: e.work.title,
-          workId: mineHere?.workId ?? e.work.id ?? '',
-          state: mineHere?.state ?? SeriesBookState.notInLibrary,
-          progress: mineHere?.progress,
-          coverUrl: mineHere?.coverUrl ?? e.work.coverUrl,
-          // The catalog's year, else the one the reader's own copy carries.
-          releaseYear: e.work.firstPublishedYear ?? mineHere?.releaseYear,
-          workKey: mineHere != null
-              ? 'id:${mineHere.workId}'
-              : e.work.id != null
-              ? 'id:${e.work.id}'
-              : 'ref:${e.work.ref.provider.name}:${e.work.ref.externalId}',
-        ),
+        _inParts(t, position, mineHere, byWork) ??
+            _bookOf(e, position, mineHere, releaseYear: t.firstPublishedYear),
       );
     }
     if (!books.any((b) => b.state != SeriesBookState.notInLibrary)) return null;
     return SeriesProgress(seriesId: series.id, name: series.name, books: books, asOfYear: asOfYear);
+  }
+
+  static SeriesBook _bookOf(
+    SeriesEntry e,
+    int position,
+    SeriesShelfBook? mine, {
+    int? releaseYear,
+  }) => SeriesBook(
+    position: position,
+    part: e.partNumber,
+    title: e.work.title,
+    workId: mine?.workId ?? e.work.id ?? '',
+    state: mine?.state ?? SeriesBookState.notInLibrary,
+    progress: mine?.progress,
+    coverUrl: mine?.coverUrl ?? e.work.coverUrl,
+    // The catalog's year, else the one the reader's own copy carries.
+    releaseYear: e.work.firstPublishedYear ?? releaseYear ?? mine?.releaseYear,
+    workKey: mine != null
+        ? 'id:${mine.workId}'
+        : e.work.id != null
+        ? 'id:${e.work.id}'
+        : 'ref:${e.work.ref.provider.name}:${e.work.ref.externalId}',
+  );
+
+  /// [title] as the reader has it in parts; `null` when the single volume
+  /// ([single], their copy of it) says where they are.
+  static SeriesBook? _inParts(
+    SeriesTitle title,
+    int position,
+    SeriesShelfBook? single,
+    Map<String, SeriesShelfBook> byWork,
+  ) {
+    if (title.parts.isEmpty) return null;
+    if (single?.state == SeriesBookState.read) return null;
+    final parts = [
+      for (final p in title.parts)
+        _bookOf(p, position, byWork[p.work.id], releaseYear: title.firstPublishedYear),
+    ];
+    final read = parts.where((p) => p.state == SeriesBookState.read).length;
+    final done = read == parts.length;
+    if (single?.state == SeriesBookState.reading && !done) return null;
+    final reading = parts.where((p) => p.state == SeriesBookState.reading).firstOrNull;
+    final started = read > 0 || reading != null;
+    final owned = parts.any((p) => p.state != SeriesBookState.notInLibrary);
+    // Not started: the single volume, unless only parts are in the library
+    // or can be had.
+    final onlyParts = !title.single.hasEditions && title.parts.any((p) => p.hasEditions);
+    if (!started && (single != null || !owned && !onlyParts)) return null;
+
+    final unread = parts.where((p) => p.state != SeriesBookState.read);
+    final next = unread.where((p) => !identical(p, reading)).firstOrNull;
+    final shown = reading ?? next ?? parts.first;
+    return SeriesBook(
+      position: position,
+      part: done ? null : shown.part,
+      title: done ? title.single.work.title : shown.title,
+      workId: shown.workId,
+      workKey: shown.workKey,
+      coverUrl: shown.coverUrl,
+      releaseYear: shown.releaseYear,
+      state: done
+          ? SeriesBookState.read
+          : started
+          ? SeriesBookState.reading
+          : owned
+          ? SeriesBookState.inLibrary
+          : SeriesBookState.notInLibrary,
+      progress: done || !started
+          ? null
+          : (read + (reading?.progress ?? 0).clamp(0.0, 1.0)) / parts.length,
+      partsRead: done ? 0 : read,
+      upNext: next,
+      betweenParts: !done && read > 0 && reading == null,
+    );
   }
 
   static void _keepBest<K>(Map<K, SeriesShelfBook> map, K key, SeriesShelfBook b) {
@@ -248,14 +347,14 @@ class SeriesShelfBook {
 
 /// Home's Continue your series: the next released book of each series in
 /// [inProgress] (already in the order to show) as of [year], at most [limit].
-/// Only series with at least one book read: a series merely started (one
-/// book being read, none finished) isn't "continued" yet.
+/// Only series with at least one book, or part of one, read: a series merely
+/// started (one book being read, none finished) isn't "continued" yet.
 List<(SeriesProgress, SeriesBook)> continueYourSeries(
   Iterable<SeriesProgress> inProgress, {
   required int year,
   int limit = 3,
 }) => [
   for (final s in inProgress)
-    if (s.books.any((b) => b.state == SeriesBookState.read))
+    if (s.books.any((b) => b.state == SeriesBookState.read || b.partsRead > 0))
       if (s.upcoming(year) case final next?) (s, next),
 ].take(limit).toList();

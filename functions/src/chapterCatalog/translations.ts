@@ -16,7 +16,8 @@ type Book = Pick<
   | "language"
   | "defaultEditionId"
   | "editions"
->;
+> &
+  Partial<Pick<ChapterBook, "partOf">>;
 
 const codeOf = (language: string | null | undefined) =>
   language?.trim().toLowerCase() ?? "";
@@ -38,12 +39,15 @@ export function isTranslation(
 export function textOf(book: Book, edition: ChapterEdition | null) {
   const own =
     edition && isTranslation(edition.language, book.language) ? edition : null;
+  const { description, descriptionRich } = own ?? book;
+  // A part without a description has the single volume's.
+  const about = description ? { description, descriptionRich } : book.partOf;
   const text: EditionText = {
     // One saved before translations needed their own title may lack it.
     title: own?.title ?? book.title,
     subtitle: (own ?? book).subtitle ?? null,
-    description: (own ?? book).description ?? null,
-    descriptionRich: (own ?? book).descriptionRich ?? null,
+    description: about?.description ?? null,
+    descriptionRich: about?.descriptionRich ?? null,
   };
   return text;
 }
@@ -60,6 +64,16 @@ export function shownTranslation(book: Book): ChapterEdition | null {
     english.find((e) => e.id === book.defaultEditionId) ??
     english.find((e) => e.pageCount) ??
     english[0] ??
+    null
+  );
+}
+
+/** The cover that stands for [book]; a part without one has the book's. */
+export function coverOf(book: Book): string | null {
+  return (
+    shownTranslation(book)?.coverUrl ??
+    book.coverUrl ??
+    book.partOf?.coverUrl ??
     null
   );
 }

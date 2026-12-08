@@ -49,9 +49,19 @@ class AdminRepository {
     return ChapterSeries.fromJson(res['series'] as Map<String, dynamic>);
   }
 
+  /// Makes the book [id] part [number] of [wholeId].
+  Future<void> linkPart(String id, {required String wholeId, required int number}) =>
+      saveChapterBook({
+        'partOf': {'bookId': wholeId, 'number': number},
+      }, id: id);
+
+  /// Makes a part a book of its own again.
+  Future<void> unlinkPart(String id) => saveChapterBook({'partOf': null}, id: id);
+
+  /// A book with its parts.
   Future<ChapterBook> chapterBook(String id) async {
     final res = await _remote.call('chapterGet', {'kind': 'books', 'id': id});
-    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>);
+    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>, parts: res['parts']);
   }
 
   Future<ChapterAuthorPage> authorPage(String id) async =>

@@ -879,6 +879,171 @@ describe("Edit your book", () => {
   });
 });
 
+describe("Published in parts", () => {
+  const PART = "0193a000-0000-7000-8000-0000000000c1";
+  const PART2 = "0193a000-0000-7000-8000-0000000000c2";
+  const summary = (
+    id: string,
+    title: string,
+    partNumber: number | null,
+    editionCount = 1,
+  ) => ({
+    id,
+    title,
+    subtitle: null,
+    authors: ["Elle Kennedy"],
+    coverUrl: null,
+    firstPublishedYear: 2015,
+    seriesName: "Off-Campus",
+    seriesPosition: 1,
+    pageCount: partNumber ? 200 : null,
+    partOf: partNumber ? ID : null,
+    partNumber,
+    editionCount,
+  });
+  const parts = [summary(PART, "Steel", 1), summary(PART2, "Blood", 2, 0)];
+  const part: ChapterBook = {
+    ...book,
+    id: PART,
+    title: "Steel",
+    partOf: {
+      bookId: ID,
+      number: 1,
+      title: "The Deal",
+      coverUrl: null,
+      description: "The whole story.",
+    },
+  };
+  const seriesPage = (wholeEditions: number): ChapterSeriesPage => ({
+    series,
+    entries: [summary(ID, "The Deal", null, wholeEditions), ...parts].map(
+      (b) => ({
+        book: b,
+        position: 1,
+        positionLabel: b.partNumber ? `1, Part ${b.partNumber}` : "1",
+        isPrimary: !b.partNumber,
+      }),
+    ),
+    primaryCount: 1,
+    author: null,
+  });
+  const answers = (work: ChapterBook) =>
+    context((name, data) => {
+      const { kind } = data as { kind?: string };
+      if (name === "chapterFind")
+        return { results: [{ ...book, id: PART2, title: "Blood" }] };
+      if (kind === "authors") return { author, books: [] };
+      if (kind === "series") return seriesPage(1);
+      return { work, parts: work.partOf ? [] : parts };
+    });
+  const saves = (calls: { name: string; data: unknown }[]) =>
+    calls.filter((c) => c.name === "chapterUpsertBook").map((c) => c.data);
+
+  it("lists a book's parts and links one already added", async () => {
+    const { ctx, calls } = answers(book);
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    const section = view.querySelector<HTMLElement>(".parts")!;
+    expect(
+      [...section.querySelectorAll(".result-meta")].map((r) => r.textContent),
+    ).toEqual(["Part 1: Steel1 edition", "Part 2: BloodNo editions yet"]);
+    expect(section.querySelector(`a[href="#/add?part=${ID}"]`)).toBeTruthy();
+    [...section.querySelectorAll("button")]
+      .find((b) => b.textContent === "Link an existing book")!
+      .click();
+    const options = await pick(section, "link-part", "blood");
+    expect(options).toEqual(["Blood · Off-Campus #1"]);
+    expect(
+      section.querySelector<HTMLInputElement>("#link-part-number")!.value,
+    ).toBe("3");
+    section.querySelector("form")!.requestSubmit();
+    await settle();
+    expect(saves(calls)).toEqual([
+      { workId: PART2, fields: { partOf: { bookId: ID, number: 3 } } },
+    ]);
+  });
+
+  it("adds a part, asking only for what isn't the main book's", async () => {
+    const { ctx, calls, routes } = answers(book);
+    const view = chapterAddView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    expect(view.querySelector("#b-authors")).toBeNull();
+    expect(view.querySelector("#b-genres")).toBeNull();
+    expect(view.querySelector(".series-rows")).toBeNull();
+    typeInto(view, "b-title", "Gold");
+    await wait(160);
+    const phone = view.querySelector(".phone-screen")!.textContent!;
+    expect(phone).toContain("Book 1, Part 3 of Off-Campus");
+    expect(phone).toContain("Elle Kennedy");
+    submit(view);
+    await settle();
+    expect(saves(calls)).toEqual([
+      {
+        fields: {
+          title: "Gold",
+          editions: [{ format: "paperback", language: "en" }],
+          partOf: { bookId: ID, number: 3 },
+        },
+      },
+    ]);
+    expect(routes).toEqual([{ name: "book", id: ID }]);
+  });
+
+  it("edits a part without touching what it takes from the main book", async () => {
+    const { ctx, calls } = answers(part);
+    const view = chapterBookView(ctx, PART);
+    document.body.replaceChildren(view);
+    await settle();
+    expect(view.querySelector(".work-meta")!.textContent).toContain(
+      "Part 1 of The Deal",
+    );
+    expect(view.querySelector(".parts")).toBeNull();
+    await wait(320);
+    const phone = view.querySelector(".phone-screen")!.textContent!;
+    expect(phone).toContain("The whole story.");
+    // Its own version in the series, in order.
+    expect(phone).toMatch(/Steel.*This book.*Blood.*Book 1, Part 2/);
+    typeInto(view, "b-part", "4");
+    submit(view);
+    await settle();
+    expect(saves(calls)).toEqual([
+      { workId: PART, fields: { partOf: { bookId: ID, number: 4 } } },
+    ]);
+  });
+
+  it("counts one book on the series page, and previews the version to be had", async () => {
+    const open = async (wholeEditions: number) => {
+      const { ctx } = context(() => seriesPage(wholeEditions));
+      const view = seriesView(ctx, SERIES);
+      await settle();
+      await settle();
+      return view;
+    };
+    const view = await open(1);
+    expect(view.querySelector(".work-meta p")!.textContent).toBe(
+      "1 book of 5 · Complete",
+    );
+    expect(view.querySelectorAll(".result")[1]!.textContent).toContain(
+      "Part 1",
+    );
+    const phone = view.querySelector(".phone-screen")!;
+    expect(phone.textContent).toContain("1 book");
+    expect(phone.textContent).toContain("400 pages in all");
+    expect(phone.textContent).toContain("Also published in 2 parts");
+    const numbers = (v: HTMLElement) =>
+      [...v.querySelectorAll(".phone-screen .pp-book-number")].map(
+        (n) => n.textContent,
+      );
+    expect(numbers(view)).toEqual(["Book 1"]);
+    expect(numbers(await open(0))).toEqual([
+      "Book 1, Part 1",
+      "Book 1, Part 2",
+    ]);
+  });
+});
+
 describe("Your books", () => {
   it("lists books with series, ISBN and a link to edit", async () => {
     const { ctx, calls } = context(() => ({ results: [book] }));

@@ -1,5 +1,6 @@
 import 'package:chapter/features/library/domain/series_number.dart';
 import 'package:chapter/features/library/presentation/library_screen.dart';
+import 'package:chapter/l10n/generated/app_localizations_en.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -20,5 +21,11 @@ void main() {
   test('the cover badge reads #n', () {
     expect(seriesBadge(3), '#3');
     expect(seriesBadge(null), isNull);
+  });
+
+  test('a part says which, after its book\'s number', () {
+    final l10n = AppLocalizationsEn();
+    expect(seriesLine(l10n, 'Saga', 3, part: 1), 'Saga #3, Part 1');
+    expect(seriesLine(l10n, 'Saga', 3), 'Saga #3');
   });
 }

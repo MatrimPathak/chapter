@@ -7,6 +7,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../series_progress/domain/series_progress.dart';
+import '../../series_progress/presentation/series_progress_section.dart' show seriesPlace;
 import 'home_book_card.dart';
 
 /// Continue your series: the next book of each series in progress, one card
@@ -45,7 +46,7 @@ class ContinueSeriesSection extends StatelessWidget {
     return HomeBookCard(
       key: ValueKey('next-in-series-${series.seriesId}'),
       title: book.title,
-      detail: l10n.homeSeriesBook(book.position, series.name),
+      detail: l10n.homeSeriesBook(seriesPlace(l10n, book), series.name),
       coverUrl: book.coverUrl,
       note: owned ? l10n.libraryInLibrary : l10n.homeNotInLibrary,
       noteIcon: owned ? Icons.check_rounded : Icons.add_circle_outline_rounded,

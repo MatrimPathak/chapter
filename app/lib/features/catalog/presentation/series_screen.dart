@@ -12,6 +12,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../series_progress/domain/series_progress.dart';
 import '../domain/catalog_models.dart';
+import '../domain/series_titles.dart';
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
 import 'cover_palette.dart';
@@ -33,12 +34,18 @@ class SeriesScreen extends ConsumerWidget {
     final series = ref.watch(seriesDetailProvider(seriesId));
     // Book 1's cover (the one on top of the header) sets the colours of the
     // whole page, as a book's cover does on its page.
+    final covers = watchLibraryCovers(ref);
+    final shelf = watchShelfIds(ref);
     final first = switch (series.value) {
-      final s? => SeriesFacts.of(s, year: ref.watch(clockProvider).now().year).main.firstOrNull,
+      final s? => SeriesFacts.of(
+        s,
+        year: ref.watch(clockProvider).now().year,
+        shelf: shelf,
+      ).main.firstOrNull?.shown(shelf).first,
       null => null,
     };
     return CoverThemed(
-      coverUrl: first == null ? null : coverOf(first.work, watchLibraryCovers(ref)),
+      coverUrl: first == null ? null : coverOf(first.work, covers),
       child: Scaffold(
         appBar: AppBar(),
         body: series.when(
@@ -74,20 +81,16 @@ class SeriesFacts {
     this.rating,
   });
 
-  factory SeriesFacts.of(CatalogSeries series, {required int year}) {
-    final main = [
-      for (final e in series.entries)
-        if (e.isPrimary) e,
-    ];
-    final extras = [
-      for (final e in series.entries)
-        if (!e.isPrimary) e,
-    ];
-    final books = main.isEmpty ? series.entries : main;
+  /// [shelf]: the ids of the reader's books.
+  factory SeriesFacts.of(CatalogSeries series, {required int year, Set<String> shelf = const {}}) {
+    final titles = seriesTitles(series.entries, shelf: shelf);
+    final main = titles.where((t) => t.single.isPrimary).toList();
+    final extras = titles.where((t) => !t.single.isPrimary).toList();
+    final books = main.isEmpty ? titles : main;
     // The catalog's author, else the one most of the books are by.
     final tally = <String, int>{};
     for (final e in books) {
-      if (e.work.authors.firstOrNull case final a?) tally[a] = (tally[a] ?? 0) + 1;
+      if (e.single.work.authors.firstOrNull case final a?) tally[a] = (tally[a] ?? 0) + 1;
     }
     final author =
         _nonEmpty(series.author) ??
@@ -95,22 +98,22 @@ class SeriesFacts {
     // Years of the books already out.
     final years = [
       for (final e in books)
-        if (e.work.firstPublishedYear case final y? when y <= year) y,
+        if (e.firstPublishedYear case final y? when y <= year) y,
     ]..sort();
     // Length only when every book's is known; a partial sum would mislead.
-    final pages = [for (final e in books) e.work.pageCount];
+    final pages = [for (final e in books) e.pageCount];
     final allPages = pages.isNotEmpty && pages.every((p) => p != null && p > 0);
     // Readers' average across the books, weighted by how many rated each.
     var weighted = 0.0, votes = 0;
     for (final e in books) {
-      final r = e.work.rating, n = e.work.ratingsCount;
+      final r = e.single.work.rating, n = e.single.work.ratingsCount;
       if (r == null || r <= 0) continue;
       final w = (n == null || n <= 0) ? 1 : n;
       weighted += r * w;
       votes += w;
     }
     return SeriesFacts._(
-      main: main.isEmpty ? series.entries : main,
+      main: books,
       extras: main.isEmpty ? const [] : extras,
       count: series.primaryCount > 0 ? series.primaryCount : books.length,
       author: author,
@@ -121,11 +124,12 @@ class SeriesFacts {
     );
   }
 
-  /// The numbered books, in reading order (every book when none is marked).
-  final List<SeriesEntry> main;
+  /// The numbered books, in reading order (every book when none is marked),
+  /// each with its parts.
+  final List<SeriesTitle> main;
 
   /// Novellas, short stories and other extras.
-  final List<SeriesEntry> extras;
+  final List<SeriesTitle> extras;
   final int count;
   final String? author;
   final int? firstYear;
@@ -138,18 +142,28 @@ String? _nonEmpty(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
 
 String _stars(double rating) => '★ ${rating.toStringAsFixed(1)}';
 
-class _SeriesView extends ConsumerWidget {
+class _SeriesView extends ConsumerStatefulWidget {
   const _SeriesView({required this.series});
 
   final CatalogSeries series;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SeriesView> createState() => _SeriesViewState();
+}
+
+class _SeriesViewState extends ConsumerState<_SeriesView> {
+  /// The books the reader switched to their parts, or back, by Chapter id.
+  final _inParts = <String, bool>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final series = widget.series;
     final l10n = AppLocalizations.of(context);
     final marks = watchLibraryMarks(ref, l10n);
     final covers = watchLibraryCovers(ref);
     final year = ref.watch(clockProvider).now().year;
-    final facts = SeriesFacts.of(series, year: year);
+    final shelf = watchShelfIds(ref);
+    final facts = SeriesFacts.of(series, year: year, shelf: shelf);
     final items = watchShelf(ref).value ?? const <ShelfItem>[];
     final progress = SeriesProgress.from(series, [
       for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction),
@@ -166,12 +180,43 @@ class _SeriesView extends ConsumerWidget {
       child: child,
     );
 
+    Iterable<Widget> books(SeriesTitle title) sync* {
+      final id = title.single.chapterId;
+      final shown = title.shown(shelf, inParts: _inParts[id]);
+      for (final entry in shown) {
+        yield section(
+          _SeriesBookCard(
+            entry: entry,
+            mark: marks[entry.work.id],
+            cover: coverOf(entry.work, covers),
+            year: year,
+          ),
+        );
+      }
+      // With both on the shelf, both are shown already.
+      if (id != null && title.hasBoth && title.onlyOne(shelf)) {
+        final inParts = !identical(shown.first, title.single);
+        yield Padding(
+          padding: const EdgeInsets.only(left: ChapterSpacing.gutter, bottom: ChapterSpacing.lg),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: ValueKey('series-switch-$id'),
+              onPressed: () => setState(() => _inParts[id] = !inParts),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: Text(inParts ? l10n.bookAlsoSingle : l10n.bookAlsoInParts(title.parts.length)),
+            ),
+          ),
+        );
+      }
+    }
+
     return ListView(
       padding: const EdgeInsets.only(bottom: ChapterSpacing.xxxl),
       children: [
-        section(_Header(series: series, facts: facts, covers: covers)),
+        section(_Header(series: series, facts: facts, covers: covers, shelf: shelf)),
         if (facts.main.isNotEmpty)
-          section(_ProgressCard(facts: facts, progress: progress, year: year)),
+          section(_ProgressCard(facts: facts, progress: progress, year: year, shelf: shelf)),
         if (description != null) section(_About(text: description, rich: series.descriptionRich)),
         section(
           ChapterSectionHeader(
@@ -179,26 +224,10 @@ class _SeriesView extends ConsumerWidget {
             subtitle: l10n.seriesBooks(facts.count),
           ),
         ),
-        for (final entry in facts.main)
-          section(
-            _SeriesBookCard(
-              entry: entry,
-              mark: marks[entry.work.id],
-              cover: coverOf(entry.work, covers),
-              year: year,
-            ),
-          ),
+        for (final title in facts.main) ...books(title),
         if (facts.extras.isNotEmpty) ...[
           section(ChapterSectionHeader(title: l10n.seriesExtras)),
-          for (final entry in facts.extras)
-            section(
-              _SeriesBookCard(
-                entry: entry,
-                mark: marks[entry.work.id],
-                cover: coverOf(entry.work, covers),
-                year: year,
-              ),
-            ),
+          for (final title in facts.extras) ...books(title),
         ],
       ],
     );
@@ -206,7 +235,12 @@ class _SeriesView extends ConsumerWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.series, required this.facts, required this.covers});
+  const _Header({
+    required this.series,
+    required this.facts,
+    required this.covers,
+    required this.shelf,
+  });
 
   static const _cover = 120.0;
   static const _shrink = 14.0;
@@ -216,12 +250,13 @@ class _Header extends StatelessWidget {
 
   /// The reader's own covers, by work id.
   final Map<String, String> covers;
+  final Set<String> shelf;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = context.chapterColors;
-    final fanned = facts.main.take(4).toList();
+    final fanned = [for (final t in facts.main.take(4)) t.shown(shelf).first];
     final years = switch ((facts.firstYear, facts.lastYear)) {
       (final a?, final b?) when a != b => '$a–$b',
       (final a?, _) => '$a',
@@ -312,11 +347,17 @@ class _Header extends StatelessWidget {
 
 /// Where the reader stands, and the one book to open next.
 class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.facts, required this.progress, required this.year});
+  const _ProgressCard({
+    required this.facts,
+    required this.progress,
+    required this.year,
+    required this.shelf,
+  });
 
   final SeriesFacts facts;
   final SeriesProgress? progress;
   final int year;
+  final Set<String> shelf;
 
   @override
   Widget build(BuildContext context) {
@@ -327,7 +368,7 @@ class _ProgressCard extends StatelessWidget {
 
     // Not started: the first book, with a word on where to begin.
     if (p == null) {
-      final first = facts.main.first;
+      final first = facts.main.first.shown(shelf).first;
       return ChapterCard(
         key: const ValueKey('series-progress'),
         child: Column(
