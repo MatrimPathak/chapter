@@ -930,6 +930,21 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
+### 2026-12-08 — Published in parts (IN REVIEW, deployed)
+
+- **Asked for:** books 3 and 5 of A Song of Ice and Fire are also sold as two parts each, so the series shows 7 books instead of 5. "Yes build it but in the main thread" covers building only: no commit, push, deploy or install.
+- **Scope:** a part stays its own book in Chapter's catalogue (editions, shelf entry, progress), linked to its main book with a part number. Admin website and the app's Admin: a Published in parts section, with Add a part and Link an existing book. App: one book in every count, parts or the single volume in the reading order, progress, "Book 3, Part 1", and a note when the reader already has the other version.
+- **Acceptance:** 5 books, not 7, everywhere; read when the single volume or every part is; after part 1, part 2 is next; a scan opens the version scanned; a main book and its parts never share a shelf entry.
+- **Risks:** the existing catalogue may hold all versions as editions of one book, which would give them one id. **Out of scope:** translations split differently. **Branch:** `claude/published-in-parts` from `main` at `abeacbd`.
+- **Server:** `chapterCatalog/parts.ts` (new). A part stores `partOf` (main book, number) and takes its authors, series, genres and original language from the main book, kept in step when that changes. A book with parts can't be deleted. `chapterGet` returns a book's parts; the app gets `single`, `parts`, `partNumber` and `partOf`. An existing book that holds several versions counts as the single volume, so two versions never share an id.
+- **Admin website and the app's Admin:** Published in parts below Editions: the parts with their edition counts, Add a part, Link an existing book, Unlink. A part's form has a part number and leaves out what the main book decides.
+- **App:** `catalog/domain/series_titles.dart` (new) puts each part under its book; the series page, In this series, series progress, Home and Discover use it. The series page and book page link to the other version. The scan sheet and book page say when the other version is already in the library. The series cache version is now 5.
+- **Decisions:** next up after part 1 is part 2, even if it isn't in the library. A part on a cover badge still reads "#3"; the text beside it says "#3, Part 1". The part number on a shelf is for showing only and isn't saved to the library.
+- **Known limits:** a shelf copy that is the existing catalogue's combined book counts as the single volume, even if the reader has only part 1. A part added with nothing typed for Edition 1 still gets a paperback edition, like any new book, so it counts as available. A part counts as a book of its own in reading goals and statistics.
+- **Tests:** app 880 passed (24 skipped), analysis clean. Server 284, security rules 80 and emulator integration 22. Website 158, with lint, types and build. Not checked on a phone or against production data.
+- **Released:** "Yes, release it": 34 functions deployed to production and the app installed on the Samsung. The website follows when the PR is merged. Still to do: link the parts of books 3 and 5 in Admin.
+- **Review fixes (PR 31, not deployed or installed yet):** parts are linked in the existing catalogue's series too, when Chapter has no such series. Recommendations use the part that comes before (`partBefore`), so a gap in the part numbers doesn't block the next one. Server 286 and app 880 tests passed.
+
 ### 2026-12-08 — Page counts from editions (IN REVIEW, deployed)
 
 - **Reported:** book 1 of A Song of Ice and Fire shows no page count, though the admin page has it.

@@ -66,6 +66,9 @@ class BookSummary {
     this.seriesPosition,
     this.genres = const [],
     this.firstPublishedYear,
+    this.partNumber,
+    this.partCount,
+    this.partBefore,
   });
 
   final String title;
@@ -78,6 +81,14 @@ class BookSummary {
   final double? seriesPosition;
   final List<String> genres;
   final int? firstPublishedYear;
+
+  /// On a part of a book: which, of how many. From Chapter's catalogue for
+  /// showing only; not saved.
+  final int? partNumber;
+  final int? partCount;
+
+  /// The part read before it; `null` on the first.
+  final int? partBefore;
 
   String get authorLine => authorNames.join(', ');
 
@@ -95,6 +106,9 @@ class BookSummary {
     seriesPosition: d.seriesName == null ? seriesPosition : d.seriesPosition,
     genres: d.genres.isEmpty ? genres : d.genres,
     firstPublishedYear: d.firstPublishedYear ?? firstPublishedYear,
+    partNumber: d.partNumber,
+    partCount: d.partCount,
+    partBefore: d.partBefore,
   );
 
   Map<String, Object?> toFields() => {

@@ -11,6 +11,7 @@ import {
 import { storedDoc } from "../rich";
 import { cover, h, toast } from "../dom";
 import { formatSeriesNumber } from "../ids";
+import { partsIn, shownEntries } from "../parts";
 import { hrefFor } from "../routes";
 import type {
   ChapterAuthor,
@@ -270,7 +271,10 @@ export function seriesView(ctx: ViewContext, id: string): HTMLElement {
                 page.entries.map((e) =>
                   bookRow(
                     e.book,
-                    e.positionLabel ?? formatSeriesNumber(e.position),
+                    // A part says which beside its title.
+                    e.book.partOf
+                      ? formatSeriesNumber(e.position)
+                      : (e.positionLabel ?? formatSeriesNumber(e.position)),
                     e.isPrimary,
                   ),
                 ),
@@ -496,11 +500,27 @@ function authorBooks(page: ChapterAuthorPage): PreviewBook[] {
 }
 
 function seriesEntries(page: ChapterSeriesPage): SeriesPreviewEntry[] {
-  return page.entries.map((e) => ({
+  const entry = (e: ChapterSeriesPage["entries"][number]) => ({
     ...previewBook(e.book),
     label: e.positionLabel ?? formatSeriesNumber(e.position),
     isPrimary: e.isPrimary,
-  }));
+  });
+  const ids = new Set(page.entries.map((e) => e.book.id));
+  const shown = new Set(shownEntries(page.entries));
+  return page.entries
+    .filter((e) => !e.book.partOf || !ids.has(e.book.partOf))
+    .map((e) => {
+      const parts = partsIn(page.entries, e.book);
+      return {
+        ...entry(e),
+        parts: parts.map(entry),
+        inParts: parts.length > 0 && !shown.has(e),
+        // Without both to be had there is nothing to switch to.
+        both:
+          e.book.editionCount !== 0 &&
+          parts.some((p) => (p.book.editionCount ?? 0) > 0),
+      };
+    });
 }
 
 function bookRow(
@@ -533,7 +553,9 @@ function bookRow(
           .filter(Boolean)
           .join(" · "),
       ),
-      isPrimary === false && h("span", { class: "tag tag-quiet" }, "Extra"),
+      b.partOf
+        ? h("span", { class: "tag tag-quiet" }, `Part ${b.partNumber}`)
+        : isPrimary === false && h("span", { class: "tag tag-quiet" }, "Extra"),
     ),
     h(
       "div",
@@ -576,7 +598,9 @@ function seriesFacts(s: ChapterSeries): string {
 }
 
 function seriesSummary(page: ChapterSeriesPage): string {
-  const extras = page.entries.length - page.primaryCount;
+  // A part is neither: its single volume is the book that counts.
+  const extras =
+    page.entries.filter((e) => !e.book.partOf).length - page.primaryCount;
   return [
     page.author,
     `${page.primaryCount} ${page.primaryCount === 1 ? "book" : "books"}` +

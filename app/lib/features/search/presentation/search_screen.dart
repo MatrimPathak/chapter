@@ -12,9 +12,8 @@ import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../catalog/presentation/search_controller.dart';
 import '../../library/domain/library_models.dart';
-import '../../library/domain/series_number.dart';
 import '../../library/presentation/library_providers.dart';
-import '../../library/presentation/library_screen.dart' show seriesBadge;
+import '../../library/presentation/library_screen.dart' show seriesBadge, seriesNumberLabel;
 import '../../library/presentation/library_sheets.dart' show showManualBookSheet;
 import '../../library/presentation/progress_format.dart';
 import '../../scanner/domain/isbn.dart';
@@ -396,15 +395,17 @@ class _Results extends ConsumerWidget {
       if (shelved != null) l10n.scanInLibrary(statusLabel(l10n, shelved)),
       if (book.seriesName != null)
         book.seriesPosition != null
-            ? l10n.bookSeriesPosition(_position(book.seriesPosition!), book.seriesName!)
+            ? l10n.bookSeriesPosition(
+                seriesNumberLabel(l10n, book.seriesPosition, book.partNumber) ??
+                    '${book.seriesPosition}',
+                book.seriesName!,
+              )
             : l10n.bookInSeries(book.seriesName!),
       if (book.firstPublishedYear != null) '${book.firstPublishedYear}',
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }
 }
-
-String _position(double p) => formatSeriesNumber(p) ?? '$p';
 
 class _Banner extends StatelessWidget {
   const _Banner({required this.text});

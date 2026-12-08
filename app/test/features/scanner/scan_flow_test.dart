@@ -6,6 +6,7 @@ import 'package:chapter/core/error/result.dart';
 import 'package:chapter/core/sync/lww_store.dart';
 import 'package:chapter/core/utils/clock.dart';
 import 'package:chapter/core/utils/id_generator.dart';
+import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/library/domain/library_repository.dart';
@@ -267,4 +268,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Found it'), findsOneWidget);
   });
+
+  for (final (name, part, note) in [
+    ('a part, with the single volume on the shelf', 1, 'as a single volume'),
+    ('the single volume, with a part on the shelf', null, 'in parts'),
+  ]) {
+    testWidgets('scanning $name says so, and can still be added', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const clock = SystemClock();
+      final library = LwwLibraryRepository(
+        store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
+        db: db,
+        clock: clock,
+        ids: const UuidV7Generator(),
+        uid: FakeAuthRepository.testUser.uid,
+        onLocalWrite: () {},
+      );
+      // The shelf has it under Chapter's id.
+      await tester.runAsync(
+        () => library.add(
+          workId: 'c-other',
+          book: const BookSummary(title: 'The Other'),
+        ),
+      );
+      final repo = await pumpScanner(tester, '9780349440842', library: library);
+      final here = BookVersion(workId: theDeal.id, chapterId: theDeal.id, title: 'The Deal');
+      const other = BookVersion(workId: 'w-other', chapterId: 'c-other', title: 'The Other');
+      repo.onLookup = (_) => Result.ok(
+        WorkLookup(
+          work: theDeal.copyWith(
+            partNumber: part,
+            single: part == null ? here : other,
+            parts: [(part == null ? other : here).copyWith(number: 1)],
+          ),
+        ),
+      );
+      // In the app the router has already loaded who is signed in.
+      ProviderScope.containerOf(
+        tester.element(find.byType(ScanScreen)),
+      ).listen(currentUserIdProvider, (_, _) {});
+      await tester.pump();
+      await tester.tap(find.text('fake-detect'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('have-other-version')),
+          matching: find.textContaining(note),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('scan-in-library')), findsNothing);
+      expect(find.byKey(const Key('scan-add')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }

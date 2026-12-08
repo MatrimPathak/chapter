@@ -25,11 +25,13 @@ import {
 } from "../chapterForms";
 import { confirmDialog, cover, h, replace, toast } from "../dom";
 import { formatSeriesNumber } from "../ids";
+import { nextPartNumber, partNumberFrom, shownEntries } from "../parts";
 import { isEmptyDoc, plainText, storedDoc } from "../rich";
 import { hrefFor } from "../routes";
 import type {
   ChapterAuthor,
   ChapterBook,
+  ChapterBookSummary,
   ChapterEdition,
   ChapterSeries,
   ChapterSeriesPage,
@@ -74,11 +76,34 @@ import {
 } from "./widgets";
 
 const MAX_SERIES = 5;
+const PART_NUMBER = "The part number must be a whole number from 1.";
 const MAX_DRAFT_EDITIONS = 20;
 
-/** Add a book to Chapter's own catalogue. */
-export function chapterAddView(ctx: ViewContext): HTMLElement {
+/** Add a book to Chapter's own catalogue, or a part of the book [partOf]. */
+export function chapterAddView(ctx: ViewContext, partOf?: string): HTMLElement {
   const preview = phonePreview();
+  if (partOf)
+    return withPreview(
+      loadingPage(
+        "Add a part",
+        () => ctx.api.getChapterBook(partOf),
+        (whole) => [
+          h(
+            "p",
+            { class: "lead" },
+            "A part of ",
+            h(
+              "a",
+              { href: hrefFor({ name: "book", id: whole.id }) },
+              whole.title,
+            ),
+            ", sold as a book of its own. Its authors, series, genres and original language come from there.",
+          ),
+          bookForm(ctx, null, () => undefined, preview, whole),
+        ],
+      ),
+      preview,
+    );
   // The phone sits beside the page's heading too, so it's in view (and
   // sticky) from the top of the page.
   return withPreview(
@@ -111,6 +136,7 @@ export function chapterBookView(ctx: ViewContext, id: string): HTMLElement {
           { class: "stack" },
           bookForm(ctx, book, reload, preview),
           editionsSection(ctx, book, reload),
+          !book.partOf && partsSection(ctx, book, reload),
           deleteSection(ctx, {
             kind: "books",
             id: book.id,
@@ -128,7 +154,7 @@ export function chapterBookView(ctx: ViewContext, id: string): HTMLElement {
 
 function bookHeader(book: ChapterBook): HTMLElement {
   const series = book.series.map((s) => {
-    const n = formatSeriesNumber(s.position);
+    const n = book.partOf ? s.positionLabel : formatSeriesNumber(s.position);
     const text = n ? `${s.name} #${n}` : s.name;
     return s.seriesId
       ? h("a", { href: hrefFor({ name: "series", id: s.seriesId }) }, text)
@@ -139,7 +165,7 @@ function bookHeader(book: ChapterBook): HTMLElement {
   return h(
     "div",
     { class: "work-head" },
-    cover(book.coverUrl, book.title, "lg"),
+    cover(book.coverUrl ?? book.partOf?.coverUrl ?? null, book.title, "lg"),
     h(
       "div",
       { class: "work-meta" },
@@ -161,6 +187,17 @@ function bookHeader(book: ChapterBook): HTMLElement {
           ),
         ),
       series.length > 0 && h("p", { class: "small" }, joined(series)),
+      book.partOf &&
+        h(
+          "p",
+          { class: "small" },
+          `Part ${book.partOf.number} of `,
+          h(
+            "a",
+            { href: hrefFor({ name: "book", id: book.partOf.bookId }) },
+            book.partOf.title,
+          ),
+        ),
       book.genres.length + tropes.length + moods.length > 0 &&
         h(
           "p",
@@ -266,6 +303,14 @@ type SeriesBook = PreviewData["seriesBooks"][number] & {
   position: number | null;
 };
 
+/** A place in the series that keeps a book's parts in order. */
+function placeOf(
+  position: number | null,
+  part: number | null | undefined,
+): number | null {
+  return position === null ? null : position + (part ?? 0) / 1000;
+}
+
 /** The series' other books with this one at its place (unnumbered: last). */
 export function withThisBook(
   others: SeriesBook[],
@@ -284,15 +329,56 @@ export function withThisBook(
 
 // ─── The book form ───
 
-/** The book's details; [book] null to add one (with its editions). */
+function partNumberInput(
+  id: string,
+  name: string,
+  value: number | null,
+): HTMLInputElement {
+  const input = h("input", {
+    id,
+    name,
+    inputmode: "numeric",
+    autocomplete: "off",
+  });
+  input.value = String(value ?? "");
+  return input;
+}
+
+/** What a part shows without its own: the single volume's. */
+function fallbackOf(book: ChapterBook | null, whole: ChapterBook | null) {
+  const from = whole ?? book?.partOf;
+  return {
+    coverUrl: from?.coverUrl ?? "",
+    description: storedDoc(from?.descriptionRich, from?.description),
+  };
+}
+
+/**
+ * The book's details; [book] null to add one (with its editions), as a part
+ * of [whole] if given. What a part takes from the single volume isn't asked.
+ */
 function bookForm(
   ctx: ViewContext,
   book: ChapterBook | null,
   saved: () => void,
   preview: PhonePreview,
+  whole: ChapterBook | null = null,
 ): HTMLFormElement {
   const isNew = book === null;
-  const initial = bookValues(book);
+  const isPart = whole !== null || !!book?.partOf;
+  /** Where a part's authors, series and genres come from. */
+  const source = whole ?? book;
+  const initial = {
+    ...bookValues(book),
+    language: bookValues(source).language ?? "",
+  };
+  const numberBefore = book?.partOf?.number ?? null;
+  const number = partNumberInput(
+    "b-part",
+    "partNumber",
+    whole ? nextPartNumber(whole) : numberBefore,
+  );
+  const fallback = fallbackOf(book, whole);
   const { els, controls } = fieldsFor(BOOK_FIELDS, initial, "b");
   const error = formError();
 
@@ -303,7 +389,7 @@ function bookForm(
   };
 
   const seen: AuthorCache = new Map();
-  const initialAuthors: Picked[] = (book?.authors ?? [])
+  const initialAuthors: Picked[] = (source?.authors ?? [])
     .filter((a) => a.id)
     .map((a) => ({ id: a.id!, name: a.name }));
   const authors = authorPicker(ctx, initialAuthors, seen, touch);
@@ -318,7 +404,7 @@ function bookForm(
       // Only the preview's About the author needs it.
       .catch(() => undefined);
 
-  const series = seriesEditor(ctx, seriesRows(book), touch);
+  const series = seriesEditor(ctx, seriesRows(source), touch);
   /** The main series' books, for the preview's In this series. */
   const seriesPages = new Map<string, ChapterSeriesPage | "loading" | null>();
   const seriesBooks = (
@@ -343,12 +429,15 @@ function bookForm(
     }
     if (!page || page === "loading") return [];
     return withThisBook(
-      page.entries
+      shownEntries(page.entries, {
+        id: book?.id,
+        partOf: whole?.id ?? book?.partOf?.bookId,
+      })
         .filter((e) => e.book.id !== book?.id)
         .map((e) => ({
           title: e.book.title,
           coverUrl: e.book.coverUrl ?? "",
-          position: e.position,
+          position: placeOf(e.position, e.book.partNumber),
           label: e.positionLabel
             ? `Book ${e.positionLabel}`
             : "Novella or extra",
@@ -357,9 +446,12 @@ function bookForm(
       {
         title: title.trim() || "Untitled",
         coverUrl,
-        position: Number.isFinite(Number.parseFloat(row.position))
-          ? Number.parseFloat(row.position)
-          : null,
+        position: placeOf(
+          Number.isFinite(Number.parseFloat(row.position))
+            ? Number.parseFloat(row.position)
+            : null,
+          isPart ? partNumberFrom(number.value) : null,
+        ),
         label: "This book",
         current: true,
       },
@@ -368,7 +460,7 @@ function bookForm(
   const genres = pillInput({
     id: "b-genres",
     label: "Genres",
-    initial: book?.genres ?? [],
+    initial: source?.genres ?? [],
     hint: "Type a genre, then ; or Enter.",
     onChange: touch,
   });
@@ -396,7 +488,7 @@ function bookForm(
   const descriptionBefore = description.read();
   const bookCover = coverPreview(
     controls.coverUrl as HTMLInputElement,
-    () => "",
+    () => fallback.coverUrl,
     touch,
   );
 
@@ -448,7 +540,7 @@ function bookForm(
         translation?.coverUrl ||
           values.coverUrl ||
           shownEdition?.coverUrl ||
-          "",
+          fallback.coverUrl,
       ),
       title: values.title ?? "",
       subtitle: values.subtitle ?? "",
@@ -456,11 +548,19 @@ function bookForm(
       series: series
         .read()
         .filter((r) => r.seriesId)
-        .map((r) => ({ name: r.name, position: r.position })),
+        .map((r) => ({
+          name: r.name,
+          position:
+            isPart && r.position
+              ? `${r.position}, Part ${number.value.trim()}`
+              : r.position,
+        })),
       language: values.language || (book?.editions[0]?.language ?? ""),
       firstPublishedDate: values.firstPublishedDate ?? "",
-      coverUrl: values.coverUrl ?? "",
-      description: description.read(),
+      coverUrl: values.coverUrl || fallback.coverUrl,
+      description: isEmptyDoc(description.read())
+        ? fallback.description
+        : description.read(),
       genres: genres.read(),
       tropes: tropes.read(),
       moods: moods.read(),
@@ -487,20 +587,38 @@ function bookForm(
     h(
       "fieldset",
       {},
-      h("legend", {}, "The book"),
+      h("legend", {}, isPart ? "The part" : "The book"),
+      isPart &&
+        h(
+          "div",
+          { class: "field" },
+          h("label", { for: "b-part" }, "Part number"),
+          number,
+        ),
       els.title,
       els.subtitle,
-      authors.el,
-      h("div", { class: "row" }, els.language, els.firstPublishedDate),
+      !isPart && authors.el,
+      h(
+        "div",
+        { class: "row" },
+        !isPart && els.language,
+        els.firstPublishedDate,
+      ),
       h(
         "div",
         { class: "with-cover" },
         h("div", { class: "with-cover-fields" }, els.coverUrl),
         bookCover,
       ),
-      genres.el,
-      h("div", { class: "row" }, tropes.el, moods.el),
+      !isPart && genres.el,
+      !whole && h("div", { class: "row" }, tropes.el, moods.el),
       description.el,
+      isPart &&
+        h(
+          "small",
+          { class: "field-hint" },
+          "Without a cover or description, the app shows the single volume's.",
+        ),
       defaultEdition &&
         h(
           "div",
@@ -514,7 +632,7 @@ function bookForm(
           ),
         ),
     ),
-    h("fieldset", {}, h("legend", {}, "Series"), series.el),
+    !isPart && h("fieldset", {}, h("legend", {}, "Series"), series.el),
     drafts?.el,
     error,
     h("div", { class: "form-actions" }, save),
@@ -571,6 +689,19 @@ function bookForm(
     if (rich !== undefined) fields.descriptionRich = rich;
 
     if (!addEditions(fields)) return;
+    if (isPart) {
+      delete fields.authors;
+      delete fields.series;
+      delete fields.genres;
+      delete fields.language;
+      const n = partNumberFrom(number.value);
+      if (n === null) return showError(error, PART_NUMBER, number);
+      if (n !== numberBefore)
+        fields.partOf = {
+          bookId: whole?.id ?? book!.partOf!.bookId,
+          number: n,
+        };
+    }
     if (!isNew && Object.keys(fields).length === 0) {
       toast("Nothing changed");
       return;
@@ -578,7 +709,7 @@ function bookForm(
     await saving(save, error, async () => {
       const result = await ctx.api.saveChapterBook(fields, book?.id);
       toast("Saved to your catalogue");
-      if (isNew) ctx.go({ name: "book", id: result.id });
+      if (isNew) ctx.go({ name: "book", id: whole?.id ?? result.id });
       else saved();
     });
   });
@@ -1293,6 +1424,214 @@ function editionsSection(
     adding,
     addButton,
   );
+}
+
+// ─── Parts ───
+
+/** The books this one is also published as, and ways to add one. */
+function partsSection(
+  ctx: ViewContext,
+  book: ChapterBook,
+  reload: () => void,
+): HTMLElement {
+  const parts = book.parts ?? [];
+  const linking = h("div", {});
+  const link = h(
+    "button",
+    { class: "btn btn-quiet", type: "button" },
+    "Link an existing book",
+  );
+  link.addEventListener("click", () => {
+    link.hidden = true;
+    replace(
+      linking,
+      linkPartForm(ctx, book, reload, () => {
+        replace(linking);
+        link.hidden = false;
+      }),
+    );
+  });
+  return h(
+    "section",
+    { class: "editions parts" },
+    h(
+      "h2",
+      { class: "section-title" },
+      parts.length > 0
+        ? `Published in parts (${parts.length})`
+        : "Published in parts",
+    ),
+    h(
+      "p",
+      { class: "hint" },
+      "For a book also sold as several, like A Storm of Swords in two parts. Each part has its own editions and progress. A series counts them all as this one book.",
+    ),
+    parts.length > 0 &&
+      h(
+        "ul",
+        { class: "result-list" },
+        parts.map((p) => partRow(ctx, p, reload)),
+      ),
+    linking,
+    h(
+      "div",
+      { class: "form-actions" },
+      h(
+        "a",
+        {
+          class: "btn btn-quiet",
+          href: hrefFor({ name: "add", partOf: book.id }),
+        },
+        "Add a part",
+      ),
+      link,
+    ),
+  );
+}
+
+function editionsLabel(count: number): string {
+  if (count === 0) return "No editions yet";
+  return count === 1 ? "1 edition" : `${count} editions`;
+}
+
+function partRow(
+  ctx: ViewContext,
+  p: ChapterBookSummary,
+  reload: () => void,
+): HTMLElement {
+  const unlink = h(
+    "button",
+    {
+      class: "btn btn-small btn-quiet",
+      type: "button",
+      "aria-label": `Unlink ${p.title}`,
+    },
+    "Unlink",
+  );
+  unlink.addEventListener("click", async () => {
+    const yes = await confirmDialog({
+      title: `Unlink “${p.title}”?`,
+      body: "It stays in your catalogue as a book of its own, listed in the series as an extra until you change that.",
+      confirm: "Unlink",
+    });
+    if (!yes) return;
+    unlink.disabled = true;
+    try {
+      await ctx.api.saveChapterBook({ partOf: null }, p.id);
+      toast("Unlinked");
+      reload();
+    } catch {
+      unlink.disabled = false;
+      toast("Couldn't unlink it. Try again.");
+    }
+  });
+  return h(
+    "li",
+    { class: "result" },
+    cover(p.coverUrl, p.title, "sm"),
+    h(
+      "div",
+      { class: "result-meta" },
+      h("strong", {}, `Part ${p.partNumber}: ${p.title}`),
+      h("span", { class: "muted small" }, editionsLabel(p.editionCount ?? 0)),
+    ),
+    h(
+      "div",
+      { class: "result-actions" },
+      unlink,
+      rowOpener(`Edit ${p.title}`, { name: "book", id: p.id }),
+    ),
+  );
+}
+
+/** Makes a book already in the catalogue a part of [book]. */
+function linkPartForm(
+  ctx: ViewContext,
+  book: ChapterBook,
+  saved: () => void,
+  cancel: () => void,
+): HTMLFormElement {
+  const picker = recordPicker({
+    id: "link-part",
+    label: "Book",
+    noun: "book",
+    multiple: false,
+    initial: [],
+    placeholder: "Type its title or ISBN",
+    find: async (text) =>
+      (await ctx.api.findChapter("books", text))
+        .filter((b) => b.id !== book.id && !b.partOf)
+        .map((b) => {
+          const s = b.series[0];
+          const n = formatSeriesNumber(s?.position);
+          const place = n ? ` #${n}` : "";
+          return {
+            id: b.id,
+            name: b.title,
+            detail: s ? s.name + place : null,
+          };
+        }),
+  });
+  const number = partNumberInput(
+    "link-part-number",
+    "linkPartNumber",
+    nextPartNumber(book),
+  );
+  const error = formError();
+  const save = h(
+    "button",
+    { class: "btn btn-primary", type: "submit" },
+    "Link as a part",
+  );
+  const form = h(
+    "form",
+    { class: "book-form edition-form", novalidate: true },
+    h(
+      "fieldset",
+      {},
+      h("legend", {}, "Link an existing book"),
+      picker.el,
+      h(
+        "div",
+        { class: "field" },
+        h("label", { for: "link-part-number" }, "Part number"),
+        number,
+      ),
+      h(
+        "small",
+        { class: "field-hint" },
+        "It keeps its title, cover, description and editions. Its authors, series number, genres and original language are replaced by this book's.",
+      ),
+    ),
+    error,
+    h(
+      "div",
+      { class: "form-actions" },
+      save,
+      h(
+        "button",
+        { class: "btn btn-quiet", type: "button", onclick: cancel },
+        "Cancel",
+      ),
+    ),
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const picked = picker.read()[0];
+    if (!picked)
+      return showError(error, "Pick a book from the list.", picker.input);
+    const n = partNumberFrom(number.value);
+    if (n === null) return showError(error, PART_NUMBER, number);
+    await saving(save, error, async () => {
+      await ctx.api.saveChapterBook(
+        { partOf: { bookId: book.id, number: n } },
+        picked.id,
+      );
+      toast("Linked as a part");
+      saved();
+    });
+  });
+  return form;
 }
 
 /** Add ([edition] null) or edit an edition of a saved book. */

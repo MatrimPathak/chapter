@@ -152,6 +152,17 @@ export interface ChapterBook
   descriptionRich?: RichDocument | null;
   tropes?: string[];
   moods?: string[];
+  /** On a part: the single volume, and what it shows without its own. */
+  partOf?: {
+    bookId: string;
+    number: number;
+    title: string;
+    coverUrl: string | null;
+    description: string | null;
+    descriptionRich?: RichDocument | null;
+  } | null;
+  /** This book's parts, in order; only when the book was opened. */
+  parts?: ChapterBookSummary[];
 }
 
 export interface ChapterAuthor extends Stamped {
@@ -187,6 +198,10 @@ export interface ChapterBookSummary {
   seriesName: string | null;
   seriesPosition: number | null;
   pageCount: number | null;
+  /** On a part: the single volume's id, and which part. */
+  partOf?: string | null;
+  partNumber?: number | null;
+  editionCount?: number;
 }
 
 export interface ChapterAuthorPage {

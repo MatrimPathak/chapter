@@ -225,6 +225,14 @@ export interface CatalogWork {
    * that catalogue; [id] may be the existing catalogue's. Never saved.
    */
   chapterId?: string;
+  /** On a part of a book of Chapter's catalogue: which. Never saved. */
+  partNumber?: number;
+  /**
+   * When Chapter's book is also published in parts: the single volume and the
+   * parts, in order, this one included. Never saved.
+   */
+  single?: BookVersion;
+  parts?: BookVersion[];
   /**
    * The title in the original language ([language]), on Chapter's books with
    * a translation. Never saved.
@@ -232,6 +240,19 @@ export interface CatalogWork {
   originalTitle?: string;
   /** The formatted description, from Chapter's own books only. Never saved. */
   descriptionRich?: RichDocument | null;
+}
+
+/** A book published as one volume, or a part of it. */
+export interface BookVersion {
+  /** The id it opens by; may be the existing catalogue's. */
+  workId: string;
+  /** Its id in Chapter's catalogue: a shelf may have it under either. */
+  chapterId: string;
+  title: string;
+  coverUrl: string | null;
+  /** Null on the single volume. */
+  number: number | null;
+  hasEditions: boolean;
 }
 
 export interface WorkSummary {
@@ -253,6 +274,8 @@ export interface WorkSummary {
   ratingsCount?: number | null;
   /** Shortened blurb, in series lists only. */
   description?: string | null;
+  /** On a part of a book of Chapter's catalogue: which. */
+  partNumber?: number | null;
 }
 
 export interface CatalogAuthor {
@@ -279,6 +302,13 @@ export interface CatalogSeries {
     position: number | null;
     positionLabel: string | null;
     isPrimary: boolean;
+    /** Its id in Chapter's catalogue, when it's from there. */
+    chapterId?: string;
+    /** On a part: the [chapterId] of the book it's a part of. */
+    partOf?: string | null;
+    partNumber?: number | null;
+    /** False when only its parts, or only the single volume, can be had. */
+    hasEditions?: boolean;
   }>;
   primaryCount: number;
   /** Every book is out, as far as the provider knows; null when unknown. */

@@ -42,6 +42,9 @@ abstract class WorkSummary with _$WorkSummary {
 
     /// A shortened blurb; only series lists carry it.
     String? description,
+
+    /// On a part of a book: which.
+    int? partNumber,
   }) = _WorkSummary;
 
   factory WorkSummary.fromJson(Map<String, dynamic> json) => _$WorkSummaryFromJson(json);
@@ -169,9 +172,39 @@ abstract class ShelfDetails with _$ShelfDetails {
     double? seriesPosition,
     @Default([]) List<String> genres,
     int? firstPublishedYear,
+
+    /// On a part of a book: which, of how many.
+    int? partNumber,
+    int? partCount,
+
+    /// The part read before it (numbers may have gaps); `null` on the first.
+    int? partBefore,
   }) = _ShelfDetails;
 
   factory ShelfDetails.fromJson(Map<String, dynamic> json) => _$ShelfDetailsFromJson(json);
+}
+
+/// A book published as one volume, or a part of it.
+@freezed
+abstract class BookVersion with _$BookVersion {
+  const factory BookVersion({
+    required String workId,
+
+    /// Its id in Chapter's catalogue: a shelf may have it under either.
+    required String chapterId,
+    required String title,
+    String? coverUrl,
+
+    /// `null` on the single volume.
+    int? number,
+    @Default(true) bool hasEditions,
+  }) = _BookVersion;
+
+  const BookVersion._();
+
+  factory BookVersion.fromJson(Map<String, dynamic> json) => _$BookVersionFromJson(json);
+
+  bool isOn(Set<String> shelf) => shelf.contains(workId) || shelf.contains(chapterId);
 }
 
 @freezed
@@ -206,6 +239,14 @@ abstract class CatalogWork with _$CatalogWork {
     /// catalogue: they win over what the library saved. [id] may be the
     /// existing catalogue's, for a book already on a shelf.
     String? chapterId,
+
+    /// On a part of a book: which.
+    int? partNumber,
+
+    /// When the book is also published in parts: the single volume and the
+    /// parts, in order, this one included.
+    BookVersion? single,
+    @Default([]) List<BookVersion> parts,
   }) = _CatalogWork;
 
   const CatalogWork._();
@@ -231,6 +272,10 @@ abstract class CatalogWork with _$CatalogWork {
     final original = language?.trim().toLowerCase() ?? '';
     return originalTitle != null && own.isNotEmpty && original.isNotEmpty && own != original;
   }
+
+  /// The other way the book is published: the single volume for a part, the
+  /// parts for the single volume. Empty when there isn't one.
+  List<BookVersion> get otherVersions => partNumber == null ? parts : [?single];
 
   /// The edition to show when no particular one was asked for: English when
   /// there is one, because the app is in English.
@@ -280,6 +325,16 @@ abstract class SeriesEntry with _$SeriesEntry {
     double? position,
     String? positionLabel,
     @Default(false) bool isPrimary,
+
+    /// Its id in Chapter's catalogue, when it's from there.
+    String? chapterId,
+
+    /// On a part: the [chapterId] of the book it's a part of, and which part.
+    String? partOf,
+    int? partNumber,
+
+    /// False when this version of the book can't be had.
+    @Default(true) bool hasEditions,
   }) = _SeriesEntry;
 
   factory SeriesEntry.fromJson(Map<String, dynamic> json) => _$SeriesEntryFromJson(json);

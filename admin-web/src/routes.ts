@@ -3,7 +3,8 @@ import type { ReportStatus } from "./types";
 
 export type Route =
   | { name: "overview" }
-  | { name: "add" }
+  /** [partOf]: as a part of that book. */
+  | { name: "add"; partOf?: string }
   | { name: "catalogue"; query: string }
   | { name: "book"; id: string }
   | { name: "authors"; query: string }
@@ -23,6 +24,10 @@ const STATUSES: ReadonlySet<string> = new Set<ReportStatus>([
   "dismissed",
 ]);
 
+function statusFrom(text: string | null): ReportStatus {
+  return text && STATUSES.has(text) ? (text as ReportStatus) : "open";
+}
+
 /** Reads a location hash such as `#/edit/<id>` or `#/find?q=dune`. */
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#\/?/, "");
@@ -30,8 +35,10 @@ export function parseRoute(hash: string): Route {
   const params = new URLSearchParams(query);
   const [head, arg] = path.split("/");
   switch (head) {
-    case "add":
-      return { name: "add" };
+    case "add": {
+      const partOf = bookIdFrom(params.get("part") ?? "");
+      return partOf ? { name: "add", partOf } : { name: "add" };
+    }
     case "catalogue":
       return { name: "catalogue", query: params.get("q") ?? "" };
     case "book": {
@@ -63,13 +70,8 @@ export function parseRoute(hash: string): Route {
         keep: params.get("keep") ?? "",
         duplicate: params.get("dup") ?? "",
       };
-    case "reports": {
-      const s = params.get("status") as ReportStatus | null;
-      return {
-        name: "reports",
-        status: s && STATUSES.has(s) ? s : "open",
-      };
-    }
+    case "reports":
+      return { name: "reports", status: statusFrom(params.get("status")) };
     default:
       return { name: "overview" };
   }
@@ -86,7 +88,7 @@ export function hrefFor(route: Route): string {
     case "overview":
       return "#/";
     case "add":
-      return "#/add";
+      return route.partOf ? `#/add?part=${route.partOf}` : "#/add";
     case "catalogue":
       return withQuery("#/catalogue", route.query);
     case "book":

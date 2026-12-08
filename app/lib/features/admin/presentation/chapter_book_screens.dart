@@ -192,41 +192,51 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
 }
 
 /// Adds a book to your catalogue ([id] `null`) with its editions, or edits
-/// one: its details, series and editions, as on the admin website.
+/// one: its details, series, editions and parts, as on the admin website.
 class ChapterBookScreen extends ConsumerWidget {
-  const ChapterBookScreen({required this.id, super.key});
+  const ChapterBookScreen({required this.id, this.partOf, super.key});
 
   final String? id;
+
+  /// Adding: the book the new one is a part of.
+  final String? partOf;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final bookId = id;
+    final bookId = id ?? partOf;
     if (bookId == null) return const _BookForm(book: null);
+    final title = id == null ? l10n.adminAddPart : l10n.adminEditBook;
     return ref
         .watch(chapterBookProvider(bookId))
         .when(
           loading: () => Scaffold(
-            appBar: AppBar(title: Text(l10n.adminEditBook)),
+            appBar: AppBar(title: Text(title)),
             body: LoadingState(label: l10n.loading),
           ),
           error: (e, _) => Scaffold(
-            appBar: AppBar(title: Text(l10n.adminEditBook)),
+            appBar: AppBar(title: Text(title)),
             body: ErrorState(
               message: remoteMessage(l10n, e),
               retryLabel: l10n.retry,
               onRetry: () => ref.invalidate(chapterBookProvider(bookId)),
             ),
           ),
-          data: (book) => _BookForm(key: ValueKey(book), book: book),
+          data: (book) => id == null
+              ? _BookForm(key: ValueKey(book), book: null, whole: book)
+              : _BookForm(key: ValueKey(book), book: book),
         );
   }
 }
 
 class _BookForm extends ConsumerStatefulWidget {
-  const _BookForm({required this.book, super.key});
+  const _BookForm({required this.book, this.whole, super.key});
 
   final ChapterBook? book;
+
+  /// Adding a part: the book it's a part of. What comes from there isn't
+  /// asked.
+  final ChapterBook? whole;
 
   @override
   ConsumerState<_BookForm> createState() => _BookFormState();
@@ -248,7 +258,12 @@ class _BookFormState extends ConsumerState<_BookForm> {
   late List<String> _moods = [...?_before?.moods];
   late List<SeriesRowDraft> _series = [...?_before?.series];
   late String? _defaultEdition = _before?.defaultEditionId;
-  late String _language = _before?.language ?? '';
+  late String _language = _before?.language ?? widget.whole?.originalLanguage ?? '';
+  late final _partNumber = TextEditingController(
+    text: (widget.book?.partOf?.number ?? widget.whole?.nextPartNumber)?.toString(),
+  );
+
+  String? get _wholeId => widget.whole?.id ?? widget.book?.partOf?.bookId;
 
   /// The add page's editions.
   final List<EditionDraft> _drafts = [const EditionDraft()];
@@ -285,6 +300,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
       _genreText,
       _tropeText,
       _moodText,
+      _partNumber,
     ]) {
       c.dispose();
     }
@@ -328,7 +344,15 @@ class _BookFormState extends ConsumerState<_BookForm> {
           e! as Map<String, Object?>,
       ];
     }
-    final built = buildBookFields(draft, before: _before, editions: editions);
+    final plain = buildBookFields(draft, before: _before, editions: editions);
+    final built = plain is FormFields && _wholeId != null
+        ? asPart(
+            plain.fields,
+            wholeId: _wholeId!,
+            number: _partNumber.text,
+            before: book?.partOf?.number,
+          )
+        : plain;
     if (built is FormProblem) {
       setState(() => _error = formErrorText(l10n, built.error, built.field));
       return;
@@ -349,7 +373,10 @@ class _BookFormState extends ConsumerState<_BookForm> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l10n.adminSavedToCatalogue)));
-      if (book == null) {
+      if (widget.whole != null && context.canPop()) {
+        // Back to the book, which now lists it.
+        context.pop();
+      } else if (book == null) {
         context.pushReplacement(AppRoutes.adminChapterBook(saved.id));
       } else {
         setState(() => _saving = false);
@@ -382,9 +409,15 @@ class _BookFormState extends ConsumerState<_BookForm> {
     final book = widget.book;
     final isNew = book == null;
     final enabled = !_saving;
+    final whole = widget.whole;
+    final isPart = _wholeId != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(isNew ? l10n.adminAddBook : l10n.adminEditBook),
+        title: Text(switch ((isNew, isPart)) {
+          (true, true) => l10n.adminAddPart,
+          (true, false) => l10n.adminAddBook,
+          _ => l10n.adminEditBook,
+        }),
         actions: [
           if (book != null)
             IconButton(
@@ -409,7 +442,32 @@ class _BookFormState extends ConsumerState<_BookForm> {
       body: ListView(
         padding: const EdgeInsets.all(ChapterSpacing.gutter),
         children: [
-          ChapterSectionHeader(title: l10n.adminTheBook),
+          if (whole != null)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: BookCover(title: whole.title, imageUrl: whole.listCover, width: 40),
+              title: Text(l10n.adminNewPartOf(whole.title)),
+              subtitle: Text(l10n.adminPartInherits),
+            ),
+          if (book?.partOf case final link?)
+            ListTile(
+              key: const Key('chapter-part-of'),
+              contentPadding: EdgeInsets.zero,
+              leading: BookCover(title: link.title, imageUrl: link.coverUrl, width: 40),
+              title: Text(l10n.adminPartOf(link.number, link.title)),
+              subtitle: Text(l10n.adminPartInherits),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => unawaited(context.push(AppRoutes.adminChapterBook(link.bookId))),
+            ),
+          ChapterSectionHeader(title: isPart ? l10n.adminThePart : l10n.adminTheBook),
+          if (isPart)
+            CatalogueField(
+              id: 'partNumber',
+              controller: _partNumber,
+              label: l10n.adminPartNumber,
+              type: TextInputType.number,
+              enabled: enabled,
+            ),
           CatalogueField(
             id: 'title',
             controller: _title,
@@ -422,19 +480,21 @@ class _BookFormState extends ConsumerState<_BookForm> {
             label: l10n.adminSubtitle,
             enabled: enabled,
           ),
-          _AuthorsField(
-            authors: _authors,
-            onAdd: enabled ? () => unawaited(_pickAuthor()) : null,
-            onRemove: (a) => setState(() => _authors = [..._authors]..remove(a)),
-          ),
-          _LanguageField(
-            id: 'language',
-            label: l10n.adminOriginalLanguage,
-            helper: l10n.adminOriginalLanguageHint,
-            emptyLabel: l10n.adminLanguageNotSet,
-            value: _language,
-            onChanged: enabled ? (v) => setState(() => _language = v) : null,
-          ),
+          if (!isPart) ...[
+            _AuthorsField(
+              authors: _authors,
+              onAdd: enabled ? () => unawaited(_pickAuthor()) : null,
+              onRemove: (a) => setState(() => _authors = [..._authors]..remove(a)),
+            ),
+            _LanguageField(
+              id: 'language',
+              label: l10n.adminOriginalLanguage,
+              helper: l10n.adminOriginalLanguageHint,
+              emptyLabel: l10n.adminLanguageNotSet,
+              value: _language,
+              onChanged: enabled ? (v) => setState(() => _language = v) : null,
+            ),
+          ],
           CatalogueField(
             id: 'firstPublishedDate',
             controller: _published,
@@ -459,36 +519,40 @@ class _BookFormState extends ConsumerState<_BookForm> {
               CoverPreview(
                 controller: _cover,
                 title: _title.text,
-                fallback: book?.shownEdition?.coverUrl,
+                fallback:
+                    book?.shownEdition?.coverUrl ?? book?.partOf?.coverUrl ?? whole?.listCover,
               ),
             ],
           ),
-          ChipListField(
-            id: 'genres',
-            label: l10n.adminGenres,
-            hint: l10n.adminGenresHint,
-            values: _genres,
-            text: _genreText,
-            onChanged: (v) => setState(() => _genres = v),
-          ),
-          ChipListField(
-            id: 'tropes',
-            label: l10n.adminTropes,
-            hint: l10n.adminTropesHint,
-            values: _tropes,
-            text: _tropeText,
-            quiet: true,
-            onChanged: (v) => setState(() => _tropes = v),
-          ),
-          ChipListField(
-            id: 'moods',
-            label: l10n.adminMoods,
-            hint: l10n.adminMoodsHint,
-            values: _moods,
-            text: _moodText,
-            quiet: true,
-            onChanged: (v) => setState(() => _moods = v),
-          ),
+          if (!isPart)
+            ChipListField(
+              id: 'genres',
+              label: l10n.adminGenres,
+              hint: l10n.adminGenresHint,
+              values: _genres,
+              text: _genreText,
+              onChanged: (v) => setState(() => _genres = v),
+            ),
+          if (whole == null) ...[
+            ChipListField(
+              id: 'tropes',
+              label: l10n.adminTropes,
+              hint: l10n.adminTropesHint,
+              values: _tropes,
+              text: _tropeText,
+              quiet: true,
+              onChanged: (v) => setState(() => _tropes = v),
+            ),
+            ChipListField(
+              id: 'moods',
+              label: l10n.adminMoods,
+              hint: l10n.adminMoodsHint,
+              values: _moods,
+              text: _moodText,
+              quiet: true,
+              onChanged: (v) => setState(() => _moods = v),
+            ),
+          ],
           CatalogueField(
             id: 'description',
             controller: _description,
@@ -497,6 +561,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
             enabled: enabled,
           ),
           Text(l10n.adminPlainTextNote, style: context.textTheme.bodySmall),
+          if (isPart) Text(l10n.adminPartFallback, style: context.textTheme.bodySmall),
           if (book != null && book.editions.length > 1) ...[
             const SizedBox(height: ChapterSpacing.md),
             DropdownButtonFormField<String>(
@@ -515,23 +580,30 @@ class _BookFormState extends ConsumerState<_BookForm> {
             ),
           ],
           const SizedBox(height: ChapterSpacing.xl),
-          ChapterSectionHeader(title: l10n.adminSeries),
-          for (final (i, row) in _series.indexed) _seriesRow(context, i, row),
-          if (_series.length < _maxSeries)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const Key('chapter-add-series-row'),
-                onPressed: enabled
-                    ? () => setState(() => _series = [..._series, const SeriesRowDraft()])
-                    : null,
-                icon: const Icon(Icons.add_rounded),
-                label: Text(_series.isEmpty ? l10n.adminAddToSeries : l10n.adminAddAnotherSeries),
+          if (!isPart) ...[
+            ChapterSectionHeader(title: l10n.adminSeries),
+            for (final (i, row) in _series.indexed) _seriesRow(context, i, row),
+            if (_series.length < _maxSeries)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('chapter-add-series-row'),
+                  onPressed: enabled
+                      ? () => setState(() => _series = [..._series, const SeriesRowDraft()])
+                      : null,
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(_series.isEmpty ? l10n.adminAddToSeries : l10n.adminAddAnotherSeries),
+                ),
               ),
-            ),
-          const SizedBox(height: ChapterSpacing.xl),
+            const SizedBox(height: ChapterSpacing.xl),
+          ],
           ChapterSectionHeader(title: l10n.adminEditions),
           if (book == null) ..._draftEditions(context) else _ExistingEditions(book: book),
+          if (book != null && !isPart) ...[
+            const SizedBox(height: ChapterSpacing.xl),
+            ChapterSectionHeader(title: l10n.adminParts),
+            _Parts(book: book),
+          ],
           FormErrorText(_error),
           const SizedBox(height: ChapterSpacing.xl),
           ChapterButton(
@@ -1086,6 +1158,170 @@ class _ExistingEditions extends StatelessWidget {
             icon: const Icon(Icons.add_rounded),
             label: Text(l10n.adminAddEditionButton),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The books a saved [book] is also published as, and ways to add one.
+class _Parts extends ConsumerWidget {
+  const _Parts({required this.book});
+
+  final ChapterBook book;
+
+  Future<void> _link(BuildContext context) async {
+    final picked = await showRecordPicker(context, PickerKind.book, partOf: book.id);
+    if (picked == null || !context.mounted) return;
+    await showChapterSheet<void>(
+      context: context,
+      title: AppLocalizations.of(context).adminLinkAsPart,
+      builder: (_) => _LinkPart(whole: book, part: picked),
+    );
+  }
+
+  Future<void> _unlink(BuildContext context, WidgetRef ref, ChapterBookSummary part) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showChapterConfirmDialog(
+      context: context,
+      title: l10n.adminUnlinkTitle(part.title),
+      body: l10n.adminUnlinkBody,
+      confirmLabel: l10n.adminUnlink,
+      cancelLabel: MaterialLocalizations.of(context).cancelButtonLabel,
+    );
+    if (!ok) return;
+    try {
+      await ref.read(adminRepositoryProvider).unlinkPart(part.id);
+      if (context.mounted) refreshChapterCatalogue(ref);
+      messenger.showSnackBar(SnackBar(content: Text(l10n.adminUnlinked)));
+    } on Object catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(remoteMessage(l10n, e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.adminPartsHint, style: context.textTheme.bodySmall),
+        for (final p in book.parts)
+          ListTile(
+            key: ValueKey('chapter-part-${p.id}'),
+            contentPadding: EdgeInsets.zero,
+            leading: BookCover(title: p.title, imageUrl: p.coverUrl, width: 40),
+            title: Text(l10n.adminPartTitled(p.partNumber ?? 1, p.title)),
+            subtitle: Text(
+              p.editionCount == 0
+                  ? l10n.adminNoEditionsYet
+                  : l10n.adminEditionsCount(p.editionCount),
+            ),
+            trailing: IconButton(
+              key: ValueKey('chapter-unlink-${p.id}'),
+              tooltip: l10n.adminUnlink,
+              icon: const Icon(Icons.link_off_rounded),
+              onPressed: () => unawaited(_unlink(context, ref, p)),
+            ),
+            onTap: () => unawaited(context.push(AppRoutes.adminChapterBook(p.id))),
+          ),
+        Wrap(
+          children: [
+            TextButton.icon(
+              key: const Key('chapter-add-part'),
+              onPressed: () => unawaited(context.push(AppRoutes.adminChapterPart(book.id))),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(l10n.adminAddPart),
+            ),
+            TextButton.icon(
+              key: const Key('chapter-link-part'),
+              onPressed: () => unawaited(_link(context)),
+              icon: const Icon(Icons.link_rounded),
+              label: Text(l10n.adminLinkPart),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Makes a book already in the catalogue a part of [whole].
+class _LinkPart extends ConsumerStatefulWidget {
+  const _LinkPart({required this.whole, required this.part});
+
+  final ChapterBook whole;
+  final PickedRecord part;
+
+  @override
+  ConsumerState<_LinkPart> createState() => _LinkPartState();
+}
+
+class _LinkPartState extends ConsumerState<_LinkPart> {
+  late final _number = TextEditingController(text: '${widget.whole.nextPartNumber}');
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _number.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context);
+    final number = partNumberFrom(_number.text);
+    if (number == null) {
+      setState(() => _error = l10n.adminInvalidPartNumber);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(adminRepositoryProvider)
+          .linkPart(widget.part.id, wholeId: widget.whole.id, number: number);
+      if (!mounted) return;
+      refreshChapterCatalogue(ref);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.adminPartLinked)));
+      Navigator.of(context).pop();
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = remoteMessage(l10n, e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(widget.part.name, style: context.textTheme.titleMedium),
+        const SizedBox(height: ChapterSpacing.md),
+        CatalogueField(
+          id: 'linkPartNumber',
+          controller: _number,
+          label: l10n.adminPartNumber,
+          type: TextInputType.number,
+          enabled: !_saving,
+        ),
+        Text(l10n.adminLinkPartNote, style: context.textTheme.bodySmall),
+        FormErrorText(_error),
+        const SizedBox(height: ChapterSpacing.lg),
+        ChapterButton(
+          key: const Key('chapter-link-save'),
+          label: l10n.adminLinkAsPart,
+          expand: true,
+          isLoading: _saving,
+          onPressed: () => unawaited(_save()),
         ),
       ],
     );

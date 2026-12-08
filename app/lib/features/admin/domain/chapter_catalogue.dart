@@ -147,6 +147,30 @@ class PickedRecord {
   int get hashCode => id.hashCode;
 }
 
+/// On a part: the single volume it's one of, and what it shows without a
+/// cover or description of its own.
+@immutable
+class ChapterPartLink {
+  const ChapterPartLink({
+    required this.bookId,
+    required this.number,
+    this.title = '',
+    this.coverUrl,
+  });
+
+  factory ChapterPartLink.fromJson(Map<String, dynamic> j) => ChapterPartLink(
+    bookId: j['bookId'] as String,
+    number: _i(j['number']) ?? 1,
+    title: j['title'] as String? ?? '',
+    coverUrl: _s(j['coverUrl']),
+  );
+
+  final String bookId;
+  final int number;
+  final String title;
+  final String? coverUrl;
+}
+
 @immutable
 class ChapterBook {
   const ChapterBook({
@@ -164,9 +188,12 @@ class ChapterBook {
     this.coverUrl,
     this.editions = const [],
     this.defaultEditionId,
+    this.partOf,
+    this.parts = const [],
   });
 
-  factory ChapterBook.fromJson(Map<String, dynamic> j) => ChapterBook(
+  /// [parts] is the book's parts, sent beside it when it's opened.
+  factory ChapterBook.fromJson(Map<String, dynamic> j, {Object? parts}) => ChapterBook(
     id: j['id'] as String,
     title: j['title'] as String? ?? '',
     subtitle: _s(j['subtitle']),
@@ -184,6 +211,11 @@ class ChapterBook {
     coverUrl: _s(j['coverUrl']),
     editions: [for (final e in _maps(j['editions'])) ChapterEdition.fromJson(e)],
     defaultEditionId: _s(j['defaultEditionId']),
+    partOf: switch (j['partOf']) {
+      final Map<String, dynamic> link => ChapterPartLink.fromJson(link),
+      _ => null,
+    },
+    parts: [for (final p in _maps(parts)) ChapterBookSummary.fromJson(p)],
   );
 
   final String id;
@@ -206,6 +238,16 @@ class ChapterBook {
   final List<ChapterEdition> editions;
   final String? defaultEditionId;
 
+  /// Set when this is a part of another book.
+  final ChapterPartLink? partOf;
+
+  /// The books this one is also published as, in order; only when opened.
+  final List<ChapterBookSummary> parts;
+
+  /// The number a new part gets.
+  int get nextPartNumber =>
+      parts.fold(0, (most, p) => (p.partNumber ?? 0) > most ? p.partNumber! : most) + 1;
+
   String get authorLine => authors.map((a) => a.name).join(', ');
 
   /// The edition the app shows first.
@@ -216,8 +258,9 @@ class ChapterBook {
   /// first edition's.
   String? get originalLanguage => language ?? editions.firstOrNull?.language;
 
-  /// The cover to show in lists: the book's, else its shown edition's.
-  String? get listCover => coverUrl ?? shownEdition?.coverUrl;
+  /// The cover to show in lists: the book's, else its shown edition's, else
+  /// (a part) the single volume's.
+  String? get listCover => coverUrl ?? shownEdition?.coverUrl ?? partOf?.coverUrl;
 }
 
 @immutable
@@ -296,6 +339,9 @@ class ChapterBookSummary {
     this.authors = const [],
     this.coverUrl,
     this.firstPublishedYear,
+    this.partOf,
+    this.partNumber,
+    this.editionCount = 0,
   });
 
   factory ChapterBookSummary.fromJson(Map<String, dynamic> j) => ChapterBookSummary(
@@ -304,6 +350,9 @@ class ChapterBookSummary {
     authors: _strings(j['authors']),
     coverUrl: _s(j['coverUrl']),
     firstPublishedYear: _i(j['firstPublishedYear']),
+    partOf: _s(j['partOf']),
+    partNumber: _i(j['partNumber']),
+    editionCount: _i(j['editionCount']) ?? 0,
   );
 
   final String id;
@@ -311,6 +360,11 @@ class ChapterBookSummary {
   final List<String> authors;
   final String? coverUrl;
   final int? firstPublishedYear;
+
+  /// On a part: the single volume's id, and which part.
+  final String? partOf;
+  final int? partNumber;
+  final int editionCount;
 }
 
 @immutable

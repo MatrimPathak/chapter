@@ -37,6 +37,121 @@ describe("ChapterCatalogService", () => {
   const add = (input: Parameters<ChapterCatalogService["upsertBook"]>[2]) =>
     chapter.upsertBook(ADMIN, undefined, input);
 
+  describe("a book published in parts", () => {
+    const SERIES = "A Song of Ice and Fire";
+    let storm: BookView;
+    beforeEach(async () => {
+      storm = await add({
+        title: "A Storm of Swords",
+        authors: ["George R. R. Martin"],
+        genres: ["Fantasy"],
+        language: "en",
+        coverUrl: "https://example.com/storm.jpg",
+        series: [{ name: SERIES, position: 3 }],
+      });
+    });
+
+    it("gives a part the main book's details and the next number", async () => {
+      const one = await add({
+        title: "Steel and Snow",
+        partOf: { bookId: storm.id },
+        authors: ["Ignored"],
+      });
+      const two = await add({
+        title: "Blood and Gold",
+        partOf: { bookId: storm.id },
+      });
+      expect(one).toMatchObject({
+        authors: storm.authors,
+        genres: ["Fantasy"],
+        language: "en",
+        coverUrl: null,
+        partOf: { bookId: storm.id, number: 1, title: "A Storm of Swords" },
+      });
+      expect(one.series[0]).toMatchObject({
+        position: 3,
+        positionLabel: "3, Part 1",
+        isPrimary: false,
+      });
+      expect(two.partOf!.number).toBe(2);
+      expect(await chapter.count("authors")).toBe(1);
+      const parts = await chapter.listParts(storm.id);
+      expect(parts.map((p) => [p.title, p.partNumber, p.coverUrl])).toEqual([
+        ["Steel and Snow", 1, "https://example.com/storm.jpg"],
+        ["Blood and Gold", 2, "https://example.com/storm.jpg"],
+      ]);
+    });
+
+    it("links a book already added, replacing its number, and unlinks it", async () => {
+      const old = await add({
+        title: "Steel and Snow",
+        authors: ["George R. R. Martin"],
+        series: [{ name: SERIES, position: 3.1, isPrimary: true }],
+        editions: [{ isbn: ISBN }],
+      });
+      const id = storm.series[0]!.seriesId!;
+      expect((await chapter.getSeries(id)).primaryCount).toBe(2);
+      const linked = await chapter.upsertBook(ADMIN, old.id, {
+        partOf: { bookId: storm.id, number: 2 },
+      });
+      expect(linked.editions[0]!.isbn13).toBe(ISBN);
+      const page = await chapter.getSeries(id);
+      expect(page.primaryCount).toBe(1);
+      expect(page.entries.map((e) => e.positionLabel)).toEqual([
+        "3",
+        "3, Part 2",
+      ]);
+      const alone = await chapter.upsertBook(ADMIN, old.id, { partOf: null });
+      expect(alone.partOf).toBeNull();
+      expect(alone.series[0]!.positionLabel).toBe("3");
+      expect(await chapter.listParts(storm.id)).toEqual([]);
+    });
+
+    it("keeps parts in step with the main book", async () => {
+      const one = await add({
+        title: "Steel and Snow",
+        partOf: { bookId: storm.id },
+      });
+      await chapter.upsertBook(ADMIN, storm.id, {
+        title: "Storm of Swords",
+        genres: ["Epic fantasy"],
+        series: [{ name: SERIES, position: 4 }],
+      });
+      expect(await chapter.getBook(one.id)).toMatchObject({
+        title: "Steel and Snow",
+        genres: ["Epic fantasy"],
+        partOf: { title: "Storm of Swords" },
+        series: [{ position: 4, positionLabel: "4, Part 1" }],
+      });
+      // An edit to the part itself keeps the link.
+      const edited = await chapter.upsertBook(ADMIN, one.id, {
+        title: "Steel",
+      });
+      expect(edited.partOf!.number).toBe(1);
+    });
+
+    it("refuses a link that makes no sense", async () => {
+      const one = await add({
+        title: "Steel and Snow",
+        partOf: { bookId: storm.id },
+      });
+      const other = await add({ title: "Other" });
+      const link = (id: string, bookId: string, number?: number) =>
+        chapter.upsertBook(ADMIN, id, { partOf: { bookId, number } });
+      await expect(link(storm.id, storm.id)).rejects.toThrow("part of itself");
+      await expect(link(other.id, one.id)).rejects.toThrow("is itself a part");
+      await expect(link(storm.id, other.id)).rejects.toThrow(
+        "parts of its own",
+      );
+      await expect(link(other.id, storm.id, 1)).rejects.toThrow(
+        "already part 1",
+      );
+      await expect(chapter.remove("books", storm.id)).rejects.toThrow(
+        "has parts",
+      );
+    });
+  });
+
   describe("adding a book", () => {
     it("saves every field, its first edition and who added it", async () => {
       const book = await add({

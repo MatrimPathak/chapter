@@ -53,7 +53,8 @@ String? _seriesKey(BookSummary b) {
 /// go to the most recently added. Books in [exclude] (already shown in
 /// Continue your series) are skipped. Series are read in order, so a book
 /// past the first of its series only counts once the reader has read the
-/// book before it (or a later one). Books not out by [year] are skipped too
+/// book before it (or a later one); a book read in parts counts once all of
+/// them are read, and its parts are read in order too. Books not out by [year] are skipped too
 /// (only the release year is known). Empty when none matches the reader's
 /// taste.
 List<Recommendation> recommendFromLibrary(
@@ -91,10 +92,26 @@ List<Recommendation> recommendFromLibrary(
 
   // The furthest book read in each series.
   final furthestRead = <String, double>{};
+  final partsRead = <String, Set<int>>{};
+  // Books read as a single volume, and in parts.
+  final readWhole = <String>{};
+  final readInParts = <String>{};
   for (final e in entries) {
     final key = _seriesKey(e.book);
     final p = e.book.seriesPosition;
     if (e.status != ReadingStatus.read || key == null || p == null) continue;
+    if (e.book.partNumber case final part?) {
+      final read = (partsRead['$key|$p'] ??= {})..add(part);
+      if (read.length < (e.book.partCount ?? 1)) {
+        // Partway through it: only the book before counts.
+        final before = p.ceil() - 1.0;
+        if (before > (furthestRead[key] ?? double.negativeInfinity)) furthestRead[key] = before;
+        continue;
+      }
+      readInParts.add('$key|$p');
+    } else {
+      readWhole.add('$key|$p');
+    }
     if (p > (furthestRead[key] ?? double.negativeInfinity)) furthestRead[key] = p;
   }
 
@@ -102,6 +119,12 @@ List<Recommendation> recommendFromLibrary(
   for (final e in entries) {
     if (e.status != ReadingStatus.wantToRead || exclude.contains(e.workId)) continue;
     final position = e.book.seriesPosition;
+    final part = e.book.partNumber;
+    final story = '${_seriesKey(e.book)}|$position';
+    // Already read the other way it's published.
+    if ((part == null ? readInParts : readWhole).contains(story)) continue;
+    final before = e.book.partBefore;
+    if (before != null && !(partsRead[story]?.contains(before) ?? false)) continue;
     if (position != null && position > 1) {
       final read = furthestRead[_seriesKey(e.book)];
       // The book before it (1.5 counts for 2, as novellas sit between) is read.

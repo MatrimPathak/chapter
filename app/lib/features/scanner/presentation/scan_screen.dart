@@ -10,7 +10,8 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
-import '../../catalog/presentation/book_detail_screen.dart' show NotInChapterNotice;
+import '../../catalog/presentation/book_detail_screen.dart'
+    show NotInChapterNotice, OtherVersionNotice;
 import '../../catalog/presentation/catalog_error.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
@@ -267,6 +268,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final repo = signedIn ? ref.read(libraryRepositoryProvider) : null;
     final entry = await repo?.watchEntry(work.id).first;
     final wished = (await repo?.watchWishlist().first)?.any((e) => e.workId == work.id) ?? false;
+    // The same story, as one volume or in parts: adding this one is fine, but
+    // worth knowing first.
+    var hasOther = false;
+    if (repo != null && entry == null && work.otherVersions.isNotEmpty) {
+      final shelf = {for (final e in await repo.watchEntries().first) e.workId};
+      hasOther = work.otherVersions.any((v) => v.isOn(shelf));
+    }
     if (!mounted) return;
     final action = await showChapterSheet<_FoundAction>(
       context: context,
@@ -309,6 +317,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           if (work.chapter == ChapterMatch.missing) ...[
             const SizedBox(height: ChapterSpacing.md),
             const NotInChapterNotice(),
+          ],
+          if (hasOther) ...[
+            const SizedBox(height: ChapterSpacing.md),
+            OtherVersionNotice(work: work),
           ],
           if (entry != null) ...[
             const SizedBox(height: ChapterSpacing.md),

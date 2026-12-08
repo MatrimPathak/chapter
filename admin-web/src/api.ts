@@ -5,6 +5,7 @@ import type {
   ChapterAuthor,
   ChapterAuthorPage,
   ChapterBook,
+  ChapterBookSummary,
   ChapterKind,
   ChapterSeries,
   ChapterSeriesPage,
@@ -158,11 +159,13 @@ export class AdminApi {
     return res.series;
   }
 
+  /** A book with its parts. */
   async getChapterBook(id: string): Promise<ChapterBook> {
     const res = (await this.call("chapterGet", { kind: "books", id })) as {
       work: ChapterBook;
+      parts?: ChapterBookSummary[];
     };
-    return res.work;
+    return { ...res.work, parts: res.parts ?? [] };
   }
 
   getAuthorPage(id: string): Promise<ChapterAuthorPage> {

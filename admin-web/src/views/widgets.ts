@@ -524,7 +524,8 @@ export function recordPicker(opts: {
   multiple: boolean;
   initial: Picked[];
   find: (text: string) => Promise<Picked[]>;
-  create: (name: string) => Promise<Picked | null>;
+  /** Absent: only existing ones can be picked. */
+  create?: (name: string) => Promise<Picked | null>;
   placeholder?: string;
   hint?: string;
   hideLabel?: boolean;
@@ -659,17 +660,19 @@ export function recordPicker(opts: {
       lis.push(
         h("li", { class: "picker-note" }, `No ${opts.noun} called that yet.`),
       );
-    option(
-      [`+ Add “${text}” as a new ${opts.noun}`],
-      () => {
-        close();
-        void opts.create(text).then((p) => {
-          if (p) choose(p);
-          else input.focus();
-        });
-      },
-      "picker-add",
-    );
+    const { create } = opts;
+    if (create)
+      option(
+        [`+ Add “${text}” as a new ${opts.noun}`],
+        () => {
+          close();
+          void create(text).then((p) => {
+            if (p) choose(p);
+            else input.focus();
+          });
+        },
+        "picker-add",
+      );
     replace(list, lis);
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");

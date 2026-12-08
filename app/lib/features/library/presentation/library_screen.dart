@@ -688,7 +688,7 @@ BookCardData cardData(AppLocalizations l10n, ShelfItem item) {
     mark: bookMarkOf(e.status),
     markLabel: statusLabel(l10n, e.status),
     seriesBadge: seriesBadge(e.book.seriesPosition),
-    seriesLine: seriesLine(l10n, e.book.seriesName, e.book.seriesPosition),
+    seriesLine: seriesLine(l10n, e.book.seriesName, e.book.seriesPosition, part: e.book.partNumber),
   );
 }
 
@@ -698,10 +698,16 @@ String? seriesBadge(double? position) {
   return n == null ? null : '#$n';
 }
 
-/// "Mistborn #3", "Part of Mistborn", or `null` outside a series.
-String? seriesLine(AppLocalizations l10n, String? name, double? position) {
-  if (name == null || name.trim().isEmpty) return null;
+/// "3", or "3, Part 1" for a [part] of a book; `null` when not numbered.
+String? seriesNumberLabel(AppLocalizations l10n, double? position, int? part) {
   final n = formatSeriesNumber(position);
+  return n == null || part == null ? n : l10n.seriesPart(n, part);
+}
+
+/// "Mistborn #3", "Part of Mistborn", or `null` outside a series.
+String? seriesLine(AppLocalizations l10n, String? name, double? position, {int? part}) {
+  if (name == null || name.trim().isEmpty) return null;
+  final n = seriesNumberLabel(l10n, position, part);
   return n == null ? l10n.bookInSeries(name) : l10n.seriesNumbered(name, n);
 }
 

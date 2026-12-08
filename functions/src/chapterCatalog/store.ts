@@ -42,8 +42,25 @@ export interface ChapterEdition extends CatalogEdition {
   contributors: Contributor[];
 }
 
+/**
+ * On a part of a book also published as one volume: that book, and what the
+ * part shows when it has none of its own (see parts.ts).
+ */
+export interface PartLink extends Pick<
+  CatalogWork,
+  "title" | "coverUrl" | "description"
+> {
+  bookId: string;
+  /** From 1. */
+  number: number;
+  descriptionRich: RichDocument | null;
+}
+
 /** A book: a catalog work plus its links, tags and who made it. */
-export interface ChapterBook extends Omit<CatalogWork, "editions">, Stamped {
+export interface ChapterBook
+  extends
+    Omit<CatalogWork, "editions" | "single" | "parts" | "partNumber">,
+    Stamped {
   editions: ChapterEdition[];
   /** The description as rich text; `description` holds its plain text. */
   descriptionRich: RichDocument | null;
@@ -55,6 +72,9 @@ export interface ChapterBook extends Omit<CatalogWork, "editions">, Stamped {
   authorIds: string[];
   /** Every series' id, for a series' books. */
   seriesIds: string[];
+  partOf?: PartLink | null;
+  /** [partOf]'s id, for a book's parts. */
+  partOfIds?: string[];
 }
 
 export interface ChapterAuthor extends Stamped {
@@ -109,6 +129,9 @@ export class ChapterIsbnTaken extends Error {
   }
 }
 
+/** What [ChapterStore.booksLinkedTo] can look up. */
+export type LinkField = "authorIds" | "seriesIds" | "partOfIds";
+
 /** Persistence for Chapter's catalogue: Firestore in production, memory in tests. */
 export interface ChapterStore {
   get<K extends ChapterKind>(kind: K, id: string): Promise<RecordOf<K> | null>;
@@ -131,11 +154,11 @@ export interface ChapterStore {
     nameKey: string,
   ): Promise<ChapterAuthor[] | ChapterSeries[]>;
   /**
-   * Books linked to an author (`authorIds`) or a series (`seriesIds`), in id
-   * order; with [after], those after that book id (for reading in pages).
+   * Books linked to an author (`authorIds`) or a series (`seriesIds`), or
+   * parts of a book (`partOfIds`), in id order; with [after], those after that book id (for reading in pages).
    */
   booksLinkedTo(
-    field: "authorIds" | "seriesIds",
+    field: LinkField,
     id: string,
     limit: number,
     after?: string,
@@ -220,13 +243,13 @@ export class MemoryChapterStore implements ChapterStore {
   }
 
   async booksLinkedTo(
-    field: "authorIds" | "seriesIds",
+    field: LinkField,
     id: string,
     limit: number,
     after?: string,
   ) {
     return [...this.books.values()]
-      .filter((b) => b[field].includes(id))
+      .filter((b) => b[field]?.includes(id))
       .filter((b) => after === undefined || b.id > after)
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .slice(0, limit)

@@ -176,7 +176,10 @@ int compareBySeriesOrder(BookSummary a, BookSummary b) {
   final positionA = a.seriesPosition ?? double.infinity;
   final positionB = b.seriesPosition ?? double.infinity;
   final position = positionA.compareTo(positionB);
-  return position != 0 ? position : byTitle();
+  if (position != 0) return position;
+  // The single volume, then its parts in order.
+  final part = (a.partNumber ?? 0).compareTo(b.partNumber ?? 0);
+  return part != 0 ? part : byTitle();
 }
 
 /// Library summary of a catalog work (denormalized onto the entry).
@@ -226,6 +229,11 @@ BookMark? bookMarkOf(ReadingStatus? status) => switch (status) {
 Map<String, String> watchLibraryCovers(WidgetRef ref) => {
   for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
     if (e.book.coverUrl case final url? when url.isNotEmpty) e.workId: url,
+};
+
+/// The ids of the books in the library. Call from `build`.
+Set<String> watchShelfIds(WidgetRef ref) => {
+  for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[]) e.workId,
 };
 
 /// [work]'s cover as the reader knows it: theirs when it's in their library,

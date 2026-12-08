@@ -9,6 +9,7 @@ describe("routes", () => {
   it.each<Route>([
     { name: "overview" },
     { name: "add" },
+    { name: "add", partOf: "0193a000-0000-7000-8000-0000000000c1" },
     { name: "catalogue", query: "" },
     { name: "catalogue", query: "off campus & more" },
     { name: "book", id: ID },

@@ -809,6 +809,7 @@ export function summaryOf(work: CatalogWork): WorkSummary {
     seriesName: work.series[0]?.name ?? null,
     seriesPosition: work.series[0]?.position ?? null,
     pageCount: work.pageCount,
+    ...(work.partNumber && { partNumber: work.partNumber }),
   };
 }
 

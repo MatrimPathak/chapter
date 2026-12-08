@@ -9,6 +9,7 @@ import {
   type ChapterKind,
   type ChapterSeries,
   type ChapterStore,
+  type LinkField,
   type RecordOf,
 } from "./store";
 
@@ -102,7 +103,7 @@ export class FirestoreChapterStore implements ChapterStore {
   }
 
   async booksLinkedTo(
-    field: "authorIds" | "seriesIds",
+    field: LinkField,
     id: string,
     limit: number,
     after?: string,

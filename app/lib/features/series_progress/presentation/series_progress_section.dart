@@ -11,6 +11,7 @@ import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/library_screen.dart' show seriesNumberLabel;
 import '../domain/series_progress.dart';
 
 /// The catalog series for a set of ids, and the ids that couldn't be loaded.
@@ -201,6 +202,10 @@ class SeriesProgressSection extends StatelessWidget {
   }
 }
 
+/// "3", or "3, Part 1" for a part.
+String seriesPlace(AppLocalizations l10n, SeriesBook book) =>
+    seriesNumberLabel(l10n, book.position.toDouble(), book.part)!;
+
 /// One series: its name, a segment per book, and where the reader is.
 class SeriesProgressCard extends StatelessWidget {
   const SeriesProgressCard({required this.series, super.key});
@@ -214,12 +219,12 @@ class SeriesProgressCard extends StatelessWidget {
     final current = series.current;
     final next = series.next;
     final where = current != null
-        ? l10n.seriesProgressReading(current.position, current.title)
+        ? l10n.seriesProgressReading(seriesPlace(l10n, current), current.title)
         : next == null
         ? null
         : series.isUnreleased(next)
-        ? l10n.seriesProgressComesOut(next.releaseYear!, next.position, next.title)
-        : l10n.seriesProgressNext(next.position, next.title);
+        ? l10n.seriesProgressComesOut(next.releaseYear!, seriesPlace(l10n, next), next.title)
+        : l10n.seriesProgressNext(seriesPlace(l10n, next), next.title);
     return ChapterCard(
       key: ValueKey('series-${series.seriesId}'),
       onTap: () => unawaited(context.push(AppRoutes.series(series.seriesId))),

@@ -12,6 +12,8 @@ LibraryEntry _entry(
   double? position,
   int addedDay = 1,
   int? year,
+  int? part,
+  int? partBefore,
 }) => LibraryEntry(
   workId: id,
   status: status,
@@ -22,6 +24,9 @@ LibraryEntry _entry(
     seriesName: position == null ? null : 'Saga',
     seriesPosition: position,
     firstPublishedYear: year,
+    partNumber: part,
+    partCount: part == null ? null : 2,
+    partBefore: partBefore,
   ),
   addedAt: DateTime(2026, 1, addedDay),
   isFavorite: favorite,
@@ -199,5 +204,32 @@ void main() {
       expect(dayNumber(DateTime(2026, 12, 4, 1)), dayNumber(DateTime(2026, 12, 4, 23)));
       expect(dayNumber(DateTime(2026, 12, 5)), dayNumber(DateTime(2026, 12, 4)) + 1);
     });
+  });
+
+  test('a book in two parts is read once both are, in order', () {
+    LibraryEntry mine(String id, double position, {int? part, bool read = false}) => _entry(
+      id,
+      authors: ['Ann'],
+      position: position,
+      part: part,
+      partBefore: part == null || part == 1 ? null : 1,
+      status: read ? ReadingStatus.read : _want,
+    );
+    Set<String> picks(List<LibraryEntry> entries) => {
+      for (final r in recommendFromLibrary(entries, year: 2026)) r.entry.workId,
+    };
+    final two = mine('2', 2, read: true);
+    final part2 = mine('3b', 3, part: 2);
+    final four = mine('4', 4);
+    expect(picks([two, mine('3a', 3, part: 1), part2, four]), {'3a'});
+    expect(picks([mine('3a', 3, part: 1, read: true), part2, four]), {'3b'});
+    expect(picks([mine('3a', 3, part: 1, read: true), mine('3b', 3, part: 2, read: true), four]), {
+      '4',
+    });
+    // Numbered 1 and 3: part 1 is still the one before.
+    expect(picks([two, mine('3a', 3, part: 1), mine('3c', 3, part: 3)]), {'3a'});
+    expect(picks([mine('3a', 3, part: 1, read: true), mine('3c', 3, part: 3)]), {'3c'});
+    // Read the other way already.
+    expect(picks([mine('3', 3, read: true), mine('3a', 3, part: 1), four]), {'4'});
   });
 }

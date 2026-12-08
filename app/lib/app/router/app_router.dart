@@ -116,7 +116,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.adminChapterBookPattern,
         parentNavigatorKey: _rootKey,
-        builder: (_, state) => ChapterBookScreen(id: state.uri.queryParameters['id']),
+        builder: (_, state) => ChapterBookScreen(
+          id: state.uri.queryParameters['id'],
+          partOf: state.uri.queryParameters['part'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.adminChapterAuthorPattern,
