@@ -31,7 +31,7 @@ function onlyParts(entries: Entry[], whole: ChapterBookSummary): boolean {
  */
 export function shownEntries(
   entries: Entry[],
-  open?: { id?: string | undefined; partOf?: string | null | undefined },
+  open?: { id?: string; partOf?: string | null },
 ): Entry[] {
   const inParts = (whole: ChapterBookSummary) =>
     open?.partOf === whole.id ||

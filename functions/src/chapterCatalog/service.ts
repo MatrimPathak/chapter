@@ -189,6 +189,51 @@ const NOT_FOUND = {
   series: "That series isn't in your catalogue.",
 } as const;
 
+function newBook(
+  admin: string,
+  at: string,
+  givenTitle: string | undefined,
+): ChapterBook {
+  const title = givenTitle?.trim();
+  if (!title) throw new AdminError("invalid-argument", "A title is needed.");
+  return {
+    id: uuidv7(Date.parse(at)),
+    title,
+    subtitle: null,
+    authors: [],
+    description: null,
+    descriptionRich: null,
+    firstPublishedDate: null,
+    language: null,
+    genres: [],
+    series: [],
+    coverUrl: null,
+    pageCount: null,
+    defaultEditionId: null,
+    editions: [],
+    providerIds: {},
+    provenance: {},
+    refreshedAt: at,
+    addedByAdmin: true,
+    tropes: [],
+    moods: [],
+    authorIds: [],
+    seriesIds: [],
+    createdAt: at,
+    createdBy: admin,
+    updatedAt: at,
+    updatedBy: admin,
+    searchKeys: [],
+  };
+}
+
+/** Makes a part a book of its own. */
+function unlink(book: ChapterBook): void {
+  book.partOf = null;
+  // Its number was the main book's, so it stays uncounted until edited.
+  for (const s of book.series) s.positionLabel = positionLabelOf(s.position);
+}
+
 export class ChapterCatalogService {
   constructor(
     private readonly store: ChapterStore,
@@ -204,43 +249,9 @@ export class ChapterCatalogService {
     input: BookInput,
   ): Promise<BookView> {
     const at = this.now().toISOString();
-    let book: ChapterBook;
-    if (id) {
-      book = await this.mustGet("books", id);
-    } else {
-      const title = input.title?.trim();
-      if (!title)
-        throw new AdminError("invalid-argument", "A title is needed.");
-      book = {
-        id: uuidv7(this.now().getTime()),
-        title,
-        subtitle: null,
-        authors: [],
-        description: null,
-        descriptionRich: null,
-        firstPublishedDate: null,
-        language: null,
-        genres: [],
-        series: [],
-        coverUrl: null,
-        pageCount: null,
-        defaultEditionId: null,
-        editions: [],
-        providerIds: {},
-        provenance: {},
-        refreshedAt: at,
-        addedByAdmin: true,
-        tropes: [],
-        moods: [],
-        authorIds: [],
-        seriesIds: [],
-        createdAt: at,
-        createdBy: admin,
-        updatedAt: at,
-        updatedBy: admin,
-        searchKeys: [],
-      };
-    }
+    const book = id
+      ? await this.mustGet("books", id)
+      : newBook(admin, at, input.title);
     const before = structuredClone(book);
     const link = input.partOf === undefined ? book.partOf : input.partOf;
     const whole = link ? await this.wholeFor(book, link) : null;
@@ -251,40 +262,42 @@ export class ChapterCatalogService {
       at,
     );
     if (whole) inheritFrom(book, whole.book, whole.number);
-    else if (book.partOf) {
-      book.partOf = null;
-      // Its number was the main book's, so it stays uncounted until edited.
-      for (const s of book.series)
-        s.positionLabel = positionLabelOf(s.position);
-    }
+    else if (book.partOf) unlink(book);
     if (id) keepTranslatedText(book, before);
+    else await this.addFirstEditions(book, input);
+    return this.saveWithParts(book, admin, at);
+  }
+
+  /** The editions a new [book] comes with, and what it takes from them. */
+  private async addFirstEditions(
+    book: ChapterBook,
+    input: BookInput,
+  ): Promise<void> {
     const firsts = input.editions ?? (input.edition ? [input.edition] : []);
-    if (!id && firsts.length > MAX_EDITIONS)
+    if (firsts.length > MAX_EDITIONS)
       throw new AdminError(
         "invalid-argument",
         `A book can have at most ${MAX_EDITIONS} editions.`,
       );
-    if (!id)
-      for (const e of firsts) {
-        // An edition without its own cover shows the book's, so a later
-        // change to the book's cover reaches it: none is copied here.
-        // One at a time: each checks its ISBN against the ones before it.
-        const edition = await this.editionFrom(book, undefined, e); // NOSONAR
-        book.editions.push(edition);
-        book.defaultEditionId ??= edition.id;
-      }
+    for (const e of firsts) {
+      // An edition without its own cover shows the book's, so a later
+      // change to the book's cover reaches it: none is copied here.
+      // One at a time: each checks its ISBN against the ones before it.
+      const edition = await this.editionFrom(book, undefined, e); // NOSONAR
+      book.editions.push(edition);
+      book.defaultEditionId ??= edition.id;
+    }
     // A new book's page count, language and cover come from its first
     // edition when the book itself doesn't give them.
-    const lead = !id ? book.editions[0] : undefined;
-    if (lead) {
-      // An audiobook has no pages, so the first edition that does.
-      book.pageCount ??=
-        book.editions.find((e) => e.pageCount)?.pageCount ?? null;
-      if (!whole) book.language ??= lead.language ?? null;
-      book.coverUrl ??= lead.coverUrl ?? null;
-      for (const e of book.editions) requireOwnTitle(book, e);
-    }
-    return this.saveWithParts(book, admin, at);
+    const lead = book.editions[0];
+    if (!lead) return;
+    // An audiobook has no pages, so the first edition that does.
+    book.pageCount ??=
+      book.editions.find((e) => e.pageCount)?.pageCount ?? null;
+    // A part's language is the single volume's.
+    if (!book.partOf) book.language ??= lead.language ?? null;
+    book.coverUrl ??= lead.coverUrl ?? null;
+    for (const e of book.editions) requireOwnTitle(book, e);
   }
 
   /** Adds an edition ([editionId] absent) to a book, or edits one. */

@@ -24,6 +24,10 @@ const STATUSES: ReadonlySet<string> = new Set<ReportStatus>([
   "dismissed",
 ]);
 
+function statusFrom(text: string | null): ReportStatus {
+  return text && STATUSES.has(text) ? (text as ReportStatus) : "open";
+}
+
 /** Reads a location hash such as `#/edit/<id>` or `#/find?q=dune`. */
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#\/?/, "");
@@ -66,13 +70,8 @@ export function parseRoute(hash: string): Route {
         keep: params.get("keep") ?? "",
         duplicate: params.get("dup") ?? "",
       };
-    case "reports": {
-      const s = params.get("status") as ReportStatus | null;
-      return {
-        name: "reports",
-        status: s && STATUSES.has(s) ? s : "open",
-      };
-    }
+    case "reports":
+      return { name: "reports", status: statusFrom(params.get("status")) };
     default:
       return { name: "overview" };
   }

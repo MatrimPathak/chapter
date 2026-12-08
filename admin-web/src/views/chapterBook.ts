@@ -329,6 +329,30 @@ export function withThisBook(
 
 // ─── The book form ───
 
+function partNumberInput(
+  id: string,
+  name: string,
+  value: number | null,
+): HTMLInputElement {
+  const input = h("input", {
+    id,
+    name,
+    inputmode: "numeric",
+    autocomplete: "off",
+  });
+  input.value = String(value ?? "");
+  return input;
+}
+
+/** What a part shows without its own: the single volume's. */
+function fallbackOf(book: ChapterBook | null, whole: ChapterBook | null) {
+  const from = whole ?? book?.partOf;
+  return {
+    coverUrl: from?.coverUrl ?? "",
+    description: storedDoc(from?.descriptionRich, from?.description),
+  };
+}
+
 /**
  * The book's details; [book] null to add one (with its editions), as a part
  * of [whole] if given. What a part takes from the single volume isn't asked.
@@ -348,25 +372,13 @@ function bookForm(
     ...bookValues(book),
     language: bookValues(source).language ?? "",
   };
-  const number = h("input", {
-    id: "b-part",
-    name: "partNumber",
-    inputmode: "numeric",
-    autocomplete: "off",
-  });
   const numberBefore = book?.partOf?.number ?? null;
-  number.value = String(numberBefore ?? (whole ? nextPartNumber(whole) : ""));
-  const fallback = whole
-    ? {
-        coverUrl: whole.coverUrl ?? "",
-        description: storedDoc(whole.descriptionRich, whole.description),
-      }
-    : {
-        coverUrl: book?.partOf?.coverUrl ?? "",
-        description: book?.partOf
-          ? storedDoc(book.partOf.descriptionRich, book.partOf.description)
-          : [],
-      };
+  const number = partNumberInput(
+    "b-part",
+    "partNumber",
+    whole ? nextPartNumber(whole) : numberBefore,
+  );
+  const fallback = fallbackOf(book, whole);
   const { els, controls } = fieldsFor(BOOK_FIELDS, initial, "b");
   const error = formError();
 
@@ -1477,12 +1489,16 @@ function partsSection(
   );
 }
 
+function editionsLabel(count: number): string {
+  if (count === 0) return "No editions yet";
+  return count === 1 ? "1 edition" : `${count} editions`;
+}
+
 function partRow(
   ctx: ViewContext,
   p: ChapterBookSummary,
   reload: () => void,
 ): HTMLElement {
-  const n = p.editionCount ?? 0;
   const unlink = h(
     "button",
     {
@@ -1517,13 +1533,7 @@ function partRow(
       "div",
       { class: "result-meta" },
       h("strong", {}, `Part ${p.partNumber}: ${p.title}`),
-      h(
-        "span",
-        { class: "muted small" },
-        n === 0
-          ? "No editions yet"
-          : `${n} ${n === 1 ? "edition" : "editions"}`,
-      ),
+      h("span", { class: "muted small" }, editionsLabel(p.editionCount ?? 0)),
     ),
     h(
       "div",
@@ -1554,20 +1564,19 @@ function linkPartForm(
         .map((b) => {
           const s = b.series[0];
           const n = formatSeriesNumber(s?.position);
+          const place = n ? ` #${n}` : "";
           return {
             id: b.id,
             name: b.title,
-            detail: s ? `${s.name}${n && ` #${n}`}` : null,
+            detail: s ? s.name + place : null,
           };
         }),
   });
-  const number = h("input", {
-    id: "link-part-number",
-    name: "linkPartNumber",
-    inputmode: "numeric",
-    autocomplete: "off",
-  });
-  number.value = String(nextPartNumber(book));
+  const number = partNumberInput(
+    "link-part-number",
+    "linkPartNumber",
+    nextPartNumber(book),
+  );
   const error = formError();
   const save = h(
     "button",
