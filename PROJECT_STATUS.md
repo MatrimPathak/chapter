@@ -943,6 +943,7 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Known limits:** a shelf copy that is the existing catalogue's combined book counts as the single volume, even if the reader has only part 1. A part added with nothing typed for Edition 1 still gets a paperback edition, like any new book, so it counts as available. A part counts as a book of its own in reading goals and statistics.
 - **Tests:** app 880 passed (24 skipped), analysis clean. Server 284, security rules 80 and emulator integration 22. Website 158, with lint, types and build. Not checked on a phone or against production data.
 - **Released:** "Yes, release it": 34 functions deployed to production and the app installed on the Samsung. The website follows when the PR is merged. Still to do: link the parts of books 3 and 5 in Admin.
+- **Review fixes (PR 31, not deployed or installed yet):** parts are linked in the existing catalogue's series too, when Chapter has no such series. Recommendations use the part that comes before (`partBefore`), so a gap in the part numbers doesn't block the next one. Server 286 and app 880 tests passed.
 
 ### 2026-12-08 — Page counts from editions (IN REVIEW, deployed)
 

@@ -176,6 +176,9 @@ abstract class ShelfDetails with _$ShelfDetails {
     /// On a part of a book: which, of how many.
     int? partNumber,
     int? partCount,
+
+    /// The part read before it (numbers may have gaps); `null` on the first.
+    int? partBefore,
   }) = _ShelfDetails;
 
   factory ShelfDetails.fromJson(Map<String, dynamic> json) => _$ShelfDetailsFromJson(json);

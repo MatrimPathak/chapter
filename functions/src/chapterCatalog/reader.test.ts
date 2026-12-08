@@ -408,6 +408,73 @@ describe("AdminReaderCatalog", () => {
         "3, Part 2",
       ]);
     });
+
+    it("links them in the existing series when Chapter has none", async () => {
+      const admin = new ChapterCatalogService(store);
+      await admin.upsertBook(UID, storm.id, { series: [] });
+      const entry = (title: string, position: number) => ({
+        work: { ...hit(title, AUTHOR), id: `old ${title}` },
+        position,
+        positionLabel: String(position),
+        isPrimary: true,
+      });
+      const open = async (titles: string[]) => {
+        existing.getSeries.mockResolvedValue({
+          id: "s-old",
+          name: "A Song of Ice and Fire",
+          description: null,
+          entries: titles.map((t, i) => entry(t, i + 3)),
+          primaryCount: titles.length,
+          providerIds: {},
+          refreshedAt: "",
+        });
+        return reader("chapter").getSeries(UID, { seriesId: "s-old" });
+      };
+      const series = await open([
+        "A Storm of Swords",
+        "Steel and Snow",
+        "Blood and Gold",
+        "A Feast for Crows",
+      ]);
+      expect(series.primaryCount).toBe(2);
+      expect(
+        series.entries.map((e) => [
+          e.work.id,
+          e.partOf ?? null,
+          e.positionLabel,
+          e.isPrimary,
+        ]),
+      ).toEqual([
+        ["old A Storm of Swords", null, "3", true],
+        ["old Steel and Snow", storm.id, "3, Part 1", false],
+        ["old Blood and Gold", storm.id, "3, Part 2", false],
+        ["old A Feast for Crows", null, "6", true],
+      ]);
+      expect(series.entries[0]!.chapterId).toBe(storm.id);
+
+      // Without the single volume there is nothing to be a part of.
+      const alone = await open(["Steel and Snow", "A Feast for Crows"]);
+      expect(alone.primaryCount).toBe(2);
+      expect(alone.entries[0]).toMatchObject({
+        positionLabel: "3",
+        isPrimary: true,
+      });
+    });
+
+    it("says which part comes before, even with a gap in the numbers", async () => {
+      const admin = new ChapterCatalogService(store);
+      await admin.upsertBook(UID, blood.id, {
+        partOf: { bookId: storm.id, number: 3 },
+      });
+      const { books } = await reader("chapter").shelf([
+        { workId: steel.id },
+        { workId: blood.id },
+      ]);
+      expect(books.map((b) => [b.partNumber, b.partBefore])).toEqual([
+        [1, null],
+        [3, 1],
+      ]);
+    });
   });
 
   it("lists your books first and drops the existing catalogue's copy", async () => {
@@ -567,6 +634,7 @@ describe("AdminReaderCatalog", () => {
       workId: "existing-1",
       partNumber: null,
       partCount: null,
+      partBefore: null,
       title: "The Deal",
       subtitle: null,
       authors: ["Elle Kennedy"],

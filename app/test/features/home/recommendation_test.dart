@@ -13,6 +13,7 @@ LibraryEntry _entry(
   int addedDay = 1,
   int? year,
   int? part,
+  int? partBefore,
 }) => LibraryEntry(
   workId: id,
   status: status,
@@ -25,6 +26,7 @@ LibraryEntry _entry(
     firstPublishedYear: year,
     partNumber: part,
     partCount: part == null ? null : 2,
+    partBefore: partBefore,
   ),
   addedAt: DateTime(2026, 1, addedDay),
   isFavorite: favorite,
@@ -210,6 +212,7 @@ void main() {
       authors: ['Ann'],
       position: position,
       part: part,
+      partBefore: part == null || part == 1 ? null : 1,
       status: read ? ReadingStatus.read : _want,
     );
     Set<String> picks(List<LibraryEntry> entries) => {
@@ -223,6 +226,9 @@ void main() {
     expect(picks([mine('3a', 3, part: 1, read: true), mine('3b', 3, part: 2, read: true), four]), {
       '4',
     });
+    // Numbered 1 and 3: part 1 is still the one before.
+    expect(picks([two, mine('3a', 3, part: 1), mine('3c', 3, part: 3)]), {'3a'});
+    expect(picks([mine('3a', 3, part: 1, read: true), mine('3c', 3, part: 3)]), {'3c'});
     // Read the other way already.
     expect(picks([mine('3', 3, read: true), mine('3a', 3, part: 1), four]), {'4'});
   });

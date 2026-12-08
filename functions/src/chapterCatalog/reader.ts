@@ -72,7 +72,11 @@ export interface ShelfBook {
   /** On a part of a book: which, of how many. */
   partNumber: number | null;
   partCount: number | null;
+  /** The part read before it; numbers may have gaps. Null on the first. */
+  partBefore: number | null;
 }
+
+type PartPlace = Pick<ShelfBook, "partCount" | "partBefore">;
 
 /** The existing catalogue's saved books. */
 export interface SavedWorks {
@@ -155,20 +159,25 @@ export class AdminReaderCatalog implements ReaderCatalog {
   async shelf(items: ShelfItem[]): Promise<{ books: ShelfBook[] }> {
     if (this.source !== "chapter" || items.length === 0) return { books: [] };
     const index = await this.index();
-    const partCount = (b: ChapterBook) =>
-      b.partOf
-        ? [...index.byId.values()].filter(
-            (x) => x.partOf?.bookId === b.partOf!.bookId,
-          ).length
-        : null;
+    const placeOf = ({ partOf }: ChapterBook): PartPlace => {
+      if (!partOf) return { partCount: null, partBefore: null };
+      const numbers = [...index.byId.values()].flatMap((x) =>
+        x.partOf?.bookId === partOf.bookId ? [x.partOf.number] : [],
+      );
+      const before = numbers.filter((n) => n < partOf.number);
+      return {
+        partCount: numbers.length,
+        partBefore: before.length > 0 ? Math.max(...before) : null,
+      };
+    };
     const books = await Promise.all(
       items.map(async ({ workId, editionId }) => {
         const own = index.byId.get(workId);
-        if (own) return shelfBookOf(workOf(own), editionId, partCount(own));
+        if (own) return shelfBookOf(workOf(own), editionId, placeOf(own));
         const saved = await this.saved.getWork(workId);
         const match = saved && index.match(saved);
         return match
-          ? shelfBookOf(shownAs(saved, match).work, editionId, partCount(match))
+          ? shelfBookOf(shownAs(saved, match).work, editionId, placeOf(match))
           : null;
       }),
     );
@@ -334,11 +343,13 @@ export class AdminReaderCatalog implements ReaderCatalog {
   private async seriesShownAs(found: CatalogSeries): Promise<CatalogSeries> {
     const { byKey, byId, match } = await this.index();
     const existing = new Map<string, WorkSummary>();
+    const ownOf = new Map<WorkSummary, ChapterBook>();
     const shared = new Map<string, { name: string; books: number }>();
     for (const { work } of found.entries) {
       const own = bookKeys(work).flatMap((k) => byKey.get(k) ?? [])[0];
       if (!own || existing.has(own.id)) continue;
       existing.set(own.id, work);
+      ownOf.set(work, own);
       for (const s of own.series) {
         if (!s.seriesId) continue;
         const books = (shared.get(s.seriesId)?.books ?? 0) + 1;
@@ -354,9 +365,15 @@ export class AdminReaderCatalog implements ReaderCatalog {
     const own = best && (await this.store.get("series", best[0]));
     if (!own) {
       const works = await this.dressed(found.entries.map((e) => e.work));
+      const entries = withParts(found.entries, ownOf);
+      const main = (list: CatalogSeries["entries"]) =>
+        list.filter((e) => e.isPrimary).length;
       return {
         ...found,
-        entries: found.entries.map((e, i) => ({ ...e, work: works[i]! })),
+        entries: entries.map((e, i) => ({ ...e, work: works[i]! })),
+        // Parts that counted as main books no longer do.
+        primaryCount:
+          found.primaryCount - (main(found.entries) - main(entries)),
         chapter: true,
       };
     }
@@ -695,11 +712,48 @@ function workOf(b: BookView | ChapterBook): CatalogWork {
   };
 }
 
+/**
+ * The existing catalogue's [entries] linked as Chapter's books ([ownOf]) are:
+ * a part listed with its single volume takes that one's place in the series.
+ */
+function withParts(
+  entries: CatalogSeries["entries"],
+  ownOf: Map<WorkSummary, ChapterBook>,
+): CatalogSeries["entries"] {
+  const listed = new Map(
+    entries.flatMap((e) => {
+      const own = ownOf.get(e.work);
+      return own ? [[own.id, e] as const] : [];
+    }),
+  );
+  return entries.map((e) => {
+    const own = ownOf.get(e.work);
+    if (!own) return e;
+    const linked = {
+      ...e,
+      chapterId: own.id,
+      hasEditions: own.editions.length > 0,
+    };
+    const whole = own.partOf && listed.get(own.partOf.bookId);
+    if (!own.partOf || !whole) return linked;
+    const { bookId, number } = own.partOf;
+    return {
+      ...linked,
+      partOf: bookId,
+      partNumber: number,
+      position: whole.position,
+      positionLabel:
+        whole.positionLabel && `${whole.positionLabel}, Part ${number}`,
+      isPrimary: false,
+    };
+  });
+}
+
 /** With the cover of the edition the reader has, when Chapter has that one. */
 function shelfBookOf(
   work: CatalogWork,
   editionId: string | null | undefined,
-  partCount: number | null,
+  place: PartPlace,
 ): ShelfBook {
   const edition = work.editions.find(
     // An edition the reader added by ISBN is `isbn-<ISBN-13>` in the app.
@@ -719,7 +773,7 @@ function shelfBookOf(
     genres: work.genres,
     firstPublishedYear,
     partNumber: work.partNumber ?? null,
-    partCount,
+    ...place,
   };
 }
 

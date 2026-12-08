@@ -68,6 +68,7 @@ class BookSummary {
     this.firstPublishedYear,
     this.partNumber,
     this.partCount,
+    this.partBefore,
   });
 
   final String title;
@@ -85,6 +86,9 @@ class BookSummary {
   /// showing only; not saved.
   final int? partNumber;
   final int? partCount;
+
+  /// The part read before it; `null` on the first.
+  final int? partBefore;
 
   String get authorLine => authorNames.join(', ');
 
@@ -104,6 +108,7 @@ class BookSummary {
     firstPublishedYear: d.firstPublishedYear ?? firstPublishedYear,
     partNumber: d.partNumber,
     partCount: d.partCount,
+    partBefore: d.partBefore,
   );
 
   Map<String, Object?> toFields() => {

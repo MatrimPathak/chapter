@@ -123,7 +123,8 @@ List<Recommendation> recommendFromLibrary(
     final story = '${_seriesKey(e.book)}|$position';
     // Already read the other way it's published.
     if ((part == null ? readInParts : readWhole).contains(story)) continue;
-    if (part != null && part > 1 && !(partsRead[story]?.contains(part - 1) ?? false)) continue;
+    final before = e.book.partBefore;
+    if (before != null && !(partsRead[story]?.contains(before) ?? false)) continue;
     if (position != null && position > 1) {
       final read = furthestRead[_seriesKey(e.book)];
       // The book before it (1.5 counts for 2, as novellas sit between) is read.
