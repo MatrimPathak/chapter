@@ -251,6 +251,28 @@ describe("AdminReaderCatalog", () => {
     });
   });
 
+  it("shows pages added or changed on an edition after the book was", async () => {
+    const admin = new ChapterCatalogService(store);
+    const pages = async () => [
+      (await reader("chapter").getWork(UID, { workId: deal.id })).work
+        .pageCount,
+      (
+        await reader("chapter").getSeries(UID, {
+          seriesId: deal.series[0]!.seriesId!,
+        })
+      ).entries[0]!.work.pageCount,
+    ];
+    expect(await pages()).toEqual([null, null]);
+    const first = deal.editions[0]!.id;
+    await admin.saveEdition(UID, deal.id, undefined, { pageCount: 694 });
+    expect(await pages()).toEqual([694, 694]);
+    // The default edition's win.
+    await admin.saveEdition(UID, deal.id, first, { pageCount: 342 });
+    expect(await pages()).toEqual([342, 342]);
+    await admin.saveEdition(UID, deal.id, first, { pageCount: 350 });
+    expect(await pages()).toEqual([350, 350]);
+  });
+
   it("lists your books first and drops the existing catalogue's copy", async () => {
     const query = { text: "the deal", field: "all" as const };
     const first = await reader("chapter").search(UID, query, PAGE);
