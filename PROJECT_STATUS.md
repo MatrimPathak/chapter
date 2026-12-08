@@ -930,7 +930,7 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 
 ## E. Development history
 
-### 2026-12-08 — Published in parts (IN REVIEW, not deployed)
+### 2026-12-08 — Published in parts (IN REVIEW, deployed)
 
 - **Asked for:** books 3 and 5 of A Song of Ice and Fire are also sold as two parts each, so the series shows 7 books instead of 5. "Yes build it but in the main thread" covers building only: no commit, push, deploy or install.
 - **Scope:** a part stays its own book in Chapter's catalogue (editions, shelf entry, progress), linked to its main book with a part number. Admin website and the app's Admin: a Published in parts section, with Add a part and Link an existing book. App: one book in every count, parts or the single volume in the reading order, progress, "Book 3, Part 1", and a note when the reader already has the other version.
@@ -942,7 +942,7 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Decisions:** next up after part 1 is part 2, even if it isn't in the library. A part on a cover badge still reads "#3"; the text beside it says "#3, Part 1". The part number on a shelf is for showing only and isn't saved to the library.
 - **Known limits:** a shelf copy that is the existing catalogue's combined book counts as the single volume, even if the reader has only part 1. A part added with nothing typed for Edition 1 still gets a paperback edition, like any new book, so it counts as available. A part counts as a book of its own in reading goals and statistics.
 - **Tests:** app 880 passed (24 skipped), analysis clean. Server 284, security rules 80 and emulator integration 22. Website 158, with lint, types and build. Not checked on a phone or against production data.
-- **To release:** deploy the functions before merging, because a merge deploys the website. Then link the parts in Admin, and install the app.
+- **Released:** "Yes, release it": 34 functions deployed to production and the app installed on the Samsung. The website follows when the PR is merged. Still to do: link the parts of books 3 and 5 in Admin.
 
 ### 2026-12-08 — Page counts from editions (IN REVIEW, deployed)
 
