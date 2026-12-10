@@ -616,13 +616,31 @@ void main() {
           authorNames: ['J.R.R. Tolkien'],
         ),
       );
+      // Accents differ only.
+      await phone.repo.add(
+        workId: 'w-jose',
+        book: const BookSummary(title: 'Ensayo sobre la ceguera', authorNames: ['José Saramago']),
+      );
+      await phone.repo.addToWishlist(
+        workId: 'w-jose-wish',
+        book: const BookSummary(title: 'Ensayo sobre la Ceguera', authorNames: ['Jose Saramago']),
+      );
+      // No author on either: a title alone is no match.
+      await phone.repo.add(
+        workId: 'w-anon',
+        book: const BookSummary(title: 'Poems'),
+      );
+      await phone.repo.addToWishlist(
+        workId: 'w-anon-wish',
+        book: const BookSummary(title: 'Poems'),
+      );
       // Same title, another author: another book.
       await phone.repo.addToWishlist(
         workId: 'w-other',
         book: const BookSummary(title: 'The Fellowship of the Ring', authorNames: ['Someone Else']),
       );
       final wished = await phone.repo.watchWishlist().first;
-      expect(wished.map((e) => e.workId), ['w-other']);
+      expect(wished.map((e) => e.workId), unorderedEquals(['w-other', 'w-anon-wish']));
 
       // Off the shelves again, the wishes are back.
       await phone.repo.remove('w-part');

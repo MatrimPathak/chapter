@@ -76,12 +76,14 @@ class LwwLibraryRepository implements LibraryRepository {
     // is): a wish for one is met by another on the shelves.
     final shelved = {
       for (final e in entries)
-        if (e.inLibrary) sameBookKey(e.book),
+        if (e.inLibrary) ?sameBookKey(e.book),
     };
     return [
       for (final entry in entries)
         // Books shelved before adding cleared it still carry the flag.
-        if (entry.isWishlist && !entry.inLibrary && !shelved.contains(sameBookKey(entry.book)))
+        if (entry.isWishlist &&
+            !entry.inLibrary &&
+            !shelved.contains(sameBookKey(entry.book) ?? ''))
           entry,
     ]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
   });
@@ -1180,6 +1182,46 @@ Stream<T> _combine3<A, B, C, T>(
 /// any subtitle, ignoring case, punctuation, accents and a bracketed series)
 /// and first author match, as imports match them. Both catalogues list a book
 /// published in parts as separate records ("The Fellowship of the Ring: The
-/// Ring Sets Out"), so a part meets a wish for the whole book.
-String sameBookKey(BookSummary b) =>
-    '${normalizeTitle(b.title)}|${normalizeText(b.authorNames.firstOrNull ?? '')}';
+/// Ring Sets Out"), so a part meets a wish for the whole book. Null when the
+/// record names no author: a title alone is too little to call two books one.
+String? sameBookKey(BookSummary b) {
+  final author = _foldAccents(normalizeText(b.authorNames.firstOrNull ?? ''));
+  if (author.isEmpty) return null;
+  return '${_foldAccents(normalizeTitle(b.title))}|$author';
+}
+
+const _accentFolds = {
+  'a': 'àáâãäåāăą',
+  'c': 'çćčĉċ',
+  'd': 'ďđ',
+  'e': 'èéêëēĕėęě',
+  'g': 'ğĝġģ',
+  'h': 'ĥħ',
+  'i': 'ìíîïĩīĭįı',
+  'j': 'ĵ',
+  'k': 'ķ',
+  'l': 'ĺļľŀł',
+  'n': 'ñńņňŉ',
+  'o': 'òóôõöøōŏő',
+  'r': 'ŕŗř',
+  's': 'śŝşšș',
+  't': 'ţťŧț',
+  'u': 'ùúûüũūŭůűų',
+  'w': 'ŵ',
+  'y': 'ýÿŷ',
+  'z': 'źżž',
+};
+
+final _accentMap = {
+  for (final e in _accentFolds.entries)
+    for (final c in e.value.split('')) c: e.key,
+};
+
+/// Latin letters without their accents: "José" → "jose" (input is lower case).
+String _foldAccents(String s) => s
+    .split('')
+    .map((c) => _accentMap[c] ?? c)
+    .join()
+    .replaceAll('ß', 'ss')
+    .replaceAll('æ', 'ae')
+    .replaceAll('œ', 'oe');
