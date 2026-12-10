@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -180,15 +181,46 @@ class LwwLibraryRepository implements LibraryRepository {
   }
 
   @override
-  Stream<Map<String, ProgressEvent>> watchLatestProgress() =>
-      _db.select(_db.progressEvents).watch().map((rows) {
-        final latest = <String, ProgressEvent>{};
-        for (final e in rows.map(progressFromRow)) {
-          final current = latest[e.readThroughId];
-          if (current == null || ProgressEvent.compare(e, current) > 0) latest[e.readThroughId] = e;
-        }
-        return latest;
-      });
+  Stream<Map<String, ProgressEvent>> watchLatestProgress() => watchEditionProgress().map(
+    (byThrough) => {
+      for (final MapEntry(:key, :value) in byThrough.entries) key: ?ProgressEvent.furthest(value),
+    },
+  );
+
+  @override
+  Stream<Map<String, List<ProgressEvent>>> watchEditionProgress() => _combine3(
+    _db.select(_db.progressEvents).watch(),
+    _store.watchCollection(editionsPath),
+    _store.watchCollection(libraryPath),
+    (rows, editionDocs, libraryDocs) {
+      // Removed: no longer owned, and that was set after the edition was
+      // added (Remove edition). One never owned, e.g. picked with Change
+      // edition, still counts.
+      final removed = {
+        for (final MapEntry(:key, :value) in editionDocs.entries)
+          if (value.fields['owned'] == false &&
+              (value.clocks['owned'] ?? '').compareTo(value.clocks['workId'] ?? '') > 0)
+            key,
+      };
+      final active = {
+        for (final e in libraryDocs.entries)
+          e.key: ?LibraryEntry.fromFields(e.key, e.value.fields)?.activeEditionId,
+      };
+      // A removed edition no longer counts unless it's the one being read;
+      // its events stay in the history.
+      bool counts(ProgressEvent e) =>
+          !removed.contains(e.editionId) || active[e.workId] == e.editionId;
+
+      final byThrough = <String, List<ProgressEvent>>{};
+      for (final e in rows.map(progressFromRow)) {
+        if (counts(e)) (byThrough[e.readThroughId] ??= []).add(e);
+      }
+      return {
+        for (final MapEntry(:key, :value) in byThrough.entries)
+          key: ProgressEvent.latestPerEdition(value),
+      };
+    },
+  );
 
   // ─── Writes ───
 
@@ -453,12 +485,21 @@ class LwwLibraryRepository implements LibraryRepository {
     String workId,
     ReadingPosition position, {
     ProgressSource source = ProgressSource.manual,
+    UserEdition? edition,
   }) async {
     final doc = await _store.read('$libraryPath/$workId');
     final entry = LibraryEntry.fromFields(workId, doc.fields);
     if (entry == null) return null;
 
-    final metrics = await _metricsFor(entry);
+    // Progress in another edition makes it the one being read.
+    final switching = edition != null && edition.editionId != entry.activeEditionId;
+    final saved = switching
+        ? UserEdition.fromFields(
+            edition.editionId,
+            (await _store.read('$editionsPath/${edition.editionId}')).fields,
+          )
+        : null;
+    final metrics = edition?.metrics ?? await _metricsFor(entry);
     final mapped = ProgressMapper.toFraction(position, metrics);
     if (mapped == null) return null;
 
@@ -474,7 +515,7 @@ class LwwLibraryRepository implements LibraryRepository {
       id: _ids.newId(),
       workId: workId,
       readThroughId: readThroughId,
-      editionId: entry.activeEditionId,
+      editionId: edition?.editionId ?? entry.activeEditionId,
       position: position,
       fraction: mapped.fraction,
       isApproximate: mapped.isApproximate,
@@ -488,6 +529,10 @@ class LwwLibraryRepository implements LibraryRepository {
           LibraryFields.statusChangedAt: _iso(_clock.now()),
           ...plan.libraryChanges,
         });
+      }
+      if (switching) {
+        if (saved == null) b.write('$editionsPath/${edition.editionId}', _editionFields(edition));
+        b.write('$libraryPath/$workId', _activeEditionFields(edition, saved));
       }
       plan.apply(b);
       _appendEvent(b, event);
@@ -503,22 +548,28 @@ class LwwLibraryRepository implements LibraryRepository {
     if (entry == null) return;
     final existing = await _store.read('$editionsPath/${edition.editionId}');
     final saved = UserEdition.fromFields(edition.editionId, existing.fields);
-    // A cover the reader chose for this copy wins over the catalog's.
-    final cover = saved?.coverUrl ?? edition.coverUrl;
     await _store.batch((b) {
       if (saved == null) {
         b.write('$editionsPath/${edition.editionId}', _editionFields(edition));
       }
-      b.write('$libraryPath/$workId', {
-        LibraryFields.activeEditionId: edition.editionId,
-        // Library, home and the book page all show the edition being read.
-        LibraryFields.coverUrl: ?cover,
-        // So do the page counts in the library and on Home.
-        if ((edition.effectivePageCount ?? 0) > 0)
-          LibraryFields.pageCount: edition.effectivePageCount,
-      });
+      b.write('$libraryPath/$workId', _activeEditionFields(edition, saved));
     });
     _onLocalWrite();
+  }
+
+  /// Library fields for making [edition] the one being read; [saved] is the
+  /// reader's stored copy of it, if any.
+  Map<String, Object?> _activeEditionFields(UserEdition edition, UserEdition? saved) {
+    // A cover the reader chose for this copy wins over the catalog's.
+    final cover = saved?.coverUrl ?? edition.coverUrl;
+    return {
+      LibraryFields.activeEditionId: edition.editionId,
+      // Library, home and the book page all show the edition being read.
+      LibraryFields.coverUrl: ?cover,
+      // So do the page counts in the library and on Home.
+      if ((edition.effectivePageCount ?? 0) > 0)
+        LibraryFields.pageCount: edition.effectivePageCount,
+    };
   }
 
   @override
@@ -1059,4 +1110,63 @@ final class _StatusPlan {
       b.write(w.key, w.value);
     }
   }
+}
+
+/// The latest of three streams, combined by [combine] once each has a value.
+Stream<T> _combine3<A, B, C, T>(
+  Stream<A> a,
+  Stream<B> b,
+  Stream<C> c,
+  T Function(A a, B b, C c) combine,
+) {
+  final subs = <StreamSubscription<Object?>>[];
+  (A,)? va;
+  (B,)? vb;
+  (C,)? vc;
+  // Closed when the listener cancels.
+  // ignore: close_sinks
+  final controller = StreamController<T>();
+  void emit() {
+    if ((va, vb, vc) case ((final x,)?, (final y,)?, (final z,)?)) {
+      controller.add(combine(x, y, z));
+    }
+  }
+
+  controller
+    ..onListen = () {
+      subs
+        ..add(
+          a.listen((v) {
+            va = (v,);
+            emit();
+          }, onError: controller.addError),
+        )
+        ..add(
+          b.listen((v) {
+            vb = (v,);
+            emit();
+          }, onError: controller.addError),
+        )
+        ..add(
+          c.listen((v) {
+            vc = (v,);
+            emit();
+          }, onError: controller.addError),
+        );
+    }
+    ..onPause = () {
+      for (final s in subs) {
+        s.pause();
+      }
+    }
+    ..onResume = () {
+      for (final s in subs) {
+        s.resume();
+      }
+    }
+    ..onCancel = () async {
+      await Future.wait([for (final s in subs) s.cancel()]);
+      await controller.close();
+    };
+  return controller.stream;
 }

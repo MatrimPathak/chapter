@@ -60,6 +60,20 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      # Goldens render only on Linux, so a deliberate design change is
+      # re-rendered here: compare the uploaded images, then commit them.
+      - name: Re-render goldens
+        if: failure()
+        run: flutter test --update-goldens test/goldens
+      - name: Upload re-rendered goldens
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldens
+          path: |
+            app/test/goldens/images/
+            app/test/goldens/failures/
+          if-no-files-found: ignore
 
   android-release:
     name: Android release build (R8, debug key)

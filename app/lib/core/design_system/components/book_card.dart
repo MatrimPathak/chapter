@@ -64,6 +64,29 @@ class BookCardData {
   final bool squareCover;
 }
 
+/// One edition's own progress on [ContinueReadingCard], e.g. a Kindle copy.
+@immutable
+class EditionProgressData {
+  const EditionProgressData({
+    required this.label,
+    required this.fraction,
+    required this.percentLabel,
+    this.detail,
+  });
+
+  /// The edition's name, e.g. "Paperback".
+  final String label;
+
+  /// Its position against its length, e.g. "200/400" or "5h15m/10h30m".
+  final String? detail;
+
+  /// 0–1.
+  final double fraction;
+
+  /// e.g. "50%".
+  final String percentLabel;
+}
+
 /// [cover] in a box as tall as a 2:3 cover, so a square one sits on the same
 /// line as the portrait covers beside it and the text below lines up.
 Widget _coverSlot(BookCardData data, double width, Widget cover) => data.squareCover
@@ -273,10 +296,19 @@ class ContinueReadingCard extends StatelessWidget {
     this.secondaryLabel,
     this.onSecondary,
     this.blurredBackdrop = false,
+    this.editions = const [],
+    this.editionsTitle,
   });
 
   final BookCardData data;
   final String resumeLabel;
+
+  /// Each edition read, under the overall bar (which shows the furthest).
+  /// Empty hides the list.
+  final List<EditionProgressData> editions;
+
+  /// Heading over [editions], e.g. "Editions".
+  final String? editionsTitle;
   final VoidCallback? onTap;
   final VoidCallback? onResume;
   final String? secondaryLabel;
@@ -332,65 +364,166 @@ class ContinueReadingCard extends StatelessWidget {
   }
 
   Widget _card(BuildContext context, {required bool backdrop}) {
+    const coverWidth = 96.0;
     return ChapterCard(
       onTap: onTap,
       color: backdrop ? Colors.transparent : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _MarkedCover(
-                data: data,
-                width: 96,
-                cover: BookCover(
-                  title: data.title,
-                  author: data.author,
-                  imageUrl: data.coverUrl,
-                  width: 96,
+          // Read and Update sit right under the cover, as wide as it.
+          SizedBox(
+            width: coverWidth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _MarkedCover(
+                  data: data,
+                  width: coverWidth,
+                  cover: BookCover(
+                    title: data.title,
+                    author: data.author,
+                    imageUrl: data.coverUrl,
+                    width: coverWidth,
+                  ),
                 ),
-              ),
-              const SizedBox(width: ChapterSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      data.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.textTheme.headlineMedium,
-                    ),
-                    if (data.author != null) Text(data.author!, style: context.textTheme.bodySmall),
-                    const SizedBox(height: ChapterSpacing.lg),
-                    ChapterProgressBar(fraction: data.progress ?? 0),
-                    const SizedBox(height: ChapterSpacing.xs),
-                    _MetaLine(data: data),
-                  ],
+                const SizedBox(height: ChapterSpacing.md),
+                _CompactButtons(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ChapterButton(
+                        label: resumeLabel,
+                        onPressed: onResume,
+                        expand: true,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                      ),
+                      if (secondaryLabel != null) ...[
+                        const SizedBox(height: ChapterSpacing.sm),
+                        ChapterButton(
+                          label: secondaryLabel!,
+                          onPressed: onSecondary,
+                          expand: true,
+                          variant: ChapterButtonVariant.secondary,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: ChapterSpacing.lg),
-          Wrap(
-            spacing: ChapterSpacing.sm,
-            runSpacing: ChapterSpacing.sm,
-            children: [
-              ChapterButton(
-                label: resumeLabel,
-                onPressed: onResume,
-                icon: const Icon(Icons.play_arrow_rounded),
-              ),
-              if (secondaryLabel != null)
-                ChapterButton(
-                  label: secondaryLabel!,
-                  onPressed: onSecondary,
-                  variant: ChapterButtonVariant.secondary,
+          const SizedBox(width: ChapterSpacing.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  data.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.headlineMedium,
                 ),
-            ],
+                if (data.author != null) Text(data.author!, style: context.textTheme.bodySmall),
+                const SizedBox(height: ChapterSpacing.lg),
+                ChapterProgressBar(fraction: data.progress ?? 0),
+                const SizedBox(height: ChapterSpacing.xs),
+                _MetaLine(data: data),
+                if (editions.isNotEmpty) ...[
+                  const SizedBox(height: ChapterSpacing.md),
+                  EditionProgressList(editions: editions, title: editionsTitle),
+                ],
+              ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Narrower side padding for buttons in a cover-wide column.
+class _CompactButtons extends StatelessWidget {
+  const _CompactButtons({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const padding = EdgeInsets.symmetric(horizontal: ChapterSpacing.sm);
+    return Theme(
+      data: theme.copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            padding: padding,
+            minimumSize: const Size(0, ChapterSizes.minTouchTarget),
+          ).merge(theme.filledButtonTheme.style),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            padding: padding,
+            minimumSize: const Size(0, ChapterSizes.minTouchTarget),
+          ).merge(theme.outlinedButtonTheme.style),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Each edition's own progress: name, position against its length, a thin
+/// bar and the percent. Used on Continue reading and the book page.
+class EditionProgressList extends StatelessWidget {
+  const EditionProgressList({required this.editions, this.title, super.key});
+
+  final List<EditionProgressData> editions;
+
+  /// Heading, e.g. "Editions"; `null` for none.
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (title != null) Text(title!, style: context.textTheme.labelLarge),
+      for (final e in editions) _EditionRow(edition: e),
+    ],
+  );
+}
+
+class _EditionRow extends StatelessWidget {
+  const _EditionRow({required this.edition});
+
+  final EditionProgressData edition;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = edition.detail == null ? edition.label : '${edition.label} (${edition.detail})';
+    return Padding(
+      padding: const EdgeInsets.only(top: ChapterSpacing.sm),
+      child: MergeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.bodySmall,
+                  ),
+                ),
+                const SizedBox(width: ChapterSpacing.sm),
+                Text(edition.percentLabel, style: context.textTheme.bodySmall),
+              ],
+            ),
+            const SizedBox(height: ChapterSpacing.xxs),
+            ExcludeSemantics(child: ChapterProgressBar(fraction: edition.fraction, height: 4)),
+          ],
+        ),
       ),
     );
   }

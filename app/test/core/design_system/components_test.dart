@@ -14,6 +14,12 @@ const _book = BookCardData(
   isApproximate: true,
 );
 
+const _editions = [
+  EditionProgressData(label: 'Paperback', detail: '200/400', fraction: 0.5, percentLabel: '50%'),
+  EditionProgressData(label: 'Hardcover', detail: '300/500', fraction: 0.6, percentLabel: '60%'),
+  EditionProgressData(label: 'Audible', detail: '5h15m/10h30m', fraction: 0.5, percentLabel: '50%'),
+];
+
 Widget _gallery() => Padding(
   padding: const EdgeInsets.all(16),
   child: Column(
@@ -33,6 +39,14 @@ Widget _gallery() => Padding(
       const BookGridCard(data: _book),
       const BookListTile(data: _book),
       ContinueReadingCard(data: _book, resumeLabel: 'Read', onResume: () {}),
+      ContinueReadingCard(
+        data: _book,
+        resumeLabel: 'Read',
+        secondaryLabel: 'Update progress',
+        editionsTitle: 'Editions',
+        editions: _editions,
+        onResume: () {},
+      ),
       const ChapterProgressBar(fraction: 0.5),
       const ChapterProgressRing(fraction: 0.25, center: Text('25%')),
       const RatingStars(rating: 3.5),
@@ -71,6 +85,32 @@ void main() {
       expect(find.text('Primary'), findsOneWidget);
     });
   }
+
+  testWidgets('Continue reading lists each edition under the overall bar', (tester) async {
+    await pumpThemed(
+      tester,
+      const ContinueReadingCard(
+        data: _book,
+        resumeLabel: 'Read',
+        editionsTitle: 'Editions',
+        editions: _editions,
+      ),
+    );
+    expect(find.text('Editions'), findsOneWidget);
+    expect(find.text('Paperback (200/400)'), findsOneWidget);
+    expect(find.text('Hardcover (300/500)'), findsOneWidget);
+    expect(find.text('Audible (5h15m/10h30m)'), findsOneWidget);
+    expect(find.byType(ChapterProgressBar), findsNWidgets(4), reason: 'overall + 3 editions');
+  });
+
+  testWidgets('Continue reading without editions shows no list', (tester) async {
+    await pumpThemed(
+      tester,
+      const ContinueReadingCard(data: _book, resumeLabel: 'Read', editionsTitle: 'Editions'),
+    );
+    expect(find.text('Editions'), findsNothing);
+    expect(find.byType(ChapterProgressBar), findsOneWidget);
+  });
 
   testWidgets('BookCover without artwork shows a labelled monogram', (tester) async {
     await pumpThemed(

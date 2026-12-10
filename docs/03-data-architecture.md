@@ -87,7 +87,7 @@ The ISBN-10 is always normalized to ISBN-13 for the lookup key.
 | Entity | Policy | Why nothing is lost |
 |---|---|---|
 | `progressEvents`, `sessions` | **Set union** (append-only, globally unique IDs) | No concurrent overwrites are possible. |
-| `library.progressSnapshot` | **Derived.** Recomputed from the event with the highest `(recordedAt, hlc)` | The snapshot is a projection. The events remain the truth. |
+| `library.progressSnapshot` | **Derived.** Each edition's current event is its newest by `(recordedAt, id)`; the read-through's progress is the **furthest** of those (ties to the newest). Since 2026-12-10, TD-75; before, simply the newest event | The snapshot is a projection. The events remain the truth. Editions are independent: a lower update in one edition never pulls the book back while another is further, and correcting an edition downwards still works because its own newest event replaces its older one. An edition the reader removed (`owned` set to false after the edition was added, by field clock) is left out unless it's the active one; its events stay. |
 | `library` other fields | **Per-field last-writer-wins** using `fieldClock` | Changing the rating on phone A and the status on phone B keeps both changes. |
 | `notes`, `goals`, `userEditions`, `readThroughs` | **Document last-writer-wins** by HLC, with tombstones (`deleted: true`). Hard purge happens after 30 days. | For notes, if both sides edited text since the last sync, the losing version is **kept as a conflict copy note** ("Edited on another device"). It is never silently dropped. |
 

@@ -46,4 +46,30 @@ class ProgressEvent {
     }
     return best;
   }
+
+  /// Each edition's current event in one read-through's log, newest first.
+  /// Editions are independent: a newer event in one edition never replaces
+  /// another edition's position (TD-75).
+  static List<ProgressEvent> latestPerEdition(Iterable<ProgressEvent> events) {
+    final byEdition = <String?, ProgressEvent>{};
+    for (final e in events) {
+      final current = byEdition[e.editionId];
+      if (current == null || compare(e, current) > 0) byEdition[e.editionId] = e;
+    }
+    return byEdition.values.toList()..sort((a, b) => compare(b, a));
+  }
+
+  /// A read-through's progress: the furthest of its editions' current
+  /// positions, ties going to the newest. `null` for an empty log.
+  static ProgressEvent? furthest(Iterable<ProgressEvent> events) {
+    ProgressEvent? best;
+    for (final e in latestPerEdition(events)) {
+      if (best == null ||
+          e.fraction > best.fraction ||
+          (e.fraction == best.fraction && compare(e, best) > 0)) {
+        best = e;
+      }
+    }
+    return best;
+  }
 }

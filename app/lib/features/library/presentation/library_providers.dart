@@ -102,9 +102,14 @@ final userEditionsProvider = StreamProvider.family<List<UserEdition>, String>(
   (ref, workId) => userScoped(ref, const [], (r) => r.watchEditions(workId)),
 );
 
-/// Latest progress event per read-through id.
+/// Each read-through's progress: its furthest edition (TD-75).
 final latestProgressProvider = StreamProvider<Map<String, ProgressEvent>>(
   (ref) => userScoped(ref, const {}, (r) => r.watchLatestProgress()),
+);
+
+/// Each read-through's current position per edition, newest first.
+final editionProgressProvider = StreamProvider<Map<String, List<ProgressEvent>>>(
+  (ref) => userScoped(ref, const {}, (r) => r.watchEditionProgress()),
 );
 
 /// Progress log of one read-through, oldest first.
@@ -124,29 +129,36 @@ final bookSessionsProvider = StreamProvider.family<List<ReadingSession>, String>
 
 /// An entry with its current progress (if any).
 class ShelfItem {
-  const ShelfItem(this.entry, this.progress);
+  const ShelfItem(this.entry, this.progress, {this.editions = const []});
 
   final LibraryEntry entry;
+
+  /// The furthest of [editions] (TD-75).
   final ProgressEvent? progress;
+
+  /// The current position in each edition read in this read-through,
+  /// newest first.
+  final List<ProgressEvent> editions;
 
   /// Most recent activity: progress or a status change.
   DateTime get lastActivity {
-    final p = progress?.recordedAt;
+    final p = (editions.firstOrNull ?? progress)?.recordedAt;
     final s = entry.statusChangedAt ?? entry.addedAt;
     return p != null && p.isAfter(s) ? p : s;
   }
 }
 
-/// Joins entries with their active read-through's progress. A function, not
+/// Joins entries with their active read-through's progress per edition. A function, not
 /// a derived provider: chained providers re-notifying during a widget build
 /// trip Riverpod's "markNeedsBuild during build" assertion on sign-out.
 AsyncValue<List<ShelfItem>> joinShelf(
   AsyncValue<List<LibraryEntry>> entries,
-  AsyncValue<Map<String, ProgressEvent>> progress,
+  AsyncValue<Map<String, List<ProgressEvent>>> progress,
 ) => switch ((entries, progress)) {
   (AsyncData(value: final e), AsyncData(value: final p)) => AsyncData([
     for (final entry in e)
-      ShelfItem(entry, entry.activeReadThroughId == null ? null : p[entry.activeReadThroughId]),
+      if (p[entry.activeReadThroughId] ?? const <ProgressEvent>[] case final editions)
+        ShelfItem(entry, ProgressEvent.furthest(editions), editions: editions),
   ]),
   (AsyncError(:final error, :final stackTrace), _) ||
   (_, AsyncError(:final error, :final stackTrace)) => AsyncError(error, stackTrace),
@@ -155,7 +167,7 @@ AsyncValue<List<ShelfItem>> joinShelf(
 
 /// Watches the whole shelf (entries + progress).
 AsyncValue<List<ShelfItem>> watchShelf(WidgetRef ref) =>
-    joinShelf(ref.watch(libraryEntriesProvider), ref.watch(latestProgressProvider));
+    joinShelf(ref.watch(libraryEntriesProvider), ref.watch(editionProgressProvider));
 
 /// Home's Continue Reading: books being read, most recent activity first.
 List<ShelfItem> continueReading(List<ShelfItem> items) =>

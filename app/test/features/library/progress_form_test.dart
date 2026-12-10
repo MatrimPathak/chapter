@@ -11,6 +11,7 @@ void main() {
     WidgetTester tester, {
     required double start,
     void Function(ReadingPosition)? onSubmit,
+    EditionMetrics metrics = const EditionMetrics(format: 'paperback', pageCount: 300),
   }) async {
     tester.view
       ..physicalSize = const Size(1080, 2340)
@@ -24,7 +25,7 @@ void main() {
         home: Scaffold(
           body: SingleChildScrollView(
             child: ProgressForm(
-              metrics: const EditionMetrics(format: 'paperback', pageCount: 300),
+              metrics: metrics,
               initialFraction: start,
               autofocus: false,
               onSubmit: onSubmit ?? (_) {},
@@ -69,5 +70,64 @@ void main() {
     await tester.tap(find.byKey(const Key('progress-nudge--10')));
     await tester.pump();
     expect(page(tester), '0');
+  });
+
+  testWidgets('in Percent the buttons move the percent', (tester) async {
+    ReadingPosition? saved;
+    await pump(tester, start: 0.5, onSubmit: (p) => saved = p);
+    await tester.tap(find.text('Percent'));
+    await tester.pump();
+    expect(page(tester), '50');
+    await tester.tap(find.byKey(const Key('progress-nudge-10')));
+    await tester.tap(find.byKey(const Key('progress-nudge-1')));
+    await tester.pump();
+    expect(page(tester), '61');
+    expect(find.text('183 / 300 · 61%'), findsOneWidget);
+    await tester.tap(find.byType(FilledButton));
+    expect(saved, const ReadingPosition.percent(percent: 61));
+  });
+
+  const audible = EditionMetrics(format: 'audible', audioDurationSec: 10 * 3600 + 30 * 60);
+
+  testWidgets('an audiobook takes time left, stepped by hours and minutes', (tester) async {
+    ReadingPosition? saved;
+    await pump(tester, start: 0.5, metrics: audible, onSubmit: (p) => saved = p);
+    expect(find.text('Time left'), findsOneWidget);
+    expect(find.text('Page'), findsNothing);
+    expect(page(tester), '5h 15m');
+    expect(find.text('5h 15m left of 10h 30m · 50%'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('progress-nudge--1h')));
+    await tester.tap(find.byKey(const Key('progress-nudge-+10m')));
+    await tester.tap(find.byKey(const Key('progress-nudge--1m')));
+    await tester.pump();
+    expect(page(tester), '4h 24m');
+
+    await tester.tap(find.byType(FilledButton));
+    // 10h 30m long, 4h 24m left: 6h 6m listened.
+    expect(saved, const ReadingPosition.audio(seconds: 6 * 3600 + 6 * 60));
+  });
+
+  testWidgets('time left stops at the whole length and at the end', (tester) async {
+    await pump(tester, start: 0.02, metrics: audible);
+    await tester.tap(find.byKey(const Key('progress-nudge-+1h')));
+    await tester.pump();
+    expect(page(tester), '10h 30m');
+    await tester.enterText(find.byKey(const Key('progress-input')), '20m');
+    await tester.tap(find.byKey(const Key('progress-nudge--1h')));
+    await tester.pump();
+    expect(page(tester), '0m');
+  });
+
+  testWidgets('typed time left: forms people write, and too much refused', (tester) async {
+    ReadingPosition? saved;
+    await pump(tester, start: 0, metrics: audible, onSubmit: (p) => saved = p);
+    await tester.enterText(find.byKey(const Key('progress-input')), '5h15min');
+    await tester.tap(find.byType(FilledButton));
+    expect(saved, const ReadingPosition.audio(seconds: 5 * 3600 + 15 * 60));
+
+    await tester.enterText(find.byKey(const Key('progress-input')), '11h');
+    await tester.pump();
+    expect(find.text('Enter a value within the book’s length.'), findsOneWidget);
   });
 }

@@ -24,8 +24,13 @@ abstract interface class LibraryRepository {
   /// Progress events of one read-through, oldest first.
   Stream<List<ProgressEvent>> watchProgress(String readThroughId);
 
-  /// Latest progress event per read-through id, for list screens.
+  /// Each read-through's progress, keyed by its id: the furthest of its
+  /// editions' current positions (TD-75), for list screens.
   Stream<Map<String, ProgressEvent>> watchLatestProgress();
+
+  /// Each read-through's current position in every edition read in it,
+  /// newest first, keyed by read-through id.
+  Stream<Map<String, List<ProgressEvent>>> watchEditionProgress();
 
   /// Adds [workId] with [status]; duplicate-safe (returns
   /// [AddResult.alreadyInLibrary] without changing anything).
@@ -83,13 +88,15 @@ abstract interface class LibraryRepository {
   /// finish date is ignored.
   Future<void> setStartDate(String readThroughId, DateTime date);
 
-  /// Records progress in the active edition. Starts reading if needed.
+  /// Records progress in [edition], or the active edition when `null`;
+  /// another edition becomes the active one. Starts reading if needed.
   /// Returns the stored event, or `null` when the position can't be
   /// converted (e.g. a page number in a book of unknown length).
   Future<ProgressEvent?> recordProgress(
     String workId,
     ReadingPosition position, {
     ProgressSource source = ProgressSource.manual,
+    UserEdition? edition,
   });
 
   /// Switches the edition the user is reading. Existing progress carries

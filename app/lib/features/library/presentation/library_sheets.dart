@@ -15,6 +15,7 @@ import '../../catalog/domain/catalog_models.dart';
 import '../../integrations/domain/integration.dart';
 import '../../integrations/presentation/integrations_providers.dart';
 import '../../progress/domain/completion_estimate.dart';
+import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/progress_mapper.dart';
 import '../../progress/domain/reading_position.dart';
 import '../../reading/presentation/read_screen.dart' show SessionHistoryTile;
@@ -32,17 +33,7 @@ void _snack(BuildContext context, String message) => ScaffoldMessenger.of(contex
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(message)));
 
-String _formatName(String format) => switch (format) {
-  'paperback' => 'Paperback',
-  'hardcover' => 'Hardcover',
-  'massMarket' => 'Mass market paperback',
-  'ebook' => 'Ebook',
-  'kindle' => 'Kindle',
-  'epub' => 'EPUB',
-  'audiobook' => 'Audiobook',
-  'audible' => 'Audible',
-  _ => 'Edition',
-};
+String _formatName(String format) => editionFormatName(format);
 
 String editionLabel(AppLocalizations l10n, UserEdition e) => [
   _formatName(e.format),
@@ -1132,10 +1123,12 @@ Future<void> confirmRemoveFromLibrary(
 
 // ─── Progress ───
 
-enum _Mode { page, percent, time }
+enum _Mode { page, percent, timeLeft }
 
-/// Logs progress for [workId] in its active edition, in pages, percent or
-/// audio time; offers "Mark as read" at 100 %.
+/// Logs progress for [workId] in one of the reader's editions, picked by chip
+/// (the last one updated first), in pages, percent or time left. Each
+/// edition keeps its own position (TD-75), and the one saved becomes the
+/// active edition. Offers "Mark as read" at 100 %.
 Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workId) async {
   final l10n = AppLocalizations.of(context);
   final repo = ref.read(libraryRepositoryProvider);
@@ -1144,26 +1137,37 @@ Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workI
   // would never complete).
   final entry = await repo.watchEntry(workId).first;
   if (entry == null || !context.mounted) return;
-  final editions = await repo.watchEditions(workId).first;
-  final latest = await repo.watchLatestProgress().first;
+  final byThrough = await repo.watchEditionProgress().first;
+  final read = byThrough[entry.activeReadThroughId] ?? const <ProgressEvent>[];
+  // The reader's editions as the book page lists them, plus the one being
+  // read and any with progress here; a removed edition isn't offered.
+  final editions = [
+    for (final e in await repo.watchEditions(workId).first)
+      if (e.owned ||
+          e.editionId == entry.activeEditionId ||
+          read.any((p) => p.editionId == e.editionId))
+        e,
+  ];
   if (!context.mounted) return;
-  final edition = editions.where((e) => e.editionId == entry.activeEditionId).firstOrNull;
-  final progress = entry.activeReadThroughId == null ? null : latest[entry.activeReadThroughId];
-  final metrics =
-      edition?.metrics ?? EditionMetrics(format: 'other', pageCount: entry.book.pageCount);
+  final lastUpdated = read
+      .where((p) => editions.any((e) => e.editionId == p.editionId))
+      .firstOrNull
+      ?.editionId;
 
-  final position = await showChapterSheet<ReadingPosition>(
+  final result = await showChapterSheet<(UserEdition?, ReadingPosition)>(
     context: context,
     title: l10n.progressTitle,
-    builder: (sheet) => ProgressForm(
-      onSubmit: (pos) => Navigator.of(sheet).pop(pos),
-      metrics: metrics,
-      initialFraction: progress?.fraction ?? 0,
-      current: currentPosition(progress, edition, editions, entry),
+    builder: (sheet) => _ProgressSheet(
+      entry: entry,
+      editions: editions,
+      progress: read,
+      initialEditionId: lastUpdated ?? entry.activeEditionId,
+      onSubmit: (edition, pos) => Navigator.of(sheet).pop((edition, pos)),
     ),
   );
-  if (position == null || !context.mounted) return;
-  final event = await repo.recordProgress(workId, position);
+  if (result == null || !context.mounted) return;
+  final (edition, position) = result;
+  final event = await repo.recordProgress(workId, position, edition: edition);
   if (!context.mounted) return;
   if (event == null) {
     _snack(context, l10n.progressInvalid);
@@ -1182,6 +1186,146 @@ Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workI
     _snack(context, l10n.progressSaved);
   }
   ref.read(analyticsProvider)(AppEvent.progressUpdated);
+}
+
+/// The book page's progress card. With [editions], tapping it shows or hides
+/// each edition's own progress under the book's.
+class _ProgressCard extends StatefulWidget {
+  const _ProgressCard({required this.header, required this.body, required this.editions});
+
+  final Widget header;
+  final List<Widget> body;
+  final List<EditionProgressData> editions;
+
+  @override
+  State<_ProgressCard> createState() => _ProgressCardState();
+}
+
+class _ProgressCardState extends State<_ProgressCard> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final expandable = widget.editions.isNotEmpty;
+    return ChapterCard(
+      key: const Key('book-progress-card'),
+      onTap: expandable ? () => setState(() => _open = !_open) : null,
+      child: Semantics(
+        expanded: expandable ? _open : null,
+        hint: expandable ? l10n.bookEditionsProgressHint : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: widget.header),
+                if (expandable)
+                  ExcludeSemantics(
+                    child: AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: ChapterMotion.fast,
+                      child: const Icon(Icons.expand_more),
+                    ),
+                  ),
+              ],
+            ),
+            ...widget.body,
+            AnimatedSize(
+              duration: ChapterMotion.normal,
+              curve: ChapterMotion.standard,
+              alignment: Alignment.topCenter,
+              child: _open && expandable
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: ChapterSpacing.md),
+                      child: EditionProgressList(
+                        key: const Key('book-edition-progress'),
+                        editions: widget.editions,
+                        title: l10n.homeEditions,
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The progress sheet's body: a chip per edition over a [ProgressForm] for
+/// the chosen one, which starts at that edition's own position.
+class _ProgressSheet extends StatefulWidget {
+  const _ProgressSheet({
+    required this.entry,
+    required this.editions,
+    required this.progress,
+    required this.initialEditionId,
+    required this.onSubmit,
+  });
+
+  final LibraryEntry entry;
+  final List<UserEdition> editions;
+
+  /// Each edition's current position in this read, newest first.
+  final List<ProgressEvent> progress;
+  final String? initialEditionId;
+  final void Function(UserEdition? edition, ReadingPosition position) onSubmit;
+
+  @override
+  State<_ProgressSheet> createState() => _ProgressSheetState();
+}
+
+class _ProgressSheetState extends State<_ProgressSheet> {
+  late UserEdition? _edition =
+      widget.editions.where((e) => e.editionId == widget.initialEditionId).firstOrNull ??
+      widget.editions.firstOrNull;
+
+  @override
+  Widget build(BuildContext context) {
+    final edition = _edition;
+    final own = widget.progress.where((p) => p.editionId == edition?.editionId).firstOrNull;
+    final metrics =
+        edition?.metrics ?? EditionMetrics(format: 'other', pageCount: widget.entry.book.pageCount);
+    final names = [for (final e in widget.editions) _formatName(e.format)];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.editions.length > 1) ...[
+          Wrap(
+            spacing: ChapterSpacing.sm,
+            runSpacing: ChapterSpacing.sm,
+            children: [
+              for (final (i, e) in widget.editions.indexed)
+                ChoiceChip(
+                  key: ValueKey('progress-edition-${e.editionId}'),
+                  label: Text(
+                    names.where((n) => n == names[i]).length > 1 && e.publisher != null
+                        ? '${names[i]}, ${e.publisher}'
+                        : names[i],
+                  ),
+                  selected: e.editionId == edition?.editionId,
+                  onSelected: (_) => setState(() => _edition = e),
+                ),
+            ],
+          ),
+          const SizedBox(height: ChapterSpacing.lg),
+        ],
+        ProgressForm(
+          // A fresh form per edition: each has its own units and position.
+          key: ValueKey('progress-form-${edition?.editionId}'),
+          metrics: metrics,
+          initialFraction: own?.fraction ?? 0,
+          current: own == null
+              ? null
+              : MappedPosition(own.position, isApproximate: own.isApproximate),
+          // Switching chips shouldn't pop the keyboard each time.
+          autofocus: widget.editions.length <= 1,
+          onSubmit: (pos) => widget.onSubmit(edition, pos),
+        ),
+      ],
+    );
+  }
 }
 
 /// Position entry by page, percent or audio time, with a slider. Used by
@@ -1223,12 +1367,13 @@ class _ProgressFormState extends State<ProgressForm> {
   EditionMetrics get m => widget.metrics;
   bool get _hasPages => !m.isAudio && (m.pageCount ?? 0) > 0;
   bool get _hasTime => m.isAudio && (m.audioDurationSec ?? 0) > 0;
+  int get _duration => m.audioDurationSec ?? 0;
 
   @override
   void initState() {
     super.initState();
     _mode = _hasTime
-        ? _Mode.time
+        ? _Mode.timeLeft
         : _hasPages
         ? _Mode.page
         : _Mode.percent;
@@ -1261,9 +1406,9 @@ class _ProgressFormState extends State<ProgressForm> {
         FinishedPosition() => '${m.pageCount}',
         _ => '',
       },
-      _Mode.time => switch (pos) {
-        AudioPosition(:final seconds) => formatDuration(seconds),
-        FinishedPosition() => formatDuration(m.audioDurationSec!),
+      _Mode.timeLeft => switch (pos) {
+        AudioPosition(:final seconds) => formatHoursMinutes(_duration - seconds),
+        FinishedPosition() => formatHoursMinutes(0),
         _ => '',
       },
       _Mode.percent => (_fraction * 100).round().toString(),
@@ -1283,18 +1428,68 @@ class _ProgressFormState extends State<ProgressForm> {
         return pct >= 100
             ? const ReadingPosition.finished()
             : ReadingPosition.percent(percent: pct);
-      case _Mode.time:
-        final s = parseDuration(raw);
-        if (s == null || s > (m.audioDurationSec ?? 0)) return null;
-        return ReadingPosition.audio(seconds: s);
+      case _Mode.timeLeft:
+        final left = parseHoursMinutes(raw);
+        if (left == null || left > _duration) return null;
+        return ReadingPosition.audio(seconds: _duration - left);
     }
   }
 
-  /// The -10, -1, +1, +10 page buttons.
+  /// Step buttons for the mode, as (key, label, change in the field's unit).
+  List<(String, String, int)> get _steps => switch (_mode) {
+    _Mode.page || _Mode.percent => [
+      for (final d in const [-10, -1, 1, 10]) ('$d', d > 0 ? '+$d' : '\u2212${-d}', d),
+    ],
+    _Mode.timeLeft => const [
+      ('-1h', '\u22121h', -3600),
+      ('-10m', '\u221210m', -600),
+      ('-1m', '\u22121m', -60),
+      ('+1m', '+1m', 60),
+      ('+10m', '+10m', 600),
+      ('+1h', '+1h', 3600),
+    ],
+  };
+
+  /// Moves the value in the field by [delta] of its unit: pages, percent, or
+  /// seconds of time left.
   void _nudge(int delta) {
-    final current = int.tryParse(_text.text.trim()) ?? (_fraction * (m.pageCount ?? 0)).round();
-    _text.text = '${(current + delta).clamp(0, m.pageCount ?? 0)}';
+    final raw = _text.text.trim();
+    _text.text = switch (_mode) {
+      _Mode.page =>
+        '${((int.tryParse(raw) ?? (_fraction * (m.pageCount ?? 0)).round()) + delta).clamp(0, m.pageCount ?? 0)}',
+      _Mode.percent =>
+        '${((double.tryParse(raw.replaceAll('%', '')) ?? _fraction * 100).round() + delta).clamp(0, 100)}',
+      _Mode.timeLeft => formatHoursMinutes(
+        ((parseHoursMinutes(raw) ?? ((1 - _fraction) * _duration).round()) + delta).clamp(
+          0,
+          _duration,
+        ),
+      ),
+    };
     _onText('');
+  }
+
+  /// "200 / 400 · 50%" or "5h 15m left of 10h 30m · 50%" under the field.
+  String _readout(AppLocalizations l10n) {
+    final percent = l10n.progressPercentLabel((_fraction * 100).round());
+    final pos = ProgressMapper.fromFraction(_fraction, m, source: m).position;
+    if (_hasTime) {
+      final listened = switch (pos) {
+        AudioPosition(:final seconds) => seconds,
+        FinishedPosition() => _duration,
+        _ => (_fraction * _duration).round(),
+      };
+      return '${l10n.progressTimeLeftOf(formatHoursMinutes(_duration - listened), formatHoursMinutes(_duration))} · $percent';
+    }
+    if (_hasPages) {
+      final page = switch (pos) {
+        PagePosition(:final page) => page,
+        FinishedPosition() => m.pageCount!,
+        _ => (_fraction * m.pageCount!).round(),
+      };
+      return '$page / ${m.pageCount} · $percent';
+    }
+    return percent;
   }
 
   void _onText(String _) {
@@ -1319,7 +1514,7 @@ class _ProgressFormState extends State<ProgressForm> {
         SegmentedButton<_Mode>(
           segments: [
             if (_hasPages) ButtonSegment(value: _Mode.page, label: Text(l10n.progressPage)),
-            if (_hasTime) ButtonSegment(value: _Mode.time, label: Text(l10n.progressTime)),
+            if (_hasTime) ButtonSegment(value: _Mode.timeLeft, label: Text(l10n.progressTimeLeft)),
             ButtonSegment(value: _Mode.percent, label: Text(l10n.progressPercent)),
           ],
           selected: {_mode},
@@ -1340,20 +1535,21 @@ class _ProgressFormState extends State<ProgressForm> {
           controller: _text,
           focusNode: _focus,
           autofocus: widget.autofocus,
-          keyboardType: _mode == _Mode.time
-              ? TextInputType.datetime
+          keyboardType: _mode == _Mode.timeLeft
+              ? TextInputType.text
               : const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
             labelText: switch (_mode) {
               _Mode.page => l10n.progressPageHint,
               _Mode.percent => l10n.progressPercentHint,
-              _Mode.time => l10n.progressTimeHint,
+              _Mode.timeLeft => l10n.progressTimeLeftHint,
             },
             suffixText: switch (_mode) {
               _Mode.page => '/ ${m.pageCount}',
-              _Mode.time => '/ ${formatDuration(m.audioDurationSec ?? 0)}',
+              _Mode.timeLeft => '/ ${formatHoursMinutes(_duration)}',
               _Mode.percent => '%',
             },
+            helperText: _error == null ? _readout(l10n) : null,
             errorText: _error,
           ),
           onChanged: _onText,
@@ -1369,18 +1565,22 @@ class _ProgressFormState extends State<ProgressForm> {
             ],
           ),
         ],
-        if (_mode == _Mode.page) ...[
+        // Every mode has steppers, in its own unit.
+        ...[
           const SizedBox(height: ChapterSpacing.md),
           Row(
             children: [
-              for (final delta in const [-10, -1, 1, 10]) ...[
-                if (delta != -10) const SizedBox(width: ChapterSpacing.sm),
+              for (final (i, (key, label, delta)) in _steps.indexed) ...[
+                if (i > 0) const SizedBox(width: ChapterSpacing.xs),
                 Expanded(
                   child: OutlinedButton(
-                    key: Key('progress-nudge-$delta'),
-                    style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                    key: Key('progress-nudge-$key'),
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, ChapterSizes.minTouchTarget),
+                    ),
                     onPressed: () => _nudge(delta),
-                    child: Text(delta > 0 ? '+$delta' : '\u2212${-delta}'),
+                    child: FittedBox(child: Text(label)),
                   ),
                 ),
               ],
@@ -1468,6 +1668,11 @@ class LibrarySection extends ConsumerWidget {
     final metrics =
         edition?.metrics ?? EditionMetrics(format: 'other', pageCount: entry.book.pageCount);
     final position = currentPosition(progress, edition, editions, entry);
+    final editionRows = editionProgressData(
+      l10n,
+      ref.watch(editionProgressProvider).value?[entry.activeReadThroughId] ?? const [],
+      editions,
+    );
     final finishedCount = throughs.where((t) => t.outcome == ReadThroughOutcome.finished).length;
 
     return Column(
@@ -1491,32 +1696,31 @@ class LibrarySection extends ConsumerWidget {
           ),
           if (progress != null) ...[
             const SizedBox(height: ChapterSpacing.md),
-            ChapterCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            _ProgressCard(
+              // Each edition read, behind a tap once there's more than one.
+              editions: editionRows.length > 1 ? editionRows : const [],
+              header: Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          progressLabel(l10n, progress.fraction, position, metrics),
-                          style: context.textTheme.titleMedium,
-                        ),
-                      ),
-                      if (position?.isApproximate ?? false) const ApproximateBadge(),
-                    ],
+                  Expanded(
+                    child: Text(
+                      progressLabel(l10n, progress.fraction, position, metrics),
+                      style: context.textTheme.titleMedium,
+                    ),
                   ),
-                  const SizedBox(height: ChapterSpacing.sm),
-                  ChapterProgressBar(
-                    fraction: progress.fraction,
-                    color: context.chapterColors.highlight,
-                  ),
-                  const SizedBox(height: ChapterSpacing.xs),
-                  if (_pagesLeft(progress.fraction, metrics) case final left?)
-                    Text(l10n.progressPagesLeft(left), style: context.textTheme.bodySmall),
-                  _FinishEstimate(readThroughId: entry.activeReadThroughId!),
+                  if (position?.isApproximate ?? false) const ApproximateBadge(),
                 ],
               ),
+              body: [
+                const SizedBox(height: ChapterSpacing.sm),
+                ChapterProgressBar(
+                  fraction: progress.fraction,
+                  color: context.chapterColors.highlight,
+                ),
+                const SizedBox(height: ChapterSpacing.xs),
+                if (_pagesLeft(progress.fraction, metrics) case final left?)
+                  Text(l10n.progressPagesLeft(left), style: context.textTheme.bodySmall),
+                _FinishEstimate(readThroughId: entry.activeReadThroughId!),
+              ],
             ),
           ],
         ],

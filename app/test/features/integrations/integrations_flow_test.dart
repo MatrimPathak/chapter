@@ -331,10 +331,12 @@ void main() {
     expect(opener.opened.single.host, 'www.audible.com');
     expect(opener.opened.single.queryParameters['keywords'], theDeal.title);
 
-    await tester.tap(find.text('Update progress'));
+    // The book page's button; Home's card underneath has one too.
+    await tester.tap(find.text('Update progress').last);
     await settle(tester);
-    expect(find.text('Time'), findsOneWidget, reason: 'audio time, not pages');
-    await tester.enterText(find.byKey(const Key('progress-input')), '8:30:00');
+    expect(find.text('Time left'), findsOneWidget, reason: 'audio time, not pages');
+    // 8h 30m listened of 11h 20m.
+    await tester.enterText(find.byKey(const Key('progress-input')), '2h 50m');
     await settle(tester);
     await tester.tap(find.text('Save'));
     await settle(tester);
@@ -464,11 +466,62 @@ void main() {
     expect(ExternalLinks.audibleSearch('Dune', country: 'DE').queryParameters['keywords'], 'Dune');
   });
 
+  testWidgets('the book page shows each edition’s progress when tapped', (tester) async {
+    await launch(tester);
+    const paperback = UserEdition(
+      editionId: 'e1',
+      workId: '01a1a6e7-6503-7188-8dc5-12ed96efef6a',
+      format: 'paperback',
+      pageCount: 374,
+      owned: true,
+    );
+    const audible = UserEdition(
+      editionId: 'e-aud',
+      workId: '01a1a6e7-6503-7188-8dc5-12ed96efef6a',
+      format: 'audible',
+      audioDurationSec: 10 * 3600 + 30 * 60,
+      owned: true,
+    );
+    await tester.runAsync(
+      () => repo.recordProgress(
+        theDeal.id,
+        const ReadingPosition.page(page: 187),
+        edition: paperback,
+      ),
+    );
+    await settle(tester);
+    clock.advance(const Duration(minutes: 1));
+    await tester.runAsync(
+      () => repo.recordProgress(
+        theDeal.id,
+        const ReadingPosition.audio(seconds: 3 * 3600 + 9 * 60),
+        edition: audible,
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('The Deal').first);
+    await settle(tester);
+
+    final card = find.byKey(const Key('book-progress-card'));
+    await tester.ensureVisible(card);
+    expect(find.byKey(const Key('book-edition-progress')), findsNothing, reason: 'closed at first');
+    await tester.tap(card);
+    await settle(tester);
+    expect(find.text('Paperback (187/374)'), findsOneWidget);
+    expect(find.text('Audible (3h9m/10h30m)'), findsOneWidget);
+
+    await tester.tap(card);
+    await settle(tester);
+    expect(find.byKey(const Key('book-edition-progress')), findsNothing);
+    await unmountApp(tester);
+  });
+
   testWidgets('typing in the progress field replaces what is there', (tester) async {
     await launch(tester);
     await tester.tap(find.text('The Deal').first);
     await settle(tester);
-    await tester.tap(find.text('Update progress'));
+    // The book page's button; Home's card underneath has one too.
+    await tester.tap(find.text('Update progress').last);
     await settle(tester);
     final input = tester.widget<TextField>(find.byKey(const Key('progress-input')));
     final text = input.controller!;

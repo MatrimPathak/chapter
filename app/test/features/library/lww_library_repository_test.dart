@@ -291,6 +291,99 @@ void main() {
       expect(latest[entry.activeReadThroughId]!.fraction, closeTo(0.4675, 1e-9));
     });
 
+    test('each edition keeps its own place; the book is as far as the furthest', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 240));
+      phone.clock.advance(const Duration(minutes: 1));
+      // A later, lower update in the audiobook doesn't pull the book back.
+      await phone.repo.recordProgress(
+        'w1',
+        const ReadingPosition.audio(seconds: 4080),
+        edition: audio,
+      );
+      final entry = (await phone.entry('w1'))!;
+      expect(entry.activeEditionId, 'e-audio', reason: 'saving in an edition makes it active');
+      final latest = await phone.repo.watchLatestProgress().first;
+      expect(latest[entry.activeReadThroughId]!.fraction, closeTo(0.6, 1e-9));
+      expect(latest[entry.activeReadThroughId]!.editionId, 'e-kindle');
+
+      final perEdition = (await phone.repo
+          .watchEditionProgress()
+          .first)[entry.activeReadThroughId]!;
+      expect(
+        [for (final e in perEdition) e.editionId],
+        ['e-audio', 'e-kindle'],
+        reason: 'newest first',
+      );
+      expect(perEdition.first.fraction, closeTo(0.1, 1e-9));
+
+      // Correcting the Kindle downwards does lower it.
+      phone.clock.advance(const Duration(minutes: 1));
+      await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 20), edition: kindle);
+      final corrected = await phone.repo.watchLatestProgress().first;
+      expect(corrected[entry.activeReadThroughId]!.fraction, closeTo(0.1, 1e-9));
+      expect((await phone.entry('w1'))!.activeEditionId, 'e-kindle');
+    });
+
+    test('a removed edition no longer counts; its events stay in the history', () async {
+      const hardcover = UserEdition(
+        editionId: 'e-hc',
+        workId: 'w1',
+        format: 'hardcover',
+        pageCount: 400,
+        owned: true,
+      );
+      await phone.repo.add(
+        workId: 'w1',
+        book: book,
+        edition: const UserEdition(
+          editionId: 'e-kindle',
+          workId: 'w1',
+          format: 'kindle',
+          pageCount: 400,
+          owned: true,
+        ),
+      );
+      await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 100));
+      phone.clock.advance(const Duration(minutes: 1));
+      await phone.repo.recordProgress(
+        'w1',
+        const ReadingPosition.page(page: 300),
+        edition: hardcover,
+      );
+      // Back to the Kindle, then the hardcover is removed.
+      phone.clock.advance(const Duration(minutes: 1));
+      await phone.repo.recordProgress(
+        'w1',
+        const ReadingPosition.page(page: 120),
+        edition: const UserEdition(
+          editionId: 'e-kindle',
+          workId: 'w1',
+          format: 'kindle',
+          pageCount: 400,
+          owned: true,
+        ),
+      );
+      final entry = (await phone.entry('w1'))!;
+      expect(
+        (await phone.repo.watchLatestProgress().first)[entry.activeReadThroughId]!.editionId,
+        'e-hc',
+      );
+
+      await phone.repo.setOwned(hardcover, owned: false);
+      await settle();
+      final perEdition = (await phone.repo
+          .watchEditionProgress()
+          .first)[entry.activeReadThroughId]!;
+      expect([for (final e in perEdition) e.editionId], ['e-kindle']);
+      expect(
+        (await phone.repo.watchLatestProgress().first)[entry.activeReadThroughId]!.fraction,
+        closeTo(0.3, 1e-9),
+      );
+      final log = await phone.repo.watchProgress(entry.activeReadThroughId!).first;
+      expect(log, hasLength(3), reason: 'history kept');
+    });
+
     test('switching to a print edition shows its page count in the library', () async {
       await phone.repo.add(workId: 'w1', book: book, edition: kindle);
       await phone.repo.setActiveEdition(
