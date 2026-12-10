@@ -143,7 +143,7 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 
 ## Provider failure logging — pre-phase record
 
-_Started 2026-12-10 on `claude/published-in-parts` (working tree only; not part of PR #31 unless you say so). Status: **COMPLETED**, in review; not committed or deployed._
+_Started 2026-12-10 on `claude/published-in-parts`. Status: **COMPLETED**, in review. Committed as `db0e990` on PR #31 and functions deployed to `chapter-reads-prod` on 2026-12-10 (all 34 updated) with your approval ("Yes, ship it")._
 
 - **Asked for:** the Admin page showed 7 provider failures in a week and nothing said which source failed or why. You asked for logging.
 - **Scope:** functions only. Each failed call to a book source (Hardcover, Open Library, Google Books) logs a warning with the source, the call (search, ISBN lookup, work, editions…), the kind of failure (timeout, outage, circuit open, request limit) and how long it took. Each counted provider failure also logs which callable counted it. No change to what is counted, to the app or to the website.
@@ -955,7 +955,7 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Known limits:** a shelf copy that is the existing catalogue's combined book counts as the single volume, even if the reader has only part 1. A part added with nothing typed for Edition 1 still gets a paperback edition, like any new book, so it counts as available. A part counts as a book of its own in reading goals and statistics.
 - **Tests:** app 880 passed (24 skipped), analysis clean. Server 284, security rules 80 and emulator integration 22. Website 158, with lint, types and build. Not checked on a phone or against production data.
 - **Released:** "Yes, release it": 34 functions deployed to production and the app installed on the Samsung. The website follows when the PR is merged. Still to do: link the parts of books 3 and 5 in Admin.
-- **Review fixes (PR 31, not deployed or installed yet):** parts are linked in the existing catalogue's series too, when Chapter has no such series. Recommendations use the part that comes before (`partBefore`), so a gap in the part numbers doesn't block the next one. Server 286 and app 880 tests passed.
+- **Review fixes (PR 31; server deployed 2026-12-10 with `db0e990`, app build not installed yet):** parts are linked in the existing catalogue's series too, when Chapter has no such series. Recommendations use the part that comes before (`partBefore`), so a gap in the part numbers doesn't block the next one. Server 286 and app 880 tests passed.
 
 ### 2026-12-08 — Page counts from editions (IN REVIEW, deployed)
 
