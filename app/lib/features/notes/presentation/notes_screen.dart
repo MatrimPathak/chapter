@@ -40,7 +40,7 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.notesTitle)),
       body: notes.when(
-        loading: () => LoadingState(label: l10n.loading),
+        loading: () => const _NotesSkeleton(),
         error: (_, _) => ErrorState(message: l10n.genericError),
         data: (all) {
           if (all.isEmpty) {
@@ -137,6 +137,46 @@ class _NoteCard extends StatelessWidget {
             Text(note.text, style: context.textTheme.bodyLarge),
         ],
       ),
+    );
+  }
+}
+
+/// Notes while they load: search, the kind chips, then note cards.
+class _NotesSkeleton extends StatelessWidget {
+  const _NotesSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    return SkeletonScreen(
+      label: AppLocalizations.of(context).loading,
+      padding: const EdgeInsets.fromLTRB(
+        ChapterSpacing.gutter,
+        ChapterSpacing.sm,
+        ChapterSpacing.gutter,
+        0,
+      ),
+      children: [
+        const SkeletonTextField(),
+        const SizedBox(height: ChapterSpacing.md),
+        const SkeletonChips(),
+        const SizedBox(height: ChapterSpacing.lg),
+        for (var i = 0; i < 4; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+            child: ChapterCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonText(style: text.headlineSmall, widthFactor: 0.6),
+                  SkeletonText(style: text.bodySmall, widthFactor: 0.35),
+                  const SizedBox(height: ChapterSpacing.sm),
+                  SkeletonText(style: text.bodyLarge, lines: 2),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

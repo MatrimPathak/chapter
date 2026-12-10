@@ -50,7 +50,7 @@ class SeriesScreen extends ConsumerWidget {
         appBar: AppBar(),
         body: series.when(
           data: (s) => _SeriesView(series: s),
-          loading: () => LoadingState(label: l10n.loading),
+          loading: () => const _SeriesSkeleton(),
           error: (error, _) => error is NotFoundFailure
               ? EmptyState(
                   icon: Icons.collections_bookmark_outlined,
@@ -583,6 +583,85 @@ class _SeriesBookCard extends StatelessWidget {
           Icon(Icons.chevron_right, color: colors.inkMuted),
         ],
       ),
+    );
+  }
+}
+
+/// The series page while it loads: the header card with its fanned covers,
+/// progress, then the reading order.
+class _SeriesSkeleton extends StatelessWidget {
+  const _SeriesSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    final colors = context.chapterColors;
+    const gap = SizedBox(height: ChapterSpacing.lg);
+    return SkeletonScreen(
+      label: AppLocalizations.of(context).loading,
+      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+      children: [
+        ChapterCard(
+          color: colors.highlightSoft,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(
+                height: _Header._cover / ChapterSizes.coverAspectRatio,
+                child: Center(child: LoadingSkeleton.cover(width: _Header._cover)),
+              ),
+              const SizedBox(height: ChapterSpacing.lg),
+              SkeletonText(style: text.displayMedium, widthFactor: 0.7),
+              const SizedBox(height: ChapterSpacing.xs),
+              SkeletonText(style: text.titleMedium, widthFactor: 0.4),
+              const SizedBox(height: ChapterSpacing.md),
+              const Wrap(
+                spacing: ChapterSpacing.sm,
+                runSpacing: ChapterSpacing.sm,
+                children: [SkeletonPill(), SkeletonPill(width: 88), SkeletonPill(width: 96)],
+              ),
+            ],
+          ),
+        ),
+        gap,
+        ChapterCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SkeletonText(style: text.titleMedium, widthFactor: 0.4),
+              const SizedBox(height: ChapterSpacing.sm),
+              const LoadingSkeleton(height: 6, radius: ChapterRadius.pill),
+              const SizedBox(height: ChapterSpacing.md),
+              const SkeletonButton(),
+            ],
+          ),
+        ),
+        gap,
+        const SkeletonSectionHeader(width: 160, subtitle: true),
+        for (var i = 0; i < 3; i++) ...[
+          gap,
+          ChapterCard(
+            padding: const EdgeInsets.all(ChapterSpacing.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const LoadingSkeleton.cover(width: 76),
+                const SizedBox(width: ChapterSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonText(style: text.labelMedium, width: 48),
+                      SkeletonText(style: text.titleMedium, widthFactor: 0.8),
+                      SkeletonText(style: text.bodySmall, widthFactor: 0.5),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

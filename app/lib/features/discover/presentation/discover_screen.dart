@@ -133,10 +133,7 @@ class DiscoverScreen extends ConsumerWidget {
     final seriesLoading = _Section(
       key: seriesKey,
       title: l10n.discoverSeriesToStart,
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-        child: SkeletonCoverRow(coverWidth: _SeriesCard.width, count: 2),
-      ),
+      child: const _SeriesRowSkeleton(),
     );
     Widget? seriesToStart = !similarSettled && seeds.isNotEmpty ? seriesLoading : null;
     final seriesWorks = <WorkSummary>[];
@@ -434,13 +431,54 @@ class _LoadingRow extends StatelessWidget {
   const _LoadingRow();
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: bookRowHeight(context),
-    child: const Padding(
-      padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-      child: Align(alignment: Alignment.topLeft, child: SkeletonCoverRow(coverWidth: 104)),
-    ),
+  Widget build(BuildContext context) => const SkeletonPulse(
+    child: SkeletonGridRow(padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter)),
   );
+}
+
+/// Two [_SeriesCard]s while they load: the fanned covers, the name, author,
+/// book to start with and count.
+class _SeriesRowSkeleton extends StatelessWidget {
+  const _SeriesRowSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    final card = ChapterCard(
+      color: context.chapterColors.highlightSoft,
+      padding: const EdgeInsets.all(ChapterSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(
+            height: _SeriesCard._cover / ChapterSizes.coverAspectRatio,
+            child: LoadingSkeleton.cover(width: _SeriesCard._cover),
+          ),
+          const SizedBox(height: ChapterSpacing.md),
+          SkeletonText(style: text.titleMedium, widthFactor: 0.8),
+          SkeletonText(style: text.bodySmall, widthFactor: 0.5),
+          const SizedBox(height: ChapterSpacing.sm),
+          SkeletonText(style: text.bodySmall, widthFactor: 0.9),
+          const SizedBox(height: ChapterSpacing.xxs),
+          SkeletonText(style: text.labelMedium, widthFactor: 0.35),
+        ],
+      ),
+    );
+    return SkeletonPulse(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+        child: Row(
+          children: [
+            SizedBox(width: _SeriesCard.width, child: card),
+            const SizedBox(width: ChapterSpacing.md),
+            SizedBox(width: _SeriesCard.width, child: card),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Covers side by side, built on demand.
@@ -645,7 +683,25 @@ class WishlistScreen extends ConsumerWidget {
         ],
       ),
       body: !wishlistAsync.hasValue
-          ? LoadingState(label: l10n.loading)
+          ? SkeletonScreen(
+              label: l10n.loading,
+              padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.md),
+              children: [
+                for (var i = 0; i < 6; i++) ...[
+                  if (i > 0) const SizedBox(height: ChapterSpacing.xs),
+                  SkeletonListTile(
+                    meta: true,
+                    trailing: SizedBox(
+                      width: 64,
+                      height: ChapterSizes.minTouchTarget,
+                      child: Center(
+                        child: SkeletonText(style: context.textTheme.labelLarge, width: 36),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            )
           : wishlist.isEmpty
           ? EmptyState(
               icon: Icons.shopping_bag_outlined,

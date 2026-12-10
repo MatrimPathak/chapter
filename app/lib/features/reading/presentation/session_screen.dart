@@ -57,7 +57,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget build(BuildContext context) {
     final session = ref.watch(sessionControllerProvider);
     return session.when(
-      loading: () => const Scaffold(body: SizedBox.shrink()),
+      loading: () => const _TimerSkeleton(),
       error: (_, _) => Scaffold(
         appBar: AppBar(),
         body: ErrorState(message: AppLocalizations.of(context).genericError),
@@ -98,7 +98,8 @@ class _TimerView extends ConsumerWidget {
     final fraction = clock.planned.inSeconds == 0
         ? 0.0
         : elapsed.inSeconds / clock.planned.inSeconds;
-    final entry = ref.watch(libraryEntryProvider(session.workId)).value;
+    final entryAsync = ref.watch(libraryEntryProvider(session.workId));
+    final entry = entryAsync.value;
     final controller = ref.read(sessionControllerProvider.notifier);
 
     return Scaffold(
@@ -115,7 +116,10 @@ class _TimerView extends ConsumerWidget {
               child: IntrinsicHeight(
                 child: Column(
                   children: [
-                    if (entry != null) _SessionBook(book: entry.book),
+                    if (entry != null)
+                      _SessionBook(book: entry.book)
+                    else if (!entryAsync.hasValue)
+                      const SkeletonPulse(child: _SessionBookSkeleton()),
                     const Spacer(),
                     Semantics(
                       liveRegion: true,
@@ -347,7 +351,10 @@ class _SummaryViewState extends ConsumerState<_SummaryView> {
           if (s.recovered) _Banner(text: l10n.summaryRecovered, icon: Icons.restore),
           if (s.clock.clockAdjusted)
             _Banner(text: l10n.summaryClockAdjusted, icon: Icons.warning_amber_rounded),
-          if (entry != null) _SessionBook(book: entry.book),
+          if (entry != null)
+            _SessionBook(book: entry.book)
+          else if (!entryAsync.hasValue)
+            const SkeletonPulse(child: _SessionBookSkeleton()),
           const SizedBox(height: ChapterSpacing.lg),
           TextField(
             key: const Key('summary-minutes'),
@@ -384,7 +391,7 @@ class _SummaryViewState extends ConsumerState<_SummaryView> {
           ChapterSectionHeader(title: l10n.summaryEndPosition),
           const SizedBox(height: ChapterSpacing.sm),
           if (!ready)
-            const SkeletonPulse(child: LoadingSkeleton.card(height: 120))
+            const SkeletonPulse(child: ChapterCard(child: ProgressFormSkeleton()))
           else
             ChapterCard(
               child: ProgressForm(
@@ -438,6 +445,63 @@ class _Banner extends StatelessWidget {
 }
 
 /// The book being read, at the top of the timer and the summary.
+/// [_SessionBook] while the book loads.
+class _SessionBookSkeleton extends StatelessWidget {
+  const _SessionBookSkeleton();
+
+  @override
+  Widget build(BuildContext context) => ChapterCard(
+    child: Row(
+      children: [
+        const LoadingSkeleton.cover(width: 56),
+        const SizedBox(width: ChapterSpacing.lg),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SkeletonText(style: context.textTheme.headlineSmall, widthFactor: 0.7),
+              SkeletonText(style: context.textTheme.bodySmall, widthFactor: 0.4),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The timer while the session is restored: the book, the ring, the elapsed
+/// pill and the controls, each where it will be.
+class _TimerSkeleton extends StatelessWidget {
+  const _TimerSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: SafeArea(
+      child: Semantics(
+        label: AppLocalizations.of(context).loading,
+        liveRegion: true,
+        child: const SkeletonPulse(
+          child: Padding(
+            padding: EdgeInsets.all(ChapterSpacing.gutter),
+            child: Column(
+              children: [
+                _SessionBookSkeleton(),
+                Spacer(),
+                LoadingSkeleton(width: 260, height: 260, radius: 130),
+                SizedBox(height: ChapterSpacing.lg),
+                SkeletonPill(width: 120),
+                Spacer(),
+                _ControlRow(primary: SkeletonButton(), secondary: SkeletonButton()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _SessionBook extends StatelessWidget {
   const _SessionBook({required this.book});
 

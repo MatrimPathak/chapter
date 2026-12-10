@@ -30,7 +30,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.insightsTitle)),
       body: stats == null
-          ? LoadingState(label: l10n.loading)
+          ? const _InsightsSkeleton()
           : stats.totals().isEmpty
           ? EmptyState(
               icon: Icons.insights_outlined,
@@ -363,6 +363,101 @@ class _Bars extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Insights while the numbers are worked out: the year, the four totals, the
+/// calendar and the monthly bars, each where it will be.
+class _InsightsSkeleton extends StatelessWidget {
+  const _InsightsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    Widget heading(double width) => Padding(
+      padding: const EdgeInsets.only(top: ChapterSpacing.xl, bottom: ChapterSpacing.sm),
+      child: SkeletonText(style: text.headlineMedium, width: width),
+    );
+    return SkeletonScreen(
+      label: AppLocalizations.of(context).loading,
+      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+      children: [
+        SizedBox(
+          height: ChapterSizes.minTouchTarget,
+          child: Center(child: SkeletonText(style: text.titleLarge, width: 56)),
+        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = (constraints.maxWidth - ChapterSpacing.md) / 2;
+            return Wrap(
+              spacing: ChapterSpacing.md,
+              runSpacing: ChapterSpacing.md,
+              children: [
+                for (var i = 0; i < 4; i++)
+                  SizedBox(
+                    width: width,
+                    child: ChapterCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SkeletonText(style: text.displaySmall, width: 48),
+                          SkeletonText(style: text.bodySmall, width: 64),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        heading(180),
+        ChapterCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: ChapterSizes.minTouchTarget,
+                child: Center(child: SkeletonText(style: text.titleSmall, width: 110)),
+              ),
+              SkeletonText(style: text.bodySmall),
+              const SizedBox(height: ChapterSpacing.xs),
+              GridView.count(
+                crossAxisCount: 7,
+                mainAxisSpacing: ChapterSpacing.xs,
+                crossAxisSpacing: ChapterSpacing.xs,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (var i = 0; i < 35; i++) const LoadingSkeleton(height: double.infinity),
+                ],
+              ),
+            ],
+          ),
+        ),
+        heading(200),
+        ChapterCard(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < 12; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.xxs),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        LoadingSkeleton(height: 24.0 + (i * 37 % 72)),
+                        const SizedBox(height: ChapterSpacing.xs),
+                        SkeletonText(style: text.bodySmall, width: 10),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

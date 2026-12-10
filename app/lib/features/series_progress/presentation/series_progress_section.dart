@@ -257,6 +257,75 @@ class SeriesProgressCard extends StatelessWidget {
 /// accent colour filled to its progress, in the library is outlined, not in
 /// the library is faint, and not out yet is an empty slot. The next book to
 /// read has a bold number.
+/// Home's [SeriesProgressSection] while the series load: the header with
+/// View all, three cards, the divider and the counts under it.
+class SeriesProgressSectionSkeleton extends StatelessWidget {
+  const SeriesProgressSectionSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    Widget count(double factor) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.xs),
+      child: SkeletonText(style: text.bodyLarge, widthFactor: factor),
+    );
+    return SkeletonPulse(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ChapterSectionHeader with an action: as tall as its TextButton.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: ChapterSizes.minTouchTarget),
+            child: Row(
+              children: [
+                Expanded(child: SkeletonText(style: text.headlineMedium, widthFactor: 0.55)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.md),
+                  child: SkeletonText(style: text.labelLarge, width: 56),
+                ),
+              ],
+            ),
+          ),
+          for (var i = 0; i < SeriesProgressSection.shown; i++)
+            const Padding(
+              padding: EdgeInsets.only(bottom: ChapterSpacing.md),
+              child: SeriesProgressCardSkeleton(),
+            ),
+          const Divider(),
+          count(0.4),
+          count(0.35),
+          const SizedBox(height: ChapterSpacing.xl),
+        ],
+      ),
+    );
+  }
+}
+
+/// A [SeriesProgressCard] while it loads: name, the segmented bar and its
+/// numbers, and the summary.
+class SeriesProgressCardSkeleton extends StatelessWidget {
+  const SeriesProgressCardSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    return ChapterCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SkeletonText(style: text.titleLarge, widthFactor: 0.6),
+          const SizedBox(height: ChapterSpacing.sm),
+          const LoadingSkeleton(height: 10, radius: 5),
+          const SizedBox(height: ChapterSpacing.xs),
+          SkeletonText(style: text.labelSmall, widthFactor: 0.15),
+          const SizedBox(height: ChapterSpacing.sm),
+          SkeletonText(style: text.bodySmall, widthFactor: 0.5),
+        ],
+      ),
+    );
+  }
+}
+
 class SeriesProgressBar extends StatelessWidget {
   const SeriesProgressBar({required this.series, super.key});
 
@@ -441,7 +510,18 @@ class SeriesProgressListScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(kind == null ? l10n.seriesProgressAllTitle : title(kind!))),
       body: overview.loading
-          ? LoadingState(label: l10n.loading)
+          ? SkeletonScreen(
+              label: l10n.loading,
+              padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+              children: [
+                if (kind == null) const SkeletonSectionHeader(),
+                for (var i = 0; i < 4; i++)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: ChapterSpacing.md),
+                    child: SeriesProgressCardSkeleton(),
+                  ),
+              ],
+            )
           : groups.isEmpty && overview.unavailable == 0
           ? Center(child: Text(l10n.seriesProgressEmpty))
           : ListView(

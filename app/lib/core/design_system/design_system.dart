@@ -12,6 +12,7 @@ export 'components/chapter_progress.dart';
 export 'components/chapter_surfaces.dart';
 export 'components/chapter_text_field.dart';
 export 'components/rating_stars.dart';
+export 'components/skeletons.dart';
 export 'components/states.dart';
 export 'theme/chapter_theme.dart';
 export 'tokens/chapter_colors.dart';

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chapter/core/database/app_database.dart';
 import 'package:chapter/core/sync/lww_store.dart';
 import 'package:chapter/core/utils/clock.dart';
@@ -33,6 +35,7 @@ void main() {
     Map<String, ReadingStatus> books, {
     int total = 4,
     int seriesFailures = 0,
+    Completer<void>? seriesGate,
   }) async {
     tester.view
       ..physicalSize = const Size(1080, 4000)
@@ -71,6 +74,7 @@ void main() {
       ],
       catalog: FakeCatalogRepository()
         ..seriesFailures = seriesFailures
+        ..seriesGate = seriesGate
         ..series = CatalogSeries(
           id: 's',
           name: 'Saga',
@@ -93,6 +97,21 @@ void main() {
     expect(find.text('Saga'), findsOneWidget);
     expect(find.text('1 of 4 read · 1 more in your library'), findsOneWidget);
     expect(find.text('Next: 2 · Saga 2'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Home holds Series progress\'s place while the series load', (tester) async {
+    final gate = Completer<void>();
+    await launch(tester, {
+      'b1': ReadingStatus.read,
+      'b2': ReadingStatus.wantToRead,
+    }, seriesGate: gate);
+    expect(find.byKey(const Key('series-progress-loading')), findsOneWidget);
+    expect(find.byKey(const Key('series-progress')), findsNothing);
+    gate.complete();
+    await settle(tester);
+    expect(find.byKey(const Key('series-progress-loading')), findsNothing);
+    expect(find.byKey(const Key('series-progress')), findsOneWidget);
     await unmountApp(tester);
   });
 

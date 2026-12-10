@@ -81,8 +81,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           );
     final stats = watchStats(ref);
     final today = stats?.dayOf(now);
+    final allGoals = ref.watch(goalsProvider).value ?? const <Goal>[];
+    // Goals wait on the stats for their numbers: hold their place meanwhile.
+    final goalsLoading = stats == null && allGoals.isNotEmpty;
     final goals = [
-      for (final g in ref.watch(goalsProvider).value ?? const <Goal>[])
+      for (final g in allGoals)
         if (today != null && !g.isEnded(today) && !g.isUpcoming(today)) g,
     ]..sort(dailyFirst);
     // A swipeable row, like the suggestions above it.
@@ -151,18 +154,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ],
       // What to read next, straight after what's being read.
       if (shelfLoading) ...[
-        const SkeletonCardRow(key: Key('home-loading'), height: 200),
-        const SkeletonCardRow(),
+        const SkeletonPulse(
+          key: Key('home-loading'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SkeletonSectionHeader(),
+              SizedBox(height: ChapterSpacing.md),
+              SkeletonContinueReadingCard(),
+            ],
+          ),
+        ),
+        const SkeletonPulse(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SkeletonSectionHeader(width: 140),
+              SizedBox(height: ChapterSpacing.md),
+              SkeletonGridRow(),
+            ],
+          ),
+        ),
       ],
       // Series come from the catalog: hold their place while they load.
       if (series.loading)
-        const SkeletonCardRow(key: Key('continue-your-series-loading'))
+        const SkeletonPulse(
+          key: Key('continue-your-series-loading'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SkeletonSectionHeader(),
+              SkeletonCardRowOf(card: SkeletonHomeBookCard()),
+            ],
+          ),
+        )
       else if (nextInSeries.isNotEmpty)
         ContinueSeriesSection(next: nextInSeries),
       if (recommendations.isNotEmpty) RecommendationSection(recommendations: recommendations),
-      if (!series.isEmpty) SeriesProgressSection(overview: series),
+      if (series.loading)
+        const SeriesProgressSectionSkeleton(key: Key('series-progress-loading'))
+      else if (!series.isEmpty)
+        SeriesProgressSection(overview: series),
       // Goals sit at the bottom, just above the week's stats.
-      if (shownGoals.isNotEmpty && stats != null)
+      if (goalsLoading && !shelfLoading)
+        SkeletonPulse(
+          key: const Key('home-goals-loading'),
+          child: SkeletonCardRowOf(
+            count: allGoals.length.clamp(1, 2),
+            card: const GoalCardSkeleton(compact: true),
+          ),
+        )
+      else if (shownGoals.isNotEmpty && stats != null)
         HomeCardRow(
           key: const Key('home-goals'),
           cards: [

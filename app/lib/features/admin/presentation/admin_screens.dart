@@ -273,8 +273,6 @@ class _StatsGrid extends StatelessWidget {
           ];
     final value = context.textTheme.headlineMedium;
     final label = context.textTheme.bodySmall;
-    // Skeleton bars as tall as the lines they stand in for.
-    double lineHeight(TextStyle? style) => (style?.fontSize ?? 14) * (style?.height ?? 1.2);
     Widget tile(int i) => ChapterCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,20 +281,8 @@ class _StatsGrid extends StatelessWidget {
             Text('${t[i].$2}', style: value, maxLines: 1),
             Text(t[i].$1, style: label, maxLines: 1, overflow: TextOverflow.ellipsis),
           ] else ...[
-            SizedBox(
-              height: lineHeight(value),
-              child: const Align(
-                alignment: Alignment.centerLeft,
-                child: LoadingSkeleton(width: 56, height: 28),
-              ),
-            ),
-            SizedBox(
-              height: lineHeight(label),
-              child: const Align(
-                alignment: Alignment.centerLeft,
-                child: LoadingSkeleton(width: 88, height: 12),
-              ),
-            ),
+            SkeletonText(style: value, width: 56),
+            SkeletonText(style: label, width: 88),
           ],
         ],
       ),
@@ -349,7 +335,7 @@ class AdminBookFormScreen extends ConsumerWidget {
         .when(
           loading: () => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditBook)),
-            body: LoadingState(label: l10n.loading),
+            body: SkeletonForm(label: l10n.loading),
           ),
           error: (_, _) => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditBook)),
@@ -671,7 +657,25 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
           ),
           Expanded(
             child: reports.when(
-              loading: () => LoadingState(label: l10n.loading),
+              loading: () => SkeletonScreen(
+                label: l10n.loading,
+                padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) const SizedBox(height: ChapterSpacing.sm),
+                    ChapterCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SkeletonText(style: context.textTheme.titleMedium, widthFactor: 0.6),
+                          SkeletonText(style: context.textTheme.labelMedium, widthFactor: 0.3),
+                          SkeletonText(style: context.textTheme.bodyMedium, lines: 2),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
               error: (_, _) => ErrorState(
                 message: l10n.genericError,
                 retryLabel: l10n.retry,
@@ -839,7 +843,8 @@ class _AdminMergeScreenState extends ConsumerState<AdminMergeScreen> {
       return Padding(
         padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
         child: work.when(
-          loading: () => const LinearProgressIndicator(),
+          loading: () =>
+              const SkeletonPulse(child: SkeletonListTile(padding: EdgeInsets.zero, meta: true)),
           error: (_, _) => Text(l10n.adminBookNotFound),
           data: (w) => BookListTile(
             padding: EdgeInsets.zero,

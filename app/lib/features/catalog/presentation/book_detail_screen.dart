@@ -767,35 +767,41 @@ class _DetailSkeleton extends StatelessWidget {
   const _DetailSkeleton();
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: AppLocalizations.of(context).loading,
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    Widget centred(TextStyle? style, double width) => Center(
+      child: SkeletonText(style: style, width: width),
+    );
     // Laid out like the page itself: cover, title, author, pages and year,
-    // the library button, then About.
-    child: const SingleChildScrollView(
-      physics: NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-      child: SkeletonPulse(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    // Buy and Add to library, the wishlist, then About.
+    return SkeletonScreen(
+      label: AppLocalizations.of(context).loading,
+      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+      children: [
+        const Center(child: LoadingSkeleton.cover(width: 176)),
+        const SizedBox(height: ChapterSpacing.xl),
+        centred(text.displayMedium, 240),
+        // The author is a link, as tall as a tap target.
+        SizedBox(height: ChapterSizes.minTouchTarget, child: centred(text.titleMedium, 140)),
+        centred(text.bodySmall, 110),
+        const SizedBox(height: ChapterSpacing.xl),
+        const Row(
           children: [
-            Center(child: LoadingSkeleton.cover(width: 176)),
-            SizedBox(height: ChapterSpacing.xl),
-            Center(child: LoadingSkeleton(height: 40, width: 240)),
-            SizedBox(height: ChapterSpacing.sm),
-            Center(child: LoadingSkeleton(width: 140)),
-            SizedBox(height: ChapterSpacing.sm),
-            Center(child: LoadingSkeleton(height: 12, width: 110)),
-            SizedBox(height: ChapterSpacing.xl),
-            LoadingSkeleton(height: ChapterSizes.minTouchTarget, radius: ChapterRadius.lg),
-            SizedBox(height: ChapterSpacing.xl),
-            LoadingSkeleton(height: 28, width: 120),
-            SizedBox(height: ChapterSpacing.sm),
-            LoadingSkeleton(height: 120, radius: ChapterRadius.lg),
+            Expanded(child: SkeletonButton()),
+            SizedBox(width: ChapterSpacing.sm),
+            Expanded(child: SkeletonButton()),
           ],
         ),
-      ),
-    ),
-  );
+        const SizedBox(height: ChapterSpacing.sm),
+        SizedBox(height: ChapterSizes.minTouchTarget, child: centred(text.labelLarge, 150)),
+        Padding(
+          padding: const EdgeInsets.only(top: ChapterSpacing.xl, bottom: ChapterSpacing.sm),
+          child: SkeletonText(style: text.headlineMedium, width: 120),
+        ),
+        ChapterCard(child: SkeletonText(style: text.bodyLarge, lines: 6)),
+      ],
+    );
+  }
 }
 
 /// `(year, month, day)` from a catalog date, `2016`, `2016-03` or

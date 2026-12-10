@@ -169,7 +169,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           label: Text(l10n.libraryAddBook),
         ),
         body: items.when(
-          loading: () => LoadingState(label: l10n.loading),
+          loading: () => LibraryBookListSkeleton(grid: _grid),
           error: (_, _) => ErrorState(message: l10n.genericError),
           data: (data) =>
               TabBarView(children: [for (final s in _statuses) _shelf(context, _filter(data, s))]),
@@ -514,6 +514,66 @@ class LibraryBookList extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// [LibraryBookList] while it loads: the same cards, as a list or a grid with
+/// the same columns, announced to screen readers as loading.
+class LibraryBookListSkeleton extends StatelessWidget {
+  const LibraryBookListSkeleton({required this.grid, super.key});
+
+  final bool grid;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (grid) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = ChapterSpacing.md;
+          final usable = constraints.maxWidth - 2 * ChapterSpacing.gutter;
+          final columns = ((usable + gap) / (128 + gap)).floor().clamp(2, 8);
+          final width = (usable - gap * (columns - 1)) / columns;
+          return SkeletonScreen(
+            key: const Key('library-loading'),
+            label: l10n.loading,
+            children: [
+              for (var row = 0; row < 3; row++) ...[
+                if (row > 0) const SizedBox(height: ChapterSpacing.lg),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var c = 0; c < columns; c++) ...[
+                      if (c > 0) const SizedBox(width: gap),
+                      SkeletonGridCard(coverWidth: width),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
+      );
+    }
+    return SkeletonScreen(
+      key: const Key('library-loading'),
+      label: l10n.loading,
+      padding: const EdgeInsets.fromLTRB(
+        ChapterSpacing.gutter,
+        ChapterSpacing.md,
+        ChapterSpacing.gutter,
+        0,
+      ),
+      children: [
+        for (var i = 0; i < 6; i++) ...[
+          if (i > 0) const SizedBox(height: ChapterSpacing.md),
+          const ChapterCard(
+            padding: EdgeInsets.zero,
+            child: SkeletonListTile(padding: EdgeInsets.all(ChapterSpacing.lg), meta: true),
+          ),
+        ],
+      ],
     );
   }
 }

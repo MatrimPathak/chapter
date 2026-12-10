@@ -64,9 +64,12 @@ Widget _gallery() => Padding(
       ),
       const LoadingSkeleton(width: 120),
       const LoadingSkeleton.cover(width: 60),
-      const SkeletonCardRow(),
-      const SkeletonCoverRow(),
-      const SkeletonList(count: 2),
+      const SkeletonContinueReadingCard(),
+      const SkeletonGridRow(),
+      const SkeletonListTiles(count: 2),
+      const SkeletonHomeBookCard(),
+      const SkeletonTextField(),
+      const SkeletonChips(),
     ],
   ),
 );
@@ -223,17 +226,24 @@ void main() {
     expect(selected, 2);
   });
 
-  testWidgets('LoadingState is a skeleton announced as loading', (tester) async {
-    await pumpThemed(tester, const LoadingState(label: 'Loading'));
+  testWidgets('SkeletonScreen is a skeleton announced as loading', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ChapterTheme.light(),
+        home: const Scaffold(
+          body: SkeletonScreen(label: 'Loading', children: [SkeletonListTiles()]),
+        ),
+      ),
+    );
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byType(SkeletonBookTile), findsNWidgets(6));
+    expect(find.byType(SkeletonListTile), findsNWidgets(6));
     expect(find.bySemanticsLabel('Loading'), findsOneWidget);
   });
 
   testWidgets('skeletons pulse, and keep still when motion is reduced', (tester) async {
     ChapterSkeleton.animate = true;
     addTearDown(() => ChapterSkeleton.animate = false);
-    await pumpThemed(tester, const SkeletonList(count: 1));
+    await pumpThemed(tester, const SkeletonPulse(child: SkeletonBookTile()));
     double opacity() => tester
         .widget<FadeTransition>(
           find
@@ -251,7 +261,10 @@ void main() {
         data: const MediaQueryData(disableAnimations: true),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: Theme(data: ChapterTheme.light(), child: const SkeletonList(count: 1)),
+          child: Theme(
+            data: ChapterTheme.light(),
+            child: const SkeletonPulse(child: SkeletonBookTile()),
+          ),
         ),
       ),
     );
