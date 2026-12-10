@@ -9,6 +9,7 @@ import '../../../core/sync/sync_engine.dart';
 import '../../../core/sync/sync_remote.dart';
 import '../../../core/utils/clock.dart';
 import '../../../core/utils/id_generator.dart';
+import '../../integrations/domain/csv_parser.dart' show normalizeText, normalizeTitle;
 import '../../integrations/domain/reading_import.dart';
 import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/progress_mapper.dart';
@@ -69,17 +70,23 @@ class LwwLibraryRepository implements LibraryRepository {
       );
 
   @override
-  Stream<List<LibraryEntry>> watchWishlist() => _store
-      .watchCollection(libraryPath)
-      .map(
-        (docs) => [
-          for (final e in docs.entries)
-            if (LibraryEntry.fromFields(e.key, e.value.fields) case final entry?
-                // Books shelved before adding cleared it still carry the flag.
-                when entry.isWishlist && !entry.inLibrary)
-              entry,
-        ]..sort((a, b) => b.addedAt.compareTo(a.addedAt)),
-      );
+  Stream<List<LibraryEntry>> watchWishlist() => _store.watchCollection(libraryPath).map((docs) {
+    final entries = [for (final e in docs.entries) ?LibraryEntry.fromFields(e.key, e.value.fields)];
+    // The same book can be several catalogue records (Fellowship of the Ring
+    // is): a wish for one is met by another on the shelves.
+    final shelved = {
+      for (final e in entries)
+        if (e.inLibrary) ?sameBookKey(e.book),
+    };
+    return [
+      for (final entry in entries)
+        // Books shelved before adding cleared it still carry the flag.
+        if (entry.isWishlist &&
+            !entry.inLibrary &&
+            !shelved.contains(sameBookKey(entry.book) ?? ''))
+          entry,
+    ]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+  });
 
   @override
   Future<void> addToWishlist({required String workId, required BookSummary book}) async {
@@ -1170,3 +1177,51 @@ Stream<T> _combine3<A, B, C, T>(
     };
   return controller.stream;
 }
+
+/// Books are the same across catalogue records when their main title (before
+/// any subtitle, ignoring case, punctuation, accents and a bracketed series)
+/// and first author match, as imports match them. Both catalogues list a book
+/// published in parts as separate records ("The Fellowship of the Ring: The
+/// Ring Sets Out"), so a part meets a wish for the whole book. Null when the
+/// record names no author: a title alone is too little to call two books one.
+String? sameBookKey(BookSummary b) {
+  final author = _foldAccents(normalizeText(b.authorNames.firstOrNull ?? ''));
+  if (author.isEmpty) return null;
+  return '${_foldAccents(normalizeTitle(b.title))}|$author';
+}
+
+const _accentFolds = {
+  'a': 'àáâãäåāăą',
+  'c': 'çćčĉċ',
+  'd': 'ďđ',
+  'e': 'èéêëēĕėęě',
+  'g': 'ğĝġģ',
+  'h': 'ĥħ',
+  'i': 'ìíîïĩīĭįı',
+  'j': 'ĵ',
+  'k': 'ķ',
+  'l': 'ĺļľŀł',
+  'n': 'ñńņňŉ',
+  'o': 'òóôõöøōŏő',
+  'r': 'ŕŗř',
+  's': 'śŝşšș',
+  't': 'ţťŧț',
+  'u': 'ùúûüũūŭůűų',
+  'w': 'ŵ',
+  'y': 'ýÿŷ',
+  'z': 'źżž',
+};
+
+final _accentMap = {
+  for (final e in _accentFolds.entries)
+    for (final c in e.value.split('')) c: e.key,
+};
+
+/// Latin letters without their accents: "José" → "jose" (input is lower case).
+String _foldAccents(String s) => s
+    .split('')
+    .map((c) => _accentMap[c] ?? c)
+    .join()
+    .replaceAll('ß', 'ss')
+    .replaceAll('æ', 'ae')
+    .replaceAll('œ', 'oe');
