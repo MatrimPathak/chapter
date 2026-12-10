@@ -13,6 +13,7 @@ import {
   editionValues,
   formatDuration,
   formatLabel,
+  coverIsSquare,
   isAudioFormat,
   isTranslation,
   languageLabel,
@@ -25,6 +26,7 @@ import {
 } from "../chapterForms";
 import { confirmDialog, cover, h, replace, toast } from "../dom";
 import { formatSeriesNumber } from "../ids";
+import { languageName } from "../languages";
 import { nextPartNumber, partNumberFrom, shownEntries } from "../parts";
 import { isEmptyDoc, plainText, storedDoc } from "../rich";
 import { hrefFor } from "../routes";
@@ -152,6 +154,21 @@ export function chapterBookView(ctx: ViewContext, id: string): HTMLElement {
   );
 }
 
+/** The book's cover, square when it's an audiobook edition's. */
+function headerCover(book: ChapterBook): HTMLElement {
+  const url = book.coverUrl ?? book.partOf?.coverUrl ?? null;
+  const shown =
+    book.editions.find((e) => e.id === book.defaultEditionId) ??
+    book.editions[0];
+  const square = coverIsSquare(
+    book.editions,
+    book.coverUrl,
+    shown?.format,
+    url,
+  );
+  return cover(url, book.title, "lg", square);
+}
+
 function bookHeader(book: ChapterBook): HTMLElement {
   const series = book.series.map((s) => {
     const n = book.partOf ? s.positionLabel : formatSeriesNumber(s.position);
@@ -165,7 +182,7 @@ function bookHeader(book: ChapterBook): HTMLElement {
   return h(
     "div",
     { class: "work-head" },
-    cover(book.coverUrl ?? book.partOf?.coverUrl ?? null, book.title, "lg"),
+    headerCover(book),
     h(
       "div",
       { class: "work-meta" },
@@ -872,7 +889,11 @@ const BOOK_KEYS = [
   "publishedDate",
   "language",
 ];
-/** Shown as placeholders, and used when left empty, on other new editions. */
+/**
+ * Shown as placeholders, and used when left empty, on other new editions.
+ * The illustrations come along too (not to an audiobook), as a new edition
+ * usually has the same ones.
+ */
 const PLACEHOLDER_KEYS = [
   "title",
   "subtitle",
@@ -881,6 +902,7 @@ const PLACEHOLDER_KEYS = [
   "publisher",
   "pageCount",
   "language",
+  "illustrators",
 ];
 
 const sameDoc = (a: RichDocument, b: RichDocument) =>
@@ -956,9 +978,21 @@ function editionInputs(
     if (!isTranslation(language(), base.values.language ?? ""))
       return { base, keys: link.keys };
     const book = link.book();
+    // The illustrations are the same in any language, so they still come along.
+    const carried = link.keys.includes("illustrators") ? ["illustrators"] : [];
+    const withPictures = (b: EditionBase): EditionBase => ({
+      ...b,
+      values: { ...b.values, illustrators: base.values.illustrators ?? "" },
+    });
     return translated()
-      ? { base: { ...book, description: [] }, keys: ["coverUrl"] }
-      : { base: book, keys: link.keys.filter((k) => BOOK_KEYS.includes(k)) };
+      ? {
+          base: withPictures({ ...book, description: [] }),
+          keys: ["coverUrl", ...carried],
+        }
+      : {
+          base: withPictures(book),
+          keys: [...link.keys.filter((k) => BOOK_KEYS.includes(k)), ...carried],
+        };
   };
   const coverBox = coverPreview(
     controls.coverUrl as HTMLInputElement,
@@ -969,6 +1003,17 @@ function editionInputs(
     touch,
   );
   const note = h("p", { class: "edition-note" });
+  /** Square for an audiobook's own cover, or for the audiobook cover shown. */
+  const shapeCover = () => {
+    const typed = (controls.coverUrl as HTMLInputElement).value.trim();
+    const { base } = source();
+    coverBox.classList.toggle(
+      "cover-preview-square",
+      typed ? isAudio() : isAudioFormat(base.values.format ?? ""),
+    );
+  };
+  format.addEventListener("change", shapeCover);
+  controls.coverUrl!.addEventListener("input", shapeCover);
 
   /** Brings the placeholder text up to date with what it shows. */
   const sync = () => {
@@ -977,18 +1022,23 @@ function editionInputs(
       // "Same as Edition 1" stays on offer whatever language is picked.
       const from = key === "language" ? link.base() : base;
       const used = key === "language" ? link.keys : keys;
-      const shown = used.includes(key) ? (from.values[key] ?? "") : "";
+      const shown =
+        used.includes(key) && !(key === "illustrators" && isAudio())
+          ? (from.values[key] ?? "")
+          : "";
       const changed = showPlaceholder(controls[key]!, shown, link.from);
       if (changed && key === "coverUrl")
         coverBox.dispatchEvent(new Event("refresh"));
     }
     description.setPlaceholder(plainText(base.description));
+    shapeCover();
     els.translators!.hidden = !translated();
     note.textContent = translated()
       ? `Translated from ${languageLabel(link.original())}. Write this edition's details in ${languageLabel(language())}; the title is needed.`
       : link.note;
   };
   languageSelect.addEventListener("change", sync);
+  format.addEventListener("change", sync);
 
   const fieldsets = [
     note,
@@ -1035,8 +1085,11 @@ function editionInputs(
     const v = typed();
     let doc = description.read();
     const { base, keys } = source();
-    for (const key of keys)
+    for (const key of keys) {
+      // An audiobook has no illustrations.
+      if (key === "illustrators" && isAudio()) continue;
       if (!(v[key] ?? "").trim()) v[key] = base.values[key] ?? "";
+    }
     if (isAudio()) v.pageCount = "";
     if (isEmptyDoc(doc)) doc = base.description;
     return { values: v, description: doc };
@@ -1299,7 +1352,7 @@ function editionLine(e: ChapterEdition): string {
     e.publishedDate,
     e.pageCount && `${e.pageCount} pages`,
     formatDuration(e.audioDurationSec),
-    e.language,
+    languageName(e.language),
     ...peopleLines(e),
   ]
     .filter(Boolean)
@@ -1376,7 +1429,17 @@ function editionsSection(
       const remove = deleteEditionButton(ctx, book, e, reload);
       replace(
         li,
-        cover(e.coverUrl ?? book.coverUrl, e.title ?? book.title, "sm"),
+        cover(
+          e.coverUrl ?? book.coverUrl,
+          e.title ?? book.title,
+          "sm",
+          coverIsSquare(
+            book.editions,
+            book.coverUrl,
+            e.format,
+            e.coverUrl ?? book.coverUrl,
+          ),
+        ),
         h(
           "div",
           { class: "result-meta" },
@@ -1674,6 +1737,10 @@ function editionForm(
       publisher: lead?.publisher ?? "",
       pageCount: lead?.pageCount ? String(lead.pageCount) : "",
       language: lead?.language || original,
+      illustrators: (lead?.contributors ?? [])
+        .filter((c) => c.role === "illustrator")
+        .map((c) => c.name)
+        .join(", "),
     },
     description: lead ? storedDoc(lead.descriptionRich, lead.description) : [],
   };

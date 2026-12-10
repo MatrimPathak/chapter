@@ -71,6 +71,31 @@ export function isAudioFormat(format: string): boolean {
   return format === "audiobook" || format === "audible";
 }
 
+/**
+ * Whether the cover at [url], shown for an edition of [format], is square,
+ * as audiobook cover art is (print and ebook covers are 2:3). The app decides
+ * the same way (coverIsSquare in app/lib/features/catalog/domain/
+ * catalog_models.dart): a cover that belongs to one of the book's [editions]
+ * takes that edition's shape, the book's own cover is a print cover, and with
+ * no picture the shape follows [format]. Not by ASIN: Kindle has one too.
+ */
+export function coverIsSquare(
+  editions: readonly { format?: string | null; coverUrl?: string | null }[],
+  bookCover: string | null | undefined,
+  format: string | null | undefined,
+  url: string | null | undefined,
+): boolean {
+  const square = (f: string | null | undefined) => !!f && isAudioFormat(f);
+  if (!url) return square(format);
+  const owners = editions.filter((e) => e.coverUrl === url);
+  if (owners.length > 0) {
+    return square(
+      owners.some((e) => e.format === format) ? format : owners[0]!.format,
+    );
+  }
+  return url !== bookCover && square(format);
+}
+
 /** Formats sold by Amazon, which identifies them by ASIN, not ISBN. */
 export function usesAsin(format: string): boolean {
   return format === "audible" || format === "kindle";

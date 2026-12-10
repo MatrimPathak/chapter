@@ -8,7 +8,7 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/book_language.dart';
-import '../../catalog/domain/catalog_models.dart' show isAudioFormat, usesAsin;
+import '../../catalog/domain/catalog_models.dart' show hasSquareCover, isAudioFormat, usesAsin;
 import '../../library/domain/series_number.dart';
 import '../domain/chapter_catalogue.dart';
 import '../domain/chapter_forms.dart';
@@ -486,7 +486,7 @@ class _BookFormState extends ConsumerState<_BookForm> {
               onAdd: enabled ? () => unawaited(_pickAuthor()) : null,
               onRemove: (a) => setState(() => _authors = [..._authors]..remove(a)),
             ),
-            _LanguageField(
+            LanguageField(
               id: 'language',
               label: l10n.adminOriginalLanguage,
               helper: l10n.adminOriginalLanguageHint,
@@ -817,49 +817,6 @@ class _AuthorsField extends StatelessWidget {
   }
 }
 
-/// A language picked from a list, English first; '' is [emptyLabel].
-class _LanguageField extends StatelessWidget {
-  const _LanguageField({
-    required this.id,
-    required this.label,
-    required this.emptyLabel,
-    required this.value,
-    required this.onChanged,
-    this.helper,
-  });
-
-  final String id;
-  final String label;
-  final String emptyLabel;
-  final String? helper;
-  final String value;
-  final ValueChanged<String>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    String nameOf(String code) => languageName(code) ?? code;
-    final codes = {...knownLanguageCodes, if (value.isNotEmpty) value}.toList()
-      ..sort((a, b) => nameOf(a).compareTo(nameOf(b)));
-    codes
-      ..remove('en')
-      ..insert(0, 'en');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-      child: DropdownButtonFormField<String>(
-        key: ValueKey('chapter-field-$id'),
-        initialValue: value,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 3),
-        items: [
-          DropdownMenuItem(value: '', child: Text(emptyLabel)),
-          for (final code in codes) DropdownMenuItem(value: code, child: Text(nameOf(code))),
-        ],
-        onChanged: onChanged == null ? null : (v) => onChanged!(v ?? ''),
-      ),
-    );
-  }
-}
-
 /// One edition's fields, shared by the add page's editions and the edition
 /// screen. Empty fields in [shownKeys] show [shown]'s value as their hint
 /// (what the edition uses unless something else is typed); one in another
@@ -973,6 +930,8 @@ class _EditionFieldsState extends State<EditionFields> {
       'publisher' => s.publisher,
       'pageCount' => s.pageCount,
       'description' => s.description,
+      // Not for an audiobook, which takes none.
+      'illustrators' when !isAudioFormat(_format) => s.illustrators,
       _ => '',
     };
     final uses = key == 'description' || keys.contains(key);
@@ -1057,7 +1016,7 @@ class _EditionFieldsState extends State<EditionFields> {
               ? _field('audioLength', l10n.adminAudioLength, hint: l10n.adminAudioLengthHint)
               : _field('pageCount', l10n.adminPages, type: TextInputType.number),
         ),
-        _LanguageField(
+        LanguageField(
           id: '${widget.prefix}-language',
           label: l10n.adminLanguage,
           emptyLabel: shownLanguage.isEmpty
@@ -1091,6 +1050,8 @@ class _EditionFieldsState extends State<EditionFields> {
               controller: _c['coverUrl']!,
               title: widget.title,
               fallback: keys.contains('coverUrl') ? base.coverUrl : null,
+              square: isAudio,
+              fallbackSquare: hasSquareCover(base.format),
             ),
           ],
         ),
@@ -1134,6 +1095,8 @@ class _ExistingEditions extends StatelessWidget {
               title: e.title ?? book.title,
               imageUrl: e.coverUrl ?? book.coverUrl,
               width: 40,
+              // Its own cover; without one it shows the book's, a print one.
+              square: e.coverUrl != null && hasSquareCover(e.format),
             ),
             title: Text(e.title ?? book.title),
             subtitle: Text(

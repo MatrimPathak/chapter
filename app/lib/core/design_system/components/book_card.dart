@@ -31,6 +31,7 @@ class BookCardData {
     this.markLabel,
     this.seriesBadge,
     this.seriesLine,
+    this.squareCover = false,
   });
 
   final String title;
@@ -58,7 +59,20 @@ class BookCardData {
 
   /// Series name and number under the title in lists, e.g. "Mistborn #3".
   final String? seriesLine;
+
+  /// A square cover (an audiobook's) instead of a 2:3 one.
+  final bool squareCover;
 }
+
+/// [cover] in a box as tall as a 2:3 cover, so a square one sits on the same
+/// line as the portrait covers beside it and the text below lines up.
+Widget _coverSlot(BookCardData data, double width, Widget cover) => data.squareCover
+    ? SizedBox(
+        width: width,
+        height: width / ChapterSizes.coverAspectRatio,
+        child: Align(alignment: Alignment.bottomCenter, child: cover),
+      )
+    : cover;
 
 /// Cover-first card for grids.
 /// Height for a sideways row of [BookGridCard]s, growing with the text size so
@@ -125,14 +139,19 @@ class BookGridCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            _MarkedCover(
-              data: data,
-              width: coverWidth,
-              cover: BookCover(
-                title: data.title,
-                author: data.author,
-                imageUrl: data.coverUrl,
+            _coverSlot(
+              data,
+              coverWidth,
+              _MarkedCover(
+                data: data,
                 width: coverWidth,
+                cover: BookCover(
+                  title: data.title,
+                  author: data.author,
+                  imageUrl: data.coverUrl,
+                  width: coverWidth,
+                  square: data.squareCover,
+                ),
               ),
             ),
             if (progress != null) ...[
@@ -199,6 +218,7 @@ class BookListTile extends StatelessWidget {
                 author: data.author,
                 imageUrl: data.coverUrl,
                 width: 52,
+                square: data.squareCover,
               ),
             ),
             const SizedBox(width: ChapterSpacing.lg),

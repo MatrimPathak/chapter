@@ -49,6 +49,12 @@ describe("initialValues", () => {
     expect(v.pageCount).toBe("310");
     expect(v.isbn).toBe("");
   });
+
+  it("takes the language as a 2-letter code, so it matches the list", () => {
+    expect(initialValues({ ...work, language: "eng" }).language).toBe("en");
+    expect(initialValues({ ...work, language: "fre" }).language).toBe("fr");
+    expect(initialValues({ ...work, language: null }).language).toBe("");
+  });
 });
 
 describe("buildFields for a new book", () => {

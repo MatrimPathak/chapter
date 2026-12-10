@@ -225,6 +225,62 @@ void main() {
       });
     });
 
+    test('later editions take Edition 1\'s illustrators, but not an audiobook', () {
+      List<Object?> people(Object? e) => (e! as Map)['contributors'] as List? ?? const [];
+      final out =
+          fieldsOf(
+                buildDraftEditions(const [
+                  EditionDraft(illustrators: 'Jim Kay'),
+                  EditionDraft(format: 'hardcover', isbn: '9780306406157'),
+                  EditionDraft(format: 'audiobook', audioLength: '8 h'),
+                  EditionDraft(format: 'ebook', illustrators: 'Someone Else'),
+                  EditionDraft(language: 'fr', title: 'Le Deal'),
+                ], book),
+              )['editions']!
+              as List;
+      const jim = {'name': 'Jim Kay', 'role': 'illustrator'};
+      expect(people(out[0]), [jim]);
+      expect(people(out[1]), [jim]);
+      expect(people(out[2]), isEmpty);
+      // Typed ones win.
+      expect(people(out[3]), [
+        {'name': 'Someone Else', 'role': 'illustrator'},
+      ]);
+      // The illustrations are the same in a translation.
+      expect(people(out[4]), [jim]);
+    });
+
+    test('a new edition of a saved book takes the main edition\'s illustrators', () {
+      final saved = ChapterBook.fromJson({
+        'id': 'b1',
+        'title': 'The Deal',
+        'language': 'en',
+        'editions': [
+          {
+            'id': 'e1',
+            'format': 'hardcover',
+            'language': 'en',
+            'contributors': [
+              {'name': 'Jim Kay', 'role': 'illustrator'},
+            ],
+          },
+        ],
+        'defaultEditionId': 'e1',
+      });
+      final out = fieldsOf(buildSavedEditionFields(saved, const EditionDraft(isbn: '1')));
+      expect(out['contributors'], [
+        {'name': 'Jim Kay', 'role': 'illustrator'},
+      ]);
+      // Editing an existing edition doesn't add them.
+      const before = EditionDraft(isbn: '1');
+      expect(
+        fieldsOf(
+          buildSavedEditionFields(saved, before, before: before),
+        ).containsKey('contributors'),
+        isFalse,
+      );
+    });
+
     test('a new edition of a saved book uses the main edition\'s details', () {
       final saved = ChapterBook.fromJson({
         'id': 'b1',

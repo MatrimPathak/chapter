@@ -115,6 +115,26 @@ bool isEnglishLanguage(String? language) =>
 /// Formats with a length in time instead of pages.
 bool isAudioFormat(String format) => format == 'audiobook' || format == 'audible';
 
+/// Whether an edition's cover is square: audiobook cover art is 1:1, print
+/// and ebook covers are portrait. Decided by format, not ASIN, as Kindle
+/// editions have an ASIN too.
+bool hasSquareCover(String? format) => format != null && isAudioFormat(format);
+
+/// Whether the cover at [url], shown for an edition of [format] of [work], is
+/// square. A cover that belongs to one of the work's editions takes that
+/// edition's shape, so an audiobook shown with the print cover (it has none of
+/// its own) stays portrait, and a print edition shown with an audiobook's
+/// cover is square. With no picture, the monogram follows [format].
+bool coverIsSquare(CatalogWork work, {required String? format, required String? url}) {
+  if (url == null || url.isEmpty) return hasSquareCover(format);
+  final owners = work.editions.where((e) => e.coverUrl == url).toList();
+  if (owners.isNotEmpty) {
+    return hasSquareCover(owners.any((e) => e.format == format) ? format : owners.first.format);
+  }
+  // The work's own cover, which no edition claims, is a print cover.
+  return url != work.coverUrl && hasSquareCover(format);
+}
+
 /// Formats sold by Amazon, which identifies them by ASIN, not ISBN.
 bool usesAsin(String format) => format == 'audible' || format == 'kindle';
 

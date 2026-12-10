@@ -8,12 +8,14 @@ import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/data/catalog_remote.dart';
+import '../../catalog/domain/book_language.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_detail_providers.dart';
 import '../../library/domain/series_number.dart';
 import '../domain/admin_models.dart';
 import '../domain/chapter_forms.dart';
 import 'admin_providers.dart';
+import 'chapter_widgets.dart';
 
 /// Chapter's catalog tools, for accounts with the `admin` claim: numbers at a
 /// glance, add a book, reported issues and merging duplicates. Editing a book
@@ -403,7 +405,8 @@ class _BookFormState extends ConsumerState<_BookForm> {
       'seriesPosition': formatSeriesNumber(series?.position) ?? '',
       'pageCount': w.pageCount?.toString() ?? '',
       'firstPublishedDate': w.firstPublishedDate ?? '',
-      'language': w.language ?? '',
+      // As a 2-letter code, so it matches the list ("eng" is "en").
+      'language': languageCode(w.language),
       'genres': w.genres.join(', '),
       'coverUrl': w.coverUrl ?? '',
       'description': w.description ?? '',
@@ -570,7 +573,14 @@ class _BookFormState extends ConsumerState<_BookForm> {
               Expanded(child: field('firstPublishedDate', l10n.adminPublished, hint: 'YYYY-MM-DD')),
             ],
           ),
-          field('language', l10n.adminLanguage, hint: 'en'),
+          LanguageField(
+            id: 'language',
+            keyPrefix: 'admin-field',
+            label: l10n.adminLanguage,
+            emptyLabel: l10n.adminLanguageNotSet,
+            value: _v('language'),
+            onChanged: _saving ? null : (v) => setState(() => _c['language']!.text = v),
+          ),
           field('genres', l10n.adminGenres, hint: l10n.adminCommaHint),
           field('coverUrl', l10n.adminCoverUrl, hint: 'https://', type: TextInputType.url),
           field('description', l10n.adminDescription, lines: 5),

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/data/catalog_remote.dart';
+import '../../catalog/domain/book_language.dart';
 import '../domain/chapter_catalogue.dart';
 import '../domain/chapter_forms.dart';
 import 'admin_providers.dart';
@@ -166,7 +167,14 @@ class ChipListField extends StatelessWidget {
 
 /// A cover link's picture beside its field, updating as it's typed.
 class CoverPreview extends StatelessWidget {
-  const CoverPreview({required this.controller, required this.title, super.key, this.fallback});
+  const CoverPreview({
+    required this.controller,
+    required this.title,
+    super.key,
+    this.fallback,
+    this.square = false,
+    this.fallbackSquare = false,
+  });
 
   final TextEditingController controller;
   final String title;
@@ -174,13 +182,24 @@ class CoverPreview extends StatelessWidget {
   /// Shown when the field is empty (e.g. the book's cover for an edition).
   final String? fallback;
 
+  /// A typed cover is square: the edition is an audiobook.
+  final bool square;
+
+  /// [fallback] is square: it's an audiobook edition's.
+  final bool fallbackSquare;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
       final typed = controller.text.trim();
       final url = typed.startsWith('https://') ? typed : (typed.isEmpty ? fallback : null);
-      return BookCover(title: title.isEmpty ? '?' : title, imageUrl: url, width: 64);
+      return BookCover(
+        title: title.isEmpty ? '?' : title,
+        imageUrl: url,
+        width: 64,
+        square: typed.isEmpty ? fallbackSquare : square,
+      );
     },
   );
 }
@@ -397,3 +416,52 @@ String remoteMessage(AppLocalizations l10n, Object error) => switch (error) {
   CatalogRemoteException(:final message?) when message.isNotEmpty => message,
   _ => l10n.genericError,
 };
+
+/// A language picked from a list by name, English first; '' is [emptyLabel].
+/// Used wherever an admin sets a language, so none of them asks for a code.
+class LanguageField extends StatelessWidget {
+  const LanguageField({
+    required this.id,
+    required this.label,
+    required this.emptyLabel,
+    required this.value,
+    required this.onChanged,
+    super.key,
+    this.helper,
+    this.keyPrefix = 'chapter-field',
+  });
+
+  final String id;
+  final String label;
+  final String emptyLabel;
+  final String? helper;
+  final String value;
+  final ValueChanged<String>? onChanged;
+
+  /// The field's key is `$keyPrefix-$id`.
+  final String keyPrefix;
+
+  @override
+  Widget build(BuildContext context) {
+    String nameOf(String code) => languageName(code) ?? code;
+    final codes = {...knownLanguageCodes, if (value.isNotEmpty) value}.toList()
+      ..sort((a, b) => nameOf(a).compareTo(nameOf(b)));
+    codes
+      ..remove('en')
+      ..insert(0, 'en');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+      child: DropdownButtonFormField<String>(
+        key: ValueKey('$keyPrefix-$id'),
+        initialValue: value,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 3),
+        items: [
+          DropdownMenuItem(value: '', child: Text(emptyLabel)),
+          for (final code in codes) DropdownMenuItem(value: code, child: Text(nameOf(code))),
+        ],
+        onChanged: onChanged == null ? null : (v) => onChanged!(v ?? ''),
+      ),
+    );
+  }
+}

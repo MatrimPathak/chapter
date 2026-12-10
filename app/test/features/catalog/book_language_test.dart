@@ -2,6 +2,15 @@ import 'package:chapter/features/catalog/domain/book_language.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('languageCode gives one code per language', () {
+    expect(languageCode('eng'), 'en');
+    expect(languageCode(' EN '), 'en');
+    expect(languageCode('English'), 'en');
+    expect(languageCode('fre'), 'fr');
+    expect(languageCode('tlh'), 'tlh');
+    expect(languageCode(null), '');
+  });
+
   group('languageName', () {
     test('writes 2- and 3-letter codes in full', () {
       expect(languageName('en'), 'English');

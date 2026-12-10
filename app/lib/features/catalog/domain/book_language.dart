@@ -13,6 +13,13 @@ String? languageName(String? code) {
   return key == null ? c : _names[key];
 }
 
+/// The 2-letter code for a 2- or 3-letter code or "english" ("en" for
+/// "eng"), so one language is offered once; other values as given, trimmed.
+String languageCode(String? code) {
+  final c = code?.trim() ?? '';
+  return c.isEmpty ? '' : _canonical(c) ?? c;
+}
+
 /// Whether [subtitle] can be shown on a book in [language] (`null`: the
 /// app's English). It's hidden only when it's clearly in another language:
 /// written in another alphabet, or its common words and letters say so

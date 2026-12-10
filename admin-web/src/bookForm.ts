@@ -1,4 +1,5 @@
 import { formatSeriesNumber } from "./ids";
+import { languageCode } from "./languages";
 import type { CatalogWork } from "./types";
 
 /**
@@ -40,7 +41,8 @@ export function initialValues(work: CatalogWork | null): FormValues {
     seriesPosition: formatSeriesNumber(series?.position),
     pageCount: work?.pageCount?.toString() ?? "",
     firstPublishedDate: work?.firstPublishedDate ?? "",
-    language: work?.language ?? "",
+    // As a 2-letter code, so it matches the list ("eng" is "en").
+    language: languageCode(work?.language),
     genres: work?.genres.join(", ") ?? "",
     coverUrl: work?.coverUrl ?? "",
     description: work?.description ?? "",

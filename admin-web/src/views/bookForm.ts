@@ -6,7 +6,9 @@ import {
   type FormValues,
   type TextField,
 } from "../bookForm";
+import { LANGUAGE_OPTIONS } from "../chapterForms";
 import { cover, errorBox, h, replace, spinner, toast } from "../dom";
+import { languageName } from "../languages";
 import { hrefFor } from "../routes";
 import { FORMATS, type CatalogWork } from "../types";
 import type { ViewContext } from "./context";
@@ -120,7 +122,6 @@ const HINTS: Partial<Record<TextField, string>> = {
   authors: "Separate with commas",
   genres: "Separate with commas",
   firstPublishedDate: "YYYY, YYYY-MM or YYYY-MM-DD",
-  language: "e.g. en",
   coverUrl: "https://…",
   seriesPosition: "e.g. 3 or 2.5",
 };
@@ -134,7 +135,7 @@ export function bookForm(
   const initial = initialValues(work);
   const inputs = {} as Record<
     TextField,
-    HTMLInputElement | HTMLTextAreaElement
+    HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
   >;
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const coverPreview = h(
@@ -155,14 +156,16 @@ export function bookForm(
     const id = `f-${f}`;
     const control = opts.multiline
       ? h("textarea", { id, name: f, rows: 6 })
-      : h("input", {
-          id,
-          name: f,
-          type: opts.type ?? "text",
-          inputmode: opts.inputmode,
-          required: opts.required,
-          autocomplete: "off",
-        });
+      : f === "language"
+        ? languageSelect(id, initial.language)
+        : h("input", {
+            id,
+            name: f,
+            type: opts.type ?? "text",
+            inputmode: opts.inputmode,
+            required: opts.required,
+            autocomplete: "off",
+          });
     control.value = initial[f];
     control.addEventListener("input", () =>
       control.removeAttribute("aria-invalid"),
@@ -319,4 +322,18 @@ export function bookForm(
   });
 
   return form;
+}
+
+/**
+ * The language picked by name, as in Chapter's own book form, rather than
+ * typed as a code. A code not on the list is kept as an option.
+ */
+function languageSelect(id: string, value: string): HTMLSelectElement {
+  const known = LANGUAGE_OPTIONS.some(([code]) => code === value);
+  return h(
+    "select",
+    { id, name: "language" },
+    LANGUAGE_OPTIONS.map(([code, name]) => h("option", { value: code }, name)),
+    !known && h("option", { value }, languageName(value)),
+  );
 }

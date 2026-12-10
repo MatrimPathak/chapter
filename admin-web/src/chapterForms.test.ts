@@ -20,6 +20,7 @@ import {
   richField,
   sameList,
   seriesValues,
+  coverIsSquare,
 } from "./chapterForms";
 import { ApiError } from "./api";
 import type { ChapterBook, ChapterEdition } from "./types";
@@ -393,5 +394,40 @@ describe("authors and series", () => {
         true,
       ),
     ).toEqual({ ok: true, fields: { name: "Saga", plannedCount: 7 } });
+  });
+});
+
+describe("square covers", () => {
+  const PRINT = "https://c.example/print.jpg";
+  const AUDIO = "https://c.example/audible.jpg";
+  const editions = [
+    { format: "paperback", coverUrl: PRINT },
+    { format: "audible", coverUrl: AUDIO },
+  ];
+
+  it("is square for an audiobook's own cover, like the app", () => {
+    expect(coverIsSquare(editions, PRINT, "audible", AUDIO)).toBe(true);
+    expect(
+      coverIsSquare(editions, PRINT, "audiobook", "https://c.example/x"),
+    ).toBe(true);
+  });
+
+  it("is portrait for print, ebook and Kindle covers", () => {
+    expect(coverIsSquare(editions, PRINT, "paperback", PRINT)).toBe(false);
+    expect(coverIsSquare([], null, "kindle", "https://c.example/k")).toBe(
+      false,
+    );
+    expect(coverIsSquare([], null, "ebook", null)).toBe(false);
+  });
+
+  it("follows the edition a cover belongs to", () => {
+    // An audiobook with no cover of its own shows the print one.
+    expect(coverIsSquare(editions, PRINT, "audiobook", PRINT)).toBe(false);
+    // The paperback shown with the Audible cover.
+    expect(coverIsSquare(editions, PRINT, "paperback", AUDIO)).toBe(true);
+    // The book's own cover, claimed by no edition, is a print one.
+    expect(coverIsSquare([], PRINT, "audible", PRINT)).toBe(false);
+    // No picture: by format.
+    expect(coverIsSquare([], null, "audible", "")).toBe(true);
   });
 });

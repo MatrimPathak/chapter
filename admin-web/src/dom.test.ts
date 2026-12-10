@@ -38,4 +38,14 @@ describe("cover", () => {
     expect(cover("javascript:alert(1)", "A").tagName).toBe("DIV");
     expect(cover(null, "A").tagName).toBe("DIV");
   });
+
+  it("is square only when asked, as an audiobook's is", () => {
+    expect(cover("https://c.example/a.jpg", "A", "sm").className).toBe(
+      "cover cover-sm",
+    );
+    expect(cover("https://c.example/a.jpg", "A", "sm", true).className).toBe(
+      "cover cover-sm cover-square",
+    );
+    expect(cover(null, "A", "lg", true).classList).toContain("cover-square");
+  });
 });

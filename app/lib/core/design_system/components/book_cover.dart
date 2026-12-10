@@ -5,7 +5,8 @@ import '../theme/chapter_theme.dart';
 import '../tokens/chapter_tokens.dart';
 import 'chapter_images.dart';
 
-/// A book cover at a fixed 2:3 aspect ratio. Falls back to a typographic
+/// A book cover at a fixed 2:3 aspect ratio, or 1:1 when [square] (an
+/// audiobook's cover art is square, and would be cropped in 2:3). Falls back to a typographic
 /// monogram cover (title + author on a muted colour) when there is no
 /// artwork or it fails to load. Covers are cached on disk for offline use.
 class BookCover extends StatelessWidget {
@@ -15,6 +16,7 @@ class BookCover extends StatelessWidget {
     super.key,
     this.imageUrl,
     this.author,
+    this.square = false,
   });
 
   final String title;
@@ -22,7 +24,10 @@ class BookCover extends StatelessWidget {
   final String? imageUrl;
   final double width;
 
-  double get height => width / ChapterSizes.coverAspectRatio;
+  /// A square cover, as audiobooks have.
+  final bool square;
+
+  double get height => square ? width : width / ChapterSizes.coverAspectRatio;
 
   @override
   Widget build(BuildContext context) {

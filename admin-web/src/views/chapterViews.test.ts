@@ -879,6 +879,147 @@ describe("Edit your book", () => {
   });
 });
 
+describe("Illustrators", () => {
+  const illustrated: ChapterBook = {
+    ...book,
+    editions: [
+      {
+        ...book.editions[0]!,
+        contributors: [{ name: "Jim Kay", role: "illustrator" }],
+      },
+    ],
+  };
+
+  async function addEdition(format: string) {
+    const { ctx, calls } = context(() => ({ work: illustrated }));
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    [...view.querySelectorAll("button")]
+      .find((b) => b.textContent === "Add an edition")!
+      .click();
+    const form = view.querySelector<HTMLFormElement>(".edition-form")!;
+    const select = form.querySelector<HTMLSelectElement>("[name=format]")!;
+    select.value = format;
+    select.dispatchEvent(new Event("change"));
+    return { form, calls };
+  }
+
+  const saved = (calls: { name: string; data: unknown }[]) =>
+    (
+      calls.find((c) => c.name === "chapterSaveEdition")!.data as {
+        fields: { contributors?: unknown };
+      }
+    ).fields.contributors;
+
+  it("carries the main edition's illustrators to a new edition", async () => {
+    const { form, calls } = await addEdition("hardcover");
+    expect(
+      form.querySelector<HTMLInputElement>("[name=illustrators]")!.placeholder,
+    ).toBe("Jim Kay");
+    fill(form, "isbn", "9780306406157");
+    form.requestSubmit();
+    await settle();
+    expect(saved(calls)).toEqual([{ name: "Jim Kay", role: "illustrator" }]);
+  });
+
+  it("doesn't give them to an audiobook", async () => {
+    const { form, calls } = await addEdition("audiobook");
+    expect(
+      form.querySelector<HTMLInputElement>("[name=illustrators]")!.placeholder,
+    ).toBe("");
+    fill(form, "audioLength", "8 h");
+    form.requestSubmit();
+    await settle();
+    expect(saved(calls)).toBeUndefined();
+  });
+});
+
+describe("Audiobook covers", () => {
+  const PRINT = "https://c.example/print.jpg";
+  const AUDIO = "https://c.example/audible.jpg";
+  const withAudible: ChapterBook = {
+    ...book,
+    coverUrl: PRINT,
+    editions: [
+      { ...book.editions[0]!, coverUrl: PRINT },
+      {
+        id: "e2",
+        format: "audible",
+        asin: "B002V1A0WE",
+        isbn13: null,
+        isbn10: null,
+        publisher: "Audible Studios",
+        pageCount: null,
+        publishedDate: "2015",
+        audioDurationSec: 37_800,
+        language: "en",
+        coverUrl: AUDIO,
+      },
+    ],
+  };
+
+  it("shows an Audible edition's cover square and the paperback's portrait", async () => {
+    const { ctx } = context(() => ({ work: withAudible }));
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    const rows = [...view.querySelectorAll(".result-list .result")];
+    const coverIn = (row: Element) => row.querySelector(".cover")!;
+    expect(coverIn(rows[0]!).classList).not.toContain("cover-square");
+    expect(coverIn(rows[1]!).classList).toContain("cover-square");
+    expect(coverIn(rows[1]!).getAttribute("src")).toBe(AUDIO);
+    // The book's own cover, the paperback's, stays portrait.
+    expect(view.querySelector(".work-head .cover")!.classList).not.toContain(
+      "cover-square",
+    );
+  });
+
+  it("previews the Audible edition square, and its cover in the form", async () => {
+    const { ctx } = context(() => ({ work: withAudible }));
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    await wait(160);
+    const cards = [...view.querySelectorAll(".pp-edition .pp-book-cover")];
+    expect(cards.map((c) => c.classList.contains("pp-cover-square"))).toEqual([
+      false,
+      true,
+    ]);
+    expect(view.querySelector(".pp-cover")!.classList).not.toContain(
+      "pp-cover-square",
+    );
+
+    const audible = view.querySelectorAll<HTMLElement>(
+      ".result-list .result",
+    )[1]!;
+    audible.querySelector<HTMLButtonElement>(".row-open")!.click();
+    const preview = audible.querySelector(".cover-preview")!;
+    expect(preview.classList).toContain("cover-preview-square");
+    const format = audible.querySelector<HTMLSelectElement>("[name=format]")!;
+    format.value = "paperback";
+    format.dispatchEvent(new Event("change"));
+    expect(preview.classList).not.toContain("cover-preview-square");
+  });
+
+  it("names an edition's language instead of showing its code", async () => {
+    const { ctx } = context(() => ({
+      work: {
+        ...book,
+        editions: [{ ...book.editions[0]!, language: "eng" }],
+      },
+    }));
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    const line = view.querySelector(
+      ".result-list .result .muted",
+    )!.textContent!;
+    expect(line).toContain("English");
+    expect(line.split(" · ")).not.toContain("eng");
+  });
+});
+
 describe("Published in parts", () => {
   const PART = "0193a000-0000-7000-8000-0000000000c1";
   const PART2 = "0193a000-0000-7000-8000-0000000000c2";
