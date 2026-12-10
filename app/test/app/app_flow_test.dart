@@ -80,6 +80,38 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('Back on another tab goes Home; inside a tab it steps back first', (tester) async {
+    tester.view.physicalSize = const Size(1080, 6000);
+    addTearDown(tester.view.reset);
+    final auth = FakeAuthRepository(initialUser: FakeAuthRepository.testUser);
+    await pumpChapterApp(tester, auth: auth);
+    await tester.tap(find.text('Start reading'));
+    await settle(tester);
+    // Home's greeting, e.g. "Good morning, Ada".
+    final home = find.textContaining(', Ada');
+
+    await tester.tap(find.text('Library'));
+    await settle(tester);
+    expect(find.text('Your library is empty'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('Your library is empty'), findsNothing);
+    expect(home, findsWidgets, reason: 'back on Home');
+
+    await tester.tap(find.text('Profile'));
+    await settle(tester);
+    await tester.tap(find.text('Connected services'));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('ada@chapter.test'), findsOneWidget, reason: 'back to Profile first');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('ada@chapter.test'), findsNothing);
+    expect(home, findsWidgets);
+    await unmountApp(tester);
+  });
+
   testWidgets('theme preference switches the app to dark mode', (tester) async {
     final auth = FakeAuthRepository(initialUser: FakeAuthRepository.testUser);
     await pumpChapterApp(tester, auth: auth);

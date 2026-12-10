@@ -43,6 +43,18 @@ class _ScaffoldWithNavState extends ConsumerState<ScaffoldWithNav> {
         });
       }
     }
+    // Back on another tab's first screen goes to Home rather than leaving
+    // the app; a tab's own pages pop first, as its navigator handles them.
+    return PopScope(
+      canPop: shell.currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) shell.goBranch(0);
+      },
+      child: _scaffold(l10n, shell),
+    );
+  }
+
+  Widget _scaffold(AppLocalizations l10n, StatefulNavigationShell shell) {
     return Scaffold(
       body: shell,
       bottomNavigationBar: Column(

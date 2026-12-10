@@ -593,6 +593,43 @@ void main() {
       expect(wished.single.status, ReadingStatus.none);
     });
 
+    test('a wish met by another record of the same book on the shelves is hidden', () async {
+      // Both catalogues list Fellowship whole and in parts, as separate records.
+      await phone.repo.add(
+        workId: 'w-part',
+        book: const BookSummary(
+          title: 'The Fellowship of the Ring: The Ring Sets Out',
+          authorNames: ['J.R.R. Tolkien'],
+        ),
+      );
+      await phone.repo.addToWishlist(
+        workId: 'w-whole',
+        book: const BookSummary(
+          title: 'The Fellowship of the Ring',
+          authorNames: ['J. R. R. Tolkien'],
+        ),
+      );
+      await phone.repo.addToWishlist(
+        workId: 'w-series',
+        book: const BookSummary(
+          title: 'The Fellowship of the Ring (The Lord of the Rings, #1)',
+          authorNames: ['J.R.R. Tolkien'],
+        ),
+      );
+      // Same title, another author: another book.
+      await phone.repo.addToWishlist(
+        workId: 'w-other',
+        book: const BookSummary(title: 'The Fellowship of the Ring', authorNames: ['Someone Else']),
+      );
+      final wished = await phone.repo.watchWishlist().first;
+      expect(wished.map((e) => e.workId), ['w-other']);
+
+      // Off the shelves again, the wishes are back.
+      await phone.repo.remove('w-part');
+      final again = await phone.repo.watchWishlist().first;
+      expect(again.map((e) => e.workId), containsAll(['w-whole', 'w-series']));
+    });
+
     test('adding a wished book to the library takes it off the wishlist', () async {
       await phone.repo.addToWishlist(workId: 'w1', book: book);
       expect(await phone.repo.add(workId: 'w1', book: book), AddResult.added);

@@ -142,6 +142,14 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-74 | 2026-12-07 | Catalog | An admin can use Chapter's own catalogue in their own app, with the existing one as fallback and a notice on books Chapter doesn't have. The setting is per admin and kept on the server (`admin_settings`), and the server applies it only with the `admin` claim, so readers can't reach the catalogue and no rules change is needed. A book already on the shelves from the existing catalogue isn't swapped for Chapter's copy. Reason: the owner's choice (2026-12-07): only their account, fall back with a warning. | docs/03 §13 |
 | TD-75 | 2026-12-10 | Progress | Each edition read in a read-through keeps its own position (its newest progress event), and the book's progress is the **furthest** of them, ties to the newest; before, it was simply the newest event in any edition. Saving progress in an edition makes it the active one, in the same write. A session starts from its edition's own position, or the furthest one if it's new to that edition. An edition removed with Remove edition (its `owned` set to false after it was added, told apart by the field clocks) no longer counts unless it's the one being read; its events stay. No schema, rules or sync change: events already carry `editionId`. Reason: your Continue reading design (2026-12-10): independent editions, the furthest shown everywhere. | docs/03 §4 |
 
+## Back goes Home, and a wished book already on the shelves (pre-phase record)
+
+- **Phase:** UI follow-up on `claude/continue-reading-redesign-e29b90` (PR MatrimPathak/chapter#33). **Status: COMPLETED, in review** on `claude/back-home-wishlist` from `main` at `14fc752`. Working tree clean at start (`25010d2`); nothing staged.
+- **Objectives (your requests, 2026-12-10):** (1) Home stays the default tab, and Back on another tab's first screen goes to Home instead of closing the app. (2) Find why *The Fellowship of the Ring* is on the wishlist and in the library at once, and fix it.
+- **Findings:** the app already opens on Home. The wishlist hides a book only when the same catalogue record (`workId`) is on the shelves; Fellowship exists as several records (e.g. Book 2 of the Seven Book Edition), so a wished record and a shelved record of the same book both show.
+- **Acceptance criteria:** Back on Library, Discover, Reading or Profile's first screen opens Home; inside a tab Back still steps back through that tab first; on Home, Back leaves the app as before. Wishlist behaviour per your decision. Tests for both; analyze, format and the affected tests pass.
+- **Risks:** the shell's Back handling must not swallow Back inside a tab's own pages or sheets; matching books across records by title and author can join two different books with the same name.
+
 ## Continue reading and Update progress redesign (pre-phase record)
 
 - **Phase:** UI follow-up to Phase 4 (reading progress) and Home. **Status: COMPLETED, in review** (see history) on `claude/continue-reading-redesign-e29b90` from `main` at `b342d32`. Working tree clean at start; nothing staged.
@@ -949,6 +957,15 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-10 — Back goes Home, and a wished book already on the shelves (COMPLETED, in review)
+
+- **Built:** Back on the first screen of Library, Discover, Reading or Profile now opens Home (a `PopScope` on the tab shell); inside a tab Back still steps back through that tab first, and on Home it leaves the app as before. The app already opened on Home.
+- **Wishlist:** *The Fellowship of the Ring* was wished as the whole book while the shelves held *The Fellowship of the Ring: The Ring Sets Out*, Book 1 of the Seven Book Edition. Hardcover and Chapter's catalogue both list it whole and in parts as separate records, and the wishlist hid a wish only for the same record. A wish is now also hidden while a book with the same main title (before any subtitle; case, punctuation, accents and a bracketed series ignored) and first author is on the shelves, the rule imports already use (`sameBookKey`). Nothing is deleted: the wish returns if that book leaves the shelves. Your choice: hide it.
+- **Files:** `scaffold_with_nav.dart`, `lww_library_repository.dart` (`watchWishlist`, `sameBookKey`), `app_flow_test.dart`, `lww_library_repository_test.dart`.
+- **Verification:** `dart format` and `flutter analyze` clean; full `flutter test` 910 passed, 24 skipped. Installed on the Samsung: the wishlist shows only The Graham Effect, and Back on Discover opened Home.
+- **Known limitation:** two different books with the same main title and first author are treated as one for the wishlist (e.g. different volumes sharing a lead title).
+- **Git:** approved 2026-12-10 ("Yes, new PR"; PR #33 was already merged as `14fc752`): committed on `claude/back-home-wishlist` from `main`, pushed, PR opened to `main`. Merge NOT GRANTED.
 
 ### 2026-12-10 — Continue reading and Update progress redesign (COMPLETED, in review)
 
