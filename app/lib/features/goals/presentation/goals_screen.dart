@@ -86,7 +86,16 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
         onPressed: () => unawaited(_showGoalSheet(context, ref)),
       ),
       body: !loaded
-          ? LoadingState(label: l10n.loading)
+          ? SkeletonScreen(
+              label: l10n.loading,
+              padding: const EdgeInsets.fromLTRB(
+                ChapterSpacing.gutter,
+                ChapterSpacing.sm,
+                ChapterSpacing.gutter,
+                0,
+              ),
+              children: const [GoalCardSkeleton(), GoalCardSkeleton(), GoalCardSkeleton()],
+            )
           : goals.isEmpty
           ? EmptyState(
               icon: Icons.flag_outlined,
@@ -168,6 +177,48 @@ class GoalCard extends ConsumerWidget {
                 details,
                 const SizedBox(height: ChapterSpacing.sm),
                 ChapterProgressBar(fraction: progress.fraction, semanticLabel: '$value, $period'),
+              ],
+            ),
+    );
+    return compact
+        ? card
+        : Padding(
+            padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+            child: card,
+          );
+  }
+}
+
+/// A [GoalCard] while it loads.
+class GoalCardSkeleton extends StatelessWidget {
+  const GoalCardSkeleton({this.compact = false, super.key});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SkeletonText(style: context.textTheme.headlineSmall, widthFactor: 0.6),
+        SkeletonText(style: context.textTheme.bodySmall, widthFactor: 0.4),
+      ],
+    );
+    final card = ChapterCard(
+      child: compact
+          ? Row(
+              children: [
+                const LoadingSkeleton(width: 56, height: 56, radius: 28),
+                const SizedBox(width: ChapterSpacing.lg),
+                Expanded(child: details),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                details,
+                const SizedBox(height: ChapterSpacing.sm),
+                const LoadingSkeleton(height: 6, radius: ChapterRadius.pill),
               ],
             ),
     );

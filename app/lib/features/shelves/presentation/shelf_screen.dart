@@ -234,7 +234,7 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
           ),
           Expanded(
             child: loading
-                ? LoadingState(label: l10n.loading)
+                ? LibraryBookListSkeleton(grid: grid)
                 : LibraryBookList(
                     items: shown,
                     grid: grid,

@@ -111,7 +111,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           Expanded(
             child: switch (state) {
               SearchState(hasQuery: false) => _IdleView(onQuery: _useQuery),
-              SearchState(status: SearchStatus.loading) => LoadingState(label: l10n.loading),
+              SearchState(status: SearchStatus.loading) => SkeletonScreen(
+                key: const Key('search-loading'),
+                label: l10n.loading,
+                padding: EdgeInsets.zero,
+                children: [for (var i = 0; i < 6; i++) const _ResultSkeleton()],
+              ),
               SearchState(status: SearchStatus.error) => ErrorState(
                 message: l10n.searchErrorBody,
                 retryLabel: l10n.retry,
@@ -251,10 +256,14 @@ class _IdleView extends ConsumerWidget {
         ],
         if (trending.isLoading && trendingBooks.isEmpty) ...[
           _SectionHeader(title: l10n.searchTrending),
-          const Padding(
+          const SkeletonPulse(
             key: Key('trending-loading'),
-            padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-            child: SkeletonCoverRow(coverWidth: 104),
+            child: SizedBox(
+              height: 260,
+              child: SkeletonGridRow(
+                padding: EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+              ),
+            ),
           ),
         ],
         if (trendingBooks.isNotEmpty) ...[
@@ -349,14 +358,7 @@ class _Results extends ConsumerWidget {
         }
         if (i >= state.results.length) {
           // More results on their way: one more row, still loading.
-          return const Padding(
-            key: Key('search-more-loading'),
-            padding: EdgeInsets.symmetric(
-              horizontal: ChapterSpacing.gutter,
-              vertical: ChapterSpacing.md,
-            ),
-            child: SkeletonPulse(child: SkeletonBookTile()),
-          );
+          return const SkeletonPulse(key: Key('search-more-loading'), child: _ResultSkeleton());
         }
         final book = state.results[i];
         return Padding(
@@ -453,6 +455,25 @@ class _SectionHeader extends StatelessWidget {
         ),
         ?action,
       ],
+    ),
+  );
+}
+
+/// A search result while it loads: the same card, cover and lines.
+class _ResultSkeleton extends StatelessWidget {
+  const _ResultSkeleton();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.fromLTRB(
+      ChapterSpacing.gutter,
+      ChapterSpacing.sm,
+      ChapterSpacing.gutter,
+      ChapterSpacing.xs,
+    ),
+    child: ChapterCard(
+      padding: EdgeInsets.zero,
+      child: SkeletonListTile(padding: EdgeInsets.all(ChapterSpacing.lg), meta: true),
     ),
   );
 }

@@ -113,7 +113,23 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
             child: RefreshIndicator(
               onRefresh: () async => refreshChapterCatalogue(ref),
               child: rows.when(
-                loading: () => const SkeletonList(),
+                loading: () => SkeletonScreen(
+                  label: l10n.loading,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (var i = 0; i < 6; i++)
+                      switch (widget.kind) {
+                        ChapterKind.books => const SkeletonListTile(
+                          meta: true,
+                          trailing: Icon(Icons.chevron_right, color: Colors.transparent),
+                        ),
+                        ChapterKind.authors || ChapterKind.series => const SkeletonListRow(
+                          leading: true,
+                          titleFactor: 0.5,
+                        ),
+                      },
+                  ],
+                ),
                 error: (e, _) => ErrorState(
                   message: remoteMessage(l10n, e),
                   retryLabel: l10n.retry,
@@ -212,7 +228,7 @@ class ChapterBookScreen extends ConsumerWidget {
         .when(
           loading: () => Scaffold(
             appBar: AppBar(title: Text(title)),
-            body: LoadingState(label: l10n.loading),
+            body: SkeletonForm(label: l10n.loading),
           ),
           error: (e, _) => Scaffold(
             appBar: AppBar(title: Text(title)),

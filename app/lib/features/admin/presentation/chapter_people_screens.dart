@@ -40,7 +40,7 @@ class ChapterAuthorScreen extends ConsumerWidget {
         .when(
           loading: () => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditAuthor)),
-            body: LoadingState(label: l10n.loading),
+            body: SkeletonForm(label: l10n.loading),
           ),
           error: (e, _) => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditAuthor)),
@@ -292,7 +292,7 @@ class ChapterSeriesScreen extends ConsumerWidget {
         .when(
           loading: () => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditSeries)),
-            body: LoadingState(label: l10n.loading),
+            body: SkeletonForm(label: l10n.loading),
           ),
           error: (e, _) => Scaffold(
             appBar: AppBar(title: Text(l10n.adminEditSeries)),

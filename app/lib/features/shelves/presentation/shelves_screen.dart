@@ -92,20 +92,16 @@ class ShelvesScreen extends ConsumerWidget {
     if (!shelvesAsync.hasValue || !linksAsync.hasValue || !allAsync.hasValue) {
       return Scaffold(
         appBar: appBar ?? AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
-        body: Semantics(
+        body: SkeletonScreen(
+          key: const Key('shelves-loading'),
           label: l10n.loading,
-          child: const SingleChildScrollView(
-            key: Key('shelves-loading'),
-            physics: NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.all(ChapterSpacing.gutter),
-            child: Column(
-              children: [
-                SkeletonCardRow(height: 150),
-                SizedBox(height: ChapterSpacing.xl),
-                SkeletonCardRow(height: 150),
-              ],
-            ),
+          padding: const EdgeInsets.fromLTRB(
+            ChapterSpacing.gutter,
+            ChapterSpacing.md,
+            ChapterSpacing.gutter,
+            0,
           ),
+          children: [for (var i = 0; i < 3; i++) const _ShelfSectionSkeleton()],
         ),
       );
     }
@@ -217,6 +213,40 @@ class _ShelfSection extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A [_ShelfSection] while it loads: name, count, View all and its books.
+class _ShelfSectionSkeleton extends StatelessWidget {
+  const _ShelfSectionSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: ChapterSpacing.xl),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonText(style: context.textTheme.headlineSmall, width: 150),
+                  SkeletonText(style: context.textTheme.bodySmall, width: 64),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: ChapterSizes.minTouchTarget,
+              child: Center(child: SkeletonText(style: context.textTheme.labelLarge, width: 56)),
+            ),
+          ],
+        ),
+        const SizedBox(height: ChapterSpacing.sm),
+        const SkeletonGridRow(),
+      ],
+    ),
+  );
 }
 
 /// Stands in for the book row on an empty shelf, and opens Add books.

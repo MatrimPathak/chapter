@@ -999,10 +999,29 @@ Future<void> showChooseCoverSheet(
             ? ref.watch(coverListProvider(work.id))
             : const AsyncData<CoverList?>(null);
         if (!fetched.hasValue) {
-          return const Padding(
-            key: Key('cover-choices-loading'),
-            padding: EdgeInsets.all(ChapterSpacing.xl),
-            child: SkeletonCoverGrid(),
+          // The choices' own cards: a cover in a BookChoiceCard, its label under it.
+          return SkeletonPulse(
+            key: const Key('cover-choices-loading'),
+            child: Wrap(
+              spacing: ChapterSpacing.sm,
+              runSpacing: ChapterSpacing.md,
+              children: [
+                for (var i = 0; i < 6; i++)
+                  const SizedBox(
+                    width: 104,
+                    child: Align(
+                      alignment: AlignmentDirectional.topStart,
+                      child: SizedBox(
+                        width: 100,
+                        child: Padding(
+                          padding: EdgeInsets.all(ChapterSpacing.xs + 2),
+                          child: SkeletonGridCard(coverWidth: 88, author: false),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
         }
         final list = fetched.value;
@@ -1619,6 +1638,46 @@ class _ProgressFormState extends State<ProgressForm> {
     }
     widget.onSubmit(pos);
   }
+}
+
+/// A [ProgressForm] while its edition loads: the mode switch, the field,
+/// the steppers, the slider and Save.
+class ProgressFormSkeleton extends StatelessWidget {
+  const ProgressFormSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(
+        height: ChapterSizes.minTouchTarget,
+        child: Center(child: LoadingSkeleton(height: 40, radius: ChapterRadius.pill)),
+      ),
+      const SizedBox(height: ChapterSpacing.lg),
+      const SkeletonTextField(),
+      // The field's helper line.
+      Padding(
+        padding: const EdgeInsets.fromLTRB(ChapterSpacing.lg, ChapterSpacing.xs, 0, 0),
+        child: SkeletonText(style: context.textTheme.bodySmall, widthFactor: 0.5),
+      ),
+      const SizedBox(height: ChapterSpacing.md),
+      Row(
+        children: [
+          for (var i = 0; i < 4; i++) ...[
+            if (i > 0) const SizedBox(width: ChapterSpacing.xs),
+            const Expanded(child: SkeletonButton()),
+          ],
+        ],
+      ),
+      const SizedBox(height: ChapterSpacing.sm),
+      const SizedBox(
+        height: ChapterSizes.minTouchTarget,
+        child: Center(child: LoadingSkeleton(height: 4, radius: ChapterRadius.pill)),
+      ),
+      const SizedBox(height: ChapterSpacing.sm),
+      const SkeletonButton(),
+    ],
+  );
 }
 
 // ─── Book detail section ───

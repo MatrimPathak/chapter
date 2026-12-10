@@ -70,11 +70,31 @@ class BookNotesSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final notes = ref.watch(bookNotesProvider(entry.workId)).value ?? const <Note>[];
+    final notesAsync = ref.watch(bookNotesProvider(entry.workId));
+    final notes = notesAsync.value ?? const <Note>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Heading(l10n.notesTitle),
+        // A note's place held while they load, so Add note doesn't jump.
+        if (!notesAsync.hasValue)
+          SkeletonPulse(
+            key: const Key('book-notes-loading'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.sm),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonText(style: context.textTheme.bodyMedium, widthFactor: 0.8),
+                    SkeletonText(style: context.textTheme.bodySmall, widthFactor: 0.3),
+                  ],
+                ),
+              ),
+            ),
+          ),
         for (final n in notes) _NoteTile(note: n),
         Align(
           alignment: AlignmentDirectional.centerStart,

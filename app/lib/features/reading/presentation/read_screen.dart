@@ -66,7 +66,7 @@ class _ReadScreenState extends ConsumerState<ReadScreen> {
               ),
             )
           else if (!shelfAsync.hasValue)
-            const SkeletonCardRow(key: Key('read-loading'), header: false, height: 160)
+            const _ReadSkeleton(key: Key('read-loading'))
           else if (candidates.isEmpty)
             EmptyState(
               icon: Icons.hourglass_empty_rounded,
@@ -191,6 +191,54 @@ class _ReadScreenState extends ConsumerState<ReadScreen> {
     );
     if (value != null && mounted) setState(() => _minutes = value);
   }
+}
+
+/// The picker while the library loads: the books, the durations, focus mode
+/// and Start, each where it will be.
+class _ReadSkeleton extends StatelessWidget {
+  const _ReadSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => SkeletonPulse(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SkeletonSectionHeader(),
+        const SizedBox(height: ChapterSpacing.sm),
+        SizedBox(
+          height: bookRowHeight(context),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const NeverScrollableScrollPhysics(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < 4; i++) ...[
+                  if (i > 0) const SizedBox(width: ChapterSpacing.sm),
+                  // A BookChoiceCard's border and padding around the card.
+                  const SizedBox(
+                    width: 120,
+                    child: Padding(
+                      padding: EdgeInsets.all(ChapterSpacing.xs + 2),
+                      child: Align(alignment: Alignment.topLeft, child: SkeletonGridCard()),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: ChapterSpacing.xl),
+        const SkeletonSectionHeader(width: 120),
+        const SizedBox(height: ChapterSpacing.sm),
+        SkeletonChips(count: ReadScreen.presets.length + 1),
+        const SizedBox(height: ChapterSpacing.lg),
+        const ChapterCard(padding: EdgeInsets.zero, child: SkeletonListRow(trailing: true)),
+        const SizedBox(height: ChapterSpacing.lg),
+        const SkeletonButton(),
+      ],
+    ),
+  );
 }
 
 /// Owns its text controller, so it is disposed only after the dialog's

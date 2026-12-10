@@ -143,8 +143,12 @@ class FakeCatalogRepository implements CatalogRepository {
   /// Series by id, for tests with more than one; falls back to [series].
   final seriesById = <String, CatalogSeries>{};
 
+  /// When set, getSeries waits for it: the series stay loading until then.
+  Completer<void>? seriesGate;
+
   @override
   Future<Result<CatalogSeries>> getSeries(String seriesId) async {
+    if (seriesGate case final gate?) await gate.future;
     if (seriesFailures > 0) {
       seriesFailures--;
       return const Result.err(NetworkFailure('busy'));

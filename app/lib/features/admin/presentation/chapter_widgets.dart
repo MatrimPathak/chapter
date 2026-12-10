@@ -340,7 +340,17 @@ class _RecordPickerState extends ConsumerState<_RecordPicker> {
         ),
         const SizedBox(height: ChapterSpacing.sm),
         ...results.when(
-          loading: () => const [LinearProgressIndicator()],
+          loading: () => [
+            SkeletonPulse(
+              key: const Key('pick-loading'),
+              child: Column(
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    const SkeletonListRow(leading: true, horizontalPadding: 0, titleFactor: 0.5),
+                ],
+              ),
+            ),
+          ],
           error: (_, _) => [Text(l10n.genericError)],
           data: (list) => [
             for (final (record: r, :detail) in list)

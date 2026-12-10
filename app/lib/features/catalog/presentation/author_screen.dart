@@ -33,7 +33,7 @@ class AuthorScreen extends ConsumerWidget {
         appBar: AppBar(),
         body: author.when(
           data: (a) => _AuthorView(author: a),
-          loading: () => LoadingState(label: l10n.loading),
+          loading: () => const _AuthorSkeleton(),
           error: (error, _) => ErrorState(
             message: catalogErrorMessage(l10n, error),
             retryLabel: l10n.retry,
@@ -153,6 +153,43 @@ class _AuthorView extends ConsumerWidget {
             },
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// The author page while it loads: photo, name, dates, bio, then their books.
+class _AuthorSkeleton extends StatelessWidget {
+  const _AuthorSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    return SkeletonScreen(
+      label: AppLocalizations.of(context).loading,
+      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+      children: [
+        const Center(child: LoadingSkeleton(width: 128, height: 128, radius: 64)),
+        const SizedBox(height: ChapterSpacing.lg),
+        Center(child: SkeletonText(style: text.displayMedium, width: 220)),
+        Center(child: SkeletonText(style: text.bodySmall, width: 120)),
+        const SizedBox(height: ChapterSpacing.lg),
+        ChapterCard(child: SkeletonText(style: text.bodyLarge, lines: 4)),
+        const Padding(
+          padding: EdgeInsets.only(top: ChapterSpacing.xl, bottom: ChapterSpacing.md),
+          child: SkeletonSectionHeader(width: 120),
+        ),
+        for (var i = 0; i < 4; i++) ...[
+          if (i > 0) const SizedBox(height: ChapterSpacing.md),
+          const ChapterCard(
+            padding: EdgeInsets.zero,
+            child: SkeletonListTile(
+              padding: EdgeInsets.all(ChapterSpacing.lg),
+              author: false,
+              meta: true,
+            ),
+          ),
+        ],
       ],
     );
   }

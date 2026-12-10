@@ -390,7 +390,26 @@ class _PlaylistListState extends ConsumerState<SpotifyPlaylistList> {
         if (snapshot.hasError) return Text(l10n.spotifyPlaylistsFailed);
         final playlists = snapshot.data;
         if (playlists == null) {
-          return const SkeletonList(count: 3);
+          // ListTiles with their 48 square artwork, as the list will have.
+          return SkeletonPulse(
+            child: Column(
+              children: [
+                for (var i = 0; i < 3; i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.sm),
+                    child: Row(
+                      children: [
+                        const LoadingSkeleton(width: 48, height: 48, radius: ChapterSpacing.xs),
+                        const SizedBox(width: ChapterSpacing.lg),
+                        Expanded(
+                          child: SkeletonText(style: context.textTheme.bodyLarge, widthFactor: 0.6),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
         }
         if (playlists.isEmpty) return Text(l10n.spotifyPlaylistsEmpty);
         return ConstrainedBox(
