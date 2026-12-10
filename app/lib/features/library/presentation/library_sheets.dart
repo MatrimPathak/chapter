@@ -9,6 +9,7 @@ import '../../../app/analytics.dart';
 import '../../../app/providers.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/domain/book_language.dart';
 import '../../catalog/domain/catalog_covers.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../integrations/domain/integration.dart';
@@ -297,6 +298,11 @@ class _AddFormState extends ConsumerState<_AddForm> {
                             if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
                           ].join(' · '),
                           coverUrl: e.coverUrl ?? widget.work.coverUrl,
+                          squareCover: coverIsSquare(
+                            widget.work,
+                            format: e.format,
+                            url: e.coverUrl ?? widget.work.coverUrl,
+                          ),
                         ),
                       ),
                       // The whole ISBN or ASIN, shrunk to fit rather than cut off:
@@ -940,6 +946,9 @@ Future<void> showEditionPicker(
         separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.sm),
         itemBuilder: (_, i) {
           final e = choices[i];
+          final cover = work.chapterId != null
+              ? editionFromChapter(e, work).coverUrl
+              : e.coverUrl ?? work.coverUrl;
           return BookChoiceCard(
             key: ValueKey('change-edition-${e.editionId}'),
             selected: e.editionId == entry.activeEditionId,
@@ -952,9 +961,8 @@ Future<void> showEditionPicker(
                   if (e.pageCount != null) l10n.bookPages(e.pageCount!),
                   if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
                 ].join(' · '),
-                coverUrl: work.chapterId != null
-                    ? editionFromChapter(e, work).coverUrl
-                    : e.coverUrl ?? work.coverUrl,
+                coverUrl: cover,
+                squareCover: coverIsSquare(work, format: e.format, url: cover),
               ),
             ),
           );
@@ -989,7 +997,7 @@ Future<void> showChooseCoverSheet(
     _formatName(c.format),
     ?c.publisher,
     ?RegExp(r'\d{4}').firstMatch(c.publishedDate ?? '')?.group(0),
-    ?c.language?.toUpperCase(),
+    ?languageName(c.language),
   ].join(' · ');
   final picked = await showChapterSheet<String>(
     context: context,
@@ -2006,6 +2014,7 @@ class _AddEditionFormState extends ConsumerState<_AddEditionForm> {
                       ?year,
                     ].join(' · '),
                     coverUrl: e.coverUrl,
+                    squareCover: hasSquareCover(_format),
                   ),
                 ),
               );

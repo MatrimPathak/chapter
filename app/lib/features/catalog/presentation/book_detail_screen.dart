@@ -174,6 +174,13 @@ CatalogEdition? _editionAtFirst(CatalogWork work) {
       : work.editions.where((e) => e.coverUrl == work.coverUrl).firstOrNull ?? fallback;
 }
 
+/// The width of a square (audiobook) cover in the header: about the area of
+/// the 176-wide portrait cover.
+const double _squareCoverWidth = 216;
+
+/// [BookGridCard]'s default cover width, as Your editions shows them.
+const double _editionCoverWidth = 104;
+
 class _WorkView extends ConsumerWidget {
   const _WorkView({
     required this.work,
@@ -231,11 +238,21 @@ class _WorkView extends ConsumerWidget {
       ),
       children: [
         Center(
-          child: BookCover(
-            title: work.title,
-            author: work.authors.firstOrNull?.name,
-            imageUrl: chosen?.coverUrl ?? work.coverUrl,
-            width: 176,
+          child: Builder(
+            builder: (context) {
+              final url = chosen?.coverUrl ?? work.coverUrl;
+              final square = coverIsSquare(work, format: edition?.format, url: url);
+              return BookCover(
+                key: Key(square ? 'book-cover-square' : 'book-cover-portrait'),
+                title: work.title,
+                author: work.authors.firstOrNull?.name,
+                imageUrl: url,
+                // About the same area as the 176 × 264 portrait cover, so the
+                // header keeps its weight and the title stays where it was.
+                width: square ? _squareCoverWidth : 176,
+                square: square,
+              );
+            },
           ),
         ),
         const SizedBox(height: ChapterSpacing.xl),
@@ -423,6 +440,10 @@ class _WorkView extends ConsumerWidget {
                 separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.lg),
                 itemBuilder: (context, i) {
                   final e = owned[i];
+                  final cover = work.chapterId != null
+                      ? editionFromChapter(e, work).coverUrl
+                      : e.coverUrl ?? work.coverUrl;
+                  final square = coverIsSquare(work, format: e.format, url: cover);
                   return Stack(
                     key: ValueKey('owned-edition-${e.editionId}'),
                     children: [
@@ -433,13 +454,17 @@ class _WorkView extends ConsumerWidget {
                             if (e.pageCount != null) l10n.bookPages(e.pageCount!),
                             if (e.audioDurationSec != null) formatDuration(e.audioDurationSec!),
                           ].join(' · '),
-                          coverUrl: work.chapterId != null
-                              ? editionFromChapter(e, work).coverUrl
-                              : e.coverUrl ?? work.coverUrl,
+                          coverUrl: cover,
+                          squareCover: square,
                         ),
                       ),
                       PositionedDirectional(
-                        top: 0,
+                        // On the cover: a square one sits lower, on the
+                        // portrait covers' bottom line.
+                        top: square
+                            ? _editionCoverWidth / ChapterSizes.coverAspectRatio -
+                                  _editionCoverWidth
+                            : 0,
                         end: 0,
                         child: IconButton.filledTonal(
                           icon: const Icon(Icons.remove),

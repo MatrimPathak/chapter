@@ -488,7 +488,9 @@ FormOutcome buildEditionFields(EditionDraft now, {EditionDraft? before, bool tra
 /// Edition 1 shows the book's for these when left empty.
 const editionBookKeys = {'title', 'subtitle', 'coverUrl', 'publishedDate', 'language'};
 
-/// Other new editions show Edition 1's for these when left empty.
+/// Other new editions show Edition 1's for these when left empty. The
+/// illustrations come along too (not to an audiobook), as a new edition
+/// usually has the same ones.
 const editionFirstKeys = {
   'title',
   'subtitle',
@@ -497,6 +499,7 @@ const editionFirstKeys = {
   'publisher',
   'pageCount',
   'language',
+  'illustrators',
 };
 
 String _get(EditionDraft d, String key) => switch (key) {
@@ -507,6 +510,7 @@ String _get(EditionDraft d, String key) => switch (key) {
   'publisher' => d.publisher,
   'pageCount' => d.pageCount,
   'language' => d.language,
+  'illustrators' => d.illustrators,
   _ => '',
 };
 
@@ -518,6 +522,7 @@ EditionDraft _with(EditionDraft d, String key, String v) => switch (key) {
   'publisher' => d.copyWith(publisher: v),
   'pageCount' => d.copyWith(pageCount: v),
   'language' => d.copyWith(language: v),
+  'illustrators' => d.copyWith(illustrators: v),
   _ => d,
 };
 
@@ -546,9 +551,19 @@ EditionDraft bookAsEdition(BookDraft b) => EditionDraft(
   if (!isTranslation(language, base.language)) {
     return (base: base, keys: keys, translated: translated);
   }
+  // The illustrations are the same in any language, so they still come along.
+  final illustrators = keys.contains('illustrators');
   return translated
-      ? (base: EditionDraft(coverUrl: book.coverUrl), keys: const {'coverUrl'}, translated: true)
-      : (base: book, keys: keys.intersection(editionBookKeys), translated: false);
+      ? (
+          base: EditionDraft(coverUrl: book.coverUrl, illustrators: base.illustrators),
+          keys: {'coverUrl', if (illustrators) 'illustrators'},
+          translated: true,
+        )
+      : (
+          base: book.copyWith(illustrators: base.illustrators),
+          keys: keys.intersection({...editionBookKeys, 'illustrators'}),
+          translated: false,
+        );
 }
 
 /// [d]'s fields to send once its empty ones take what they show (see
@@ -579,6 +594,8 @@ EditionDraft withFallbacks(EditionDraft d, EditionDraft base, Set<String> keys) 
   for (final k in keys) {
     // Pages typed before the base became an audiobook don't count.
     if (k == 'pageCount' && base.isAudio) continue;
+    // An audiobook has no illustrations.
+    if (k == 'illustrators' && d.isAudio) continue;
     if (_get(d, k).trim().isEmpty) d = _with(d, k, _get(base, k));
   }
   if (d.description.trim().isEmpty) d = d.copyWith(description: base.description);
@@ -634,6 +651,8 @@ EditionDraft mainEditionBase(ChapterBook b) {
   final book = savedBookAsEdition(b);
   if (lead == null) return book;
   final draft = EditionDraft(
+    // Not a field it passes on: it says what shape its cover is.
+    format: lead.format,
     title: lead.title ?? '',
     subtitle: lead.subtitle ?? '',
     coverUrl: lead.coverUrl ?? '',
@@ -641,6 +660,7 @@ EditionDraft mainEditionBase(ChapterBook b) {
     publisher: lead.publisher ?? '',
     pageCount: lead.pageCount?.toString() ?? '',
     language: lead.language ?? '',
+    illustrators: lead.people(ContributorRole.illustrator).join(', '),
     description: lead.description ?? '',
   );
   final from = editionSource(

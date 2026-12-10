@@ -135,7 +135,7 @@ void main() {
     // One tile per distinct cover: the shared US one once, then the UK one.
     expect(find.byKey(const ValueKey('cover-$_us')), findsOneWidget);
     expect(find.byKey(const ValueKey('cover-$_uk')), findsOneWidget);
-    expect(find.textContaining('Penguin UK · 2022 · ENG'), findsWidgets);
+    expect(find.textContaining('Penguin UK · 2022 · English'), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey('cover-$_uk')));
     await settle(tester);
@@ -175,7 +175,7 @@ void main() {
     await tester.tap(find.byKey(const Key('book-change-cover')));
     await settle(tester);
     expect(find.byKey(const ValueKey('cover-$other')), findsOneWidget);
-    expect(find.textContaining('Bloom Books · 2023 · ENG'), findsWidgets);
+    expect(find.textContaining('Bloom Books · 2023 · English'), findsWidgets);
     expect(find.byKey(const Key('cover-choices-partial')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('cover-$other')));
     await settle(tester);

@@ -1,4 +1,4 @@
-import { usesAsin } from "../chapterForms";
+import { coverIsSquare, usesAsin } from "../chapterForms";
 import { h, replace } from "../dom";
 import { languageName, subtitleMatchesLanguage } from "../languages";
 import { isEmptyDoc, plainText } from "../rich";
@@ -239,7 +239,11 @@ function page(
       { class: "pp-body" },
       h(
         "div",
-        { class: "pp-cover" },
+        {
+          class: coverIsSquare(d.editions, d.coverUrl, e?.format, cover)
+            ? "pp-cover pp-cover-square"
+            : "pp-cover",
+        },
         cover
           ? h("img", { src: cover, alt: "", referrerpolicy: "no-referrer" })
           : monogram(title, d.authors[0]),
@@ -335,7 +339,7 @@ function page(
         h(
           "div",
           { class: "pp-shelf pp-editions" },
-          d.editions.map((x) => editionCard(x, title, cover)),
+          d.editions.map((x) => editionCard(x, title, cover, d)),
         ),
       ],
     ),
@@ -397,9 +401,11 @@ function editionCard(
   e: PreviewEdition,
   bookTitle: string,
   bookCover: string,
+  d: PreviewData,
 ): HTMLElement {
   const own = e.coverUrl.trim();
   const url = own.startsWith("https://") ? own : bookCover;
+  const square = coverIsSquare(d.editions, d.coverUrl, e.format, url);
   const name = [formatName(e.format) || "Edition", e.publisher.trim()]
     .filter(Boolean)
     .join(" · ");
@@ -415,7 +421,7 @@ function editionCard(
     { class: "pp-edition" },
     h(
       "div",
-      { class: "pp-book-cover" },
+      { class: square ? "pp-book-cover pp-cover-square" : "pp-book-cover" },
       url
         ? h("img", { src: url, alt: "", referrerpolicy: "no-referrer" })
         : monogram(bookTitle, undefined),

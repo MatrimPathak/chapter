@@ -250,6 +250,15 @@ function canonical(code: string): string | null {
   return THREE_LETTER[c] ?? (c === "english" ? "en" : null);
 }
 
+/**
+ * The 2-letter code for a 2- or 3-letter code or "english" ("en" for "eng"),
+ * so one language is offered once; a code it doesn't know as given, trimmed.
+ */
+export function languageCode(code: string | null | undefined): string {
+  const c = code?.trim() ?? "";
+  return c ? (canonical(c) ?? c) : "";
+}
+
 /** "English" for "en" or "eng"; a code it doesn't know as given. */
 export function languageName(code: string | null | undefined): string {
   const c = code?.trim() ?? "";

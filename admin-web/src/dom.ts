@@ -48,15 +48,20 @@ export function replace(el: Element, ...children: (Child | Child[])[]): void {
   append(el, children);
 }
 
-/** A cover image, or a plain block when there's no https cover. */
+/**
+ * A cover image, or a plain block when there's no https cover. 2:3, or 1:1
+ * when [square] (an audiobook's).
+ */
 export function cover(
   url: string | null,
   title: string,
   size = "md",
+  square = false,
 ): HTMLElement {
+  const shape = square ? " cover-square" : "";
   if (url?.startsWith("https://")) {
     return h("img", {
-      class: `cover cover-${size}`,
+      class: `cover cover-${size}${shape}`,
       src: url,
       alt: `Cover of ${title}`,
       loading: "lazy",
@@ -64,7 +69,7 @@ export function cover(
     });
   }
   return h("div", {
-    class: `cover cover-${size} cover-empty`,
+    class: `cover cover-${size}${shape} cover-empty`,
     "aria-hidden": "true",
   });
 }
