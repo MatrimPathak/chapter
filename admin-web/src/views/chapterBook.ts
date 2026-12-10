@@ -1737,6 +1737,8 @@ function editionForm(
       publisher: lead?.publisher ?? "",
       pageCount: lead?.pageCount ? String(lead.pageCount) : "",
       language: lead?.language || original,
+      // Not a field it fills in: it says what shape its cover is.
+      format: lead?.format ?? "",
       illustrators: (lead?.contributors ?? [])
         .filter((c) => c.role === "illustrator")
         .map((c) => c.name)

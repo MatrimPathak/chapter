@@ -1002,6 +1002,31 @@ describe("Audiobook covers", () => {
     expect(preview.classList).not.toContain("cover-preview-square");
   });
 
+  it("previews a new edition with an audiobook main edition's cover square", async () => {
+    const audioFirst: ChapterBook = {
+      ...withAudible,
+      defaultEditionId: "e2",
+    };
+    const { ctx } = context(() => ({ work: audioFirst }));
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    [...view.querySelectorAll("button")]
+      .find((b) => b.textContent === "Add an edition")!
+      .click();
+    const form = view.querySelector<HTMLFormElement>(".edition-form")!;
+    const select = form.querySelector<HTMLSelectElement>("[name=format]")!;
+    select.value = "hardcover";
+    select.dispatchEvent(new Event("change"));
+    // Nothing typed: it shows the Audible edition's cover, square.
+    expect(
+      form.querySelector<HTMLInputElement>("[name=coverUrl]")!.placeholder,
+    ).toBe(AUDIO);
+    expect(form.querySelector(".cover-preview")!.classList).toContain(
+      "cover-preview-square",
+    );
+  });
+
   it("names an edition's language instead of showing its code", async () => {
     const { ctx } = context(() => ({
       work: {

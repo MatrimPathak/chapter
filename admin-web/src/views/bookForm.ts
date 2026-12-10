@@ -154,18 +154,18 @@ export function bookForm(
     } = {},
   ) => {
     const id = `f-${f}`;
-    const control = opts.multiline
-      ? h("textarea", { id, name: f, rows: 6 })
-      : f === "language"
-        ? languageSelect(id, initial.language)
-        : h("input", {
-            id,
-            name: f,
-            type: opts.type ?? "text",
-            inputmode: opts.inputmode,
-            required: opts.required,
-            autocomplete: "off",
-          });
+    let control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    if (opts.multiline) control = h("textarea", { id, name: f, rows: 6 });
+    else if (f === "language") control = languageSelect(id, initial.language);
+    else
+      control = h("input", {
+        id,
+        name: f,
+        type: opts.type ?? "text",
+        inputmode: opts.inputmode,
+        required: opts.required,
+        autocomplete: "off",
+      });
     control.value = initial[f];
     control.addEventListener("input", () =>
       control.removeAttribute("aria-invalid"),

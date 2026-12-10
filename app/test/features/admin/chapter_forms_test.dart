@@ -250,6 +250,24 @@ void main() {
       expect(people(out[4]), [jim]);
     });
 
+    test('a new edition starts from the main edition\'s format, for its cover\'s shape', () {
+      final saved = ChapterBook.fromJson({
+        'id': 'b1',
+        'title': 'The Deal',
+        'editions': [
+          {'id': 'e1', 'format': 'audible', 'coverUrl': 'https://c/audible.jpg'},
+        ],
+        'defaultEditionId': 'e1',
+      });
+      final base = mainEditionBase(saved);
+      expect((base.format, base.coverUrl), ('audible', 'https://c/audible.jpg'));
+      // It isn't passed on: a new edition is a paperback unless picked.
+      expect(
+        fieldsOf(buildSavedEditionFields(saved, const EditionDraft(isbn: '1')))['format'],
+        'paperback',
+      );
+    });
+
     test('a new edition of a saved book takes the main edition\'s illustrators', () {
       final saved = ChapterBook.fromJson({
         'id': 'b1',

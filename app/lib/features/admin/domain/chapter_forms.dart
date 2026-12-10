@@ -651,6 +651,8 @@ EditionDraft mainEditionBase(ChapterBook b) {
   final book = savedBookAsEdition(b);
   if (lead == null) return book;
   final draft = EditionDraft(
+    // Not a field it passes on: it says what shape its cover is.
+    format: lead.format,
     title: lead.title ?? '',
     subtitle: lead.subtitle ?? '',
     coverUrl: lead.coverUrl ?? '',
