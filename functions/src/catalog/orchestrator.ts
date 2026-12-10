@@ -1,3 +1,5 @@
+import { logger } from "firebase-functions";
+
 import type {
   BookMetadataProvider,
   ProviderCapability,
@@ -23,6 +25,19 @@ export interface OrchestratorOptions {
   /** Detail calls fan out (Open Library: work + editions + authors), so allow more. */
   detailTimeoutMs?: number;
   now?: () => number;
+  /** Where a failed provider call is reported; Cloud Logging by default. */
+  warn?: (message: string, fields: ProviderFailureLog) => void;
+}
+
+/** What one failed provider call logs, to tell why discovery came up empty. */
+export interface ProviderFailureLog {
+  provider: ProviderId;
+  call: ProviderCapability;
+  /** unavailable (an outage or timeout) or rateLimited. */
+  error: string;
+  /** The provider's reason, such as "timeout" or "circuit open". */
+  reason: string | null;
+  ms: number;
 }
 
 export interface SearchOutcome {
@@ -51,6 +66,8 @@ export class MetadataOrchestrator {
   private readonly breakers = new Map<ProviderId, CircuitBreaker>();
   private readonly searchTimeoutMs: number;
   private readonly detailTimeoutMs: number;
+  private readonly now: () => number;
+  private readonly warn: (message: string, fields: ProviderFailureLog) => void;
 
   constructor(
     private readonly providers: BookMetadataProvider[],
@@ -58,6 +75,9 @@ export class MetadataOrchestrator {
   ) {
     this.searchTimeoutMs = options.searchTimeoutMs ?? 2_500;
     this.detailTimeoutMs = options.detailTimeoutMs ?? 8_000;
+    this.now = options.now ?? Date.now;
+    this.warn =
+      options.warn ?? ((message, fields) => logger.warn(message, fields));
     for (const p of providers)
       this.breakers.set(p.id, new CircuitBreaker(5, 60_000, options.now));
   }
@@ -67,8 +87,11 @@ export class MetadataOrchestrator {
     let anyAnswered = false;
     for (const provider of this.eligible("search")) {
       if (!provider.searchFields.has(query.field)) continue;
-      const result = await this.call(provider, this.searchTimeoutMs, (signal) =>
-        provider.search(query, page, signal),
+      const result = await this.call(
+        provider,
+        "search",
+        this.searchTimeoutMs,
+        (signal) => provider.search(query, page, signal),
       );
       if (result.ok) {
         anyAnswered = true;
@@ -83,7 +106,7 @@ export class MetadataOrchestrator {
   async lookupIsbnAll(isbn13: string): Promise<IsbnOutcome> {
     const results = await Promise.all(
       this.eligible("lookupIsbn").map((p) =>
-        this.call(p, this.detailTimeoutMs, (signal) =>
+        this.call(p, "lookupIsbn", this.detailTimeoutMs, (signal) =>
           p.lookupIsbn(isbn13, signal),
         ),
       ),
@@ -140,8 +163,11 @@ export class MetadataOrchestrator {
 
   async trending(limit: number): Promise<SearchOutcome> {
     for (const provider of this.eligible("trending")) {
-      const result = await this.call(provider, this.searchTimeoutMs, (signal) =>
-        provider.trending(limit, signal),
+      const result = await this.call(
+        provider,
+        "trending",
+        this.searchTimeoutMs,
+        (signal) => provider.trending(limit, signal),
       );
       if (result.ok && result.data.length > 0)
         return { hits: result.data, provider: provider.id, degraded: false };
@@ -178,12 +204,36 @@ export class MetadataOrchestrator {
     ) {
       return Promise.resolve({ ok: false, error: "unsupported" });
     }
-    return this.call(provider, this.detailTimeoutMs, (signal) =>
+    return this.call(provider, capability, this.detailTimeoutMs, (signal) =>
       run(provider, signal),
     );
   }
 
   private async call<T>(
+    provider: BookMetadataProvider,
+    op: ProviderCapability,
+    timeoutMs: number,
+    run: (signal: AbortSignal) => Promise<ProviderResult<T>>,
+  ): Promise<ProviderResult<T>> {
+    const started = this.now();
+    const result = await this.attempt(provider, timeoutMs, run);
+    // "Not found" and "unsupported" are answers; anything else is a failure.
+    if (
+      !result.ok &&
+      result.error !== "notFound" &&
+      result.error !== "unsupported"
+    )
+      this.warn("catalog provider failed", {
+        provider: provider.id,
+        call: op,
+        error: result.error,
+        reason: result.message ?? null,
+        ms: this.now() - started,
+      });
+    return result;
+  }
+
+  private async attempt<T>(
     provider: BookMetadataProvider,
     timeoutMs: number,
     run: (signal: AbortSignal) => Promise<ProviderResult<T>>,

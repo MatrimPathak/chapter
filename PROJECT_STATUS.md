@@ -141,6 +141,18 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-73 | 2026-12-07 | Release | Merging a change to the admin website deploys it to production: a GitHub workflow checks it, builds it and deploys Hosting only. An exception to TD-71; functions and rules stay manual. GitHub signs in without a stored key (Workload Identity Federation, limited to that workflow on `main`) as a service account with only Firebase Hosting Admin. Reason: the owner's request; the site is small, quick to check and easy to roll back. | docs/09-admin-web-deploy.md |
 | TD-74 | 2026-12-07 | Catalog | An admin can use Chapter's own catalogue in their own app, with the existing one as fallback and a notice on books Chapter doesn't have. The setting is per admin and kept on the server (`admin_settings`), and the server applies it only with the `admin` claim, so readers can't reach the catalogue and no rules change is needed. A book already on the shelves from the existing catalogue isn't swapped for Chapter's copy. Reason: the owner's choice (2026-12-07): only their account, fall back with a warning. | docs/03 §13 |
 
+## Provider failure logging — pre-phase record
+
+_Started 2026-12-10 on `claude/published-in-parts` (working tree only; not part of PR #31 unless you say so). Status: **COMPLETED**, in review; not committed or deployed._
+
+- **Asked for:** the Admin page showed 7 provider failures in a week and nothing said which source failed or why. You asked for logging.
+- **Scope:** functions only. Each failed call to a book source (Hardcover, Open Library, Google Books) logs a warning with the source, the call (search, ISBN lookup, work, editions…), the kind of failure (timeout, outage, circuit open, request limit) and how long it took. Each counted provider failure also logs which callable counted it. No change to what is counted, to the app or to the website.
+- **Acceptance:** a failing or timed-out provider call writes one warning with those fields; "not found" and "unsupported" write nothing; tests cover both.
+- **Risk:** low. Warnings only; logged messages come from the providers and hold no reader data or keys. Needs a functions deploy to take effect.
+- **Done:** `functions/src/catalog/orchestrator.ts` logs "catalog provider failed" (provider, call, error, reason, ms) for every failed call, including a call skipped while the circuit is open; the logger can be swapped for tests. `functions/src/catalog/callables.ts` logs "catalog provider failure counted" (callable, reason) wherever the Admin counter goes up. 3 new tests in `orchestrator.test.ts`.
+- **Verified:** functions unit tests 289 passed; emulator suites 80 + 22 passed; type check, lint and Prettier clean.
+- **To find a failure:** Cloud Logging, `jsonPayload.message="catalog provider failed"`, or the counted line and the warnings just before it.
+
 ## ASIN and audiobook length — pre-phase record
 
 _Started 2026-12-07 on `claude/book-details-redesign-4a68d3`, with the work below still uncommitted. Status: **COMPLETED WITH WARNINGS**, in review (see history)._

@@ -177,6 +177,18 @@ export function parseInput<T extends z.ZodType>(
   return result.data;
 }
 
+/**
+ * Counts a provider failure for the admin stats page, and logs which call it
+ * was; the "catalog provider failed" warnings just before it say why.
+ */
+function countProviderFailure(reason: string): void {
+  logger.warn("catalog provider failure counted", {
+    callable: process.env.FUNCTION_TARGET ?? process.env.K_SERVICE ?? null,
+    reason,
+  });
+  void bumpStat(getFirestore(), "providerFailures");
+}
+
 /** Maps domain errors to callable error codes; hides unexpected internals. */
 async function handle<T>(
   request: CallableRequest,
@@ -190,13 +202,12 @@ async function handle<T>(
     const result = await run(uid, await catalogFor(request, uid));
     // Every provider failed, but the reader still got an (empty) answer.
     if ((result as { degraded?: unknown } | null)?.degraded === true)
-      void bumpStat(getFirestore(), "providerFailures");
+      countProviderFailure("no source answered");
     return result;
   } catch (error) {
     if (error instanceof HttpsError) throw error;
     if (error instanceof CatalogError) {
-      if (error.code === "unavailable")
-        void bumpStat(getFirestore(), "providerFailures");
+      if (error.code === "unavailable") countProviderFailure(error.message);
       throw new HttpsError(error.code, error.message);
     }
     logger.error("catalog callable failed", {

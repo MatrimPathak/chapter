@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MetadataOrchestrator } from "./orchestrator";
+import { MetadataOrchestrator, type ProviderFailureLog } from "./orchestrator";
 import type { BookMetadataProvider } from "./providers/BookMetadataProvider";
 import type { ProviderId, ProviderResult, RawWorkHit } from "./types";
 
@@ -182,6 +182,69 @@ describe("MetadataOrchestrator", () => {
         degraded: true,
       });
     }
+  });
+
+  it("logs each failed provider call with its source, call and cause", async () => {
+    const logged: Array<[string, ProviderFailureLog]> = [];
+    const o = new MetadataOrchestrator(
+      [
+        fakeProvider("hardcover", () => "hang"),
+        fakeProvider("openLibrary", () => "rateLimited"),
+        fakeProvider("googleBooks", () => "error"),
+      ],
+      {
+        detailTimeoutMs: 5,
+        warn: (message, fields) => logged.push([message, fields]),
+      },
+    );
+    await o.lookupIsbnAll("9780349440842");
+    const byProvider = Object.fromEntries(
+      logged.map(([message, f]) => {
+        expect(message).toBe("catalog provider failed");
+        expect(f.call).toBe("lookupIsbn");
+        expect(f.ms).toBeGreaterThanOrEqual(0);
+        return [f.provider, [f.error, f.reason]];
+      }),
+    );
+    expect(byProvider).toEqual({
+      hardcover: ["unavailable", "timeout"],
+      openLibrary: ["rateLimited", null],
+      googleBooks: ["unavailable", null],
+    });
+  });
+
+  it("logs a skipped call while the circuit is open", async () => {
+    const logged: ProviderFailureLog[] = [];
+    const o = new MetadataOrchestrator(
+      [fakeProvider("hardcover", () => "error")],
+      { now: () => 0, warn: (_m, f) => logged.push(f) },
+    );
+    for (let i = 0; i < 6; i++) await o.search(q, page);
+    expect(logged).toHaveLength(6);
+    expect(logged[5]).toMatchObject({
+      provider: "hardcover",
+      call: "search",
+      error: "unavailable",
+      reason: "circuit open",
+    });
+  });
+
+  it("logs nothing for answers: found, empty, not found", async () => {
+    const logged: unknown[] = [];
+    const warn = (_m: string, f: ProviderFailureLog) => logged.push(f);
+    for (const b of ["ok", "empty", "notFound"] as const) {
+      const o = new MetadataOrchestrator([fakeProvider("hardcover", () => b)], {
+        warn,
+      });
+      await o.search(q, page);
+      await o.lookupIsbnAll("9780349440842");
+      await o.trending(5);
+    }
+    // getWork answers "unsupported" in the fake.
+    await new MetadataOrchestrator([fakeProvider("hardcover", () => "ok")], {
+      warn,
+    }).getWork({ provider: "hardcover", externalId: "1" });
+    expect(logged).toEqual([]);
   });
 
   it("doesn't report degraded when every provider answers not found", async () => {
