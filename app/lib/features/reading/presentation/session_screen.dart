@@ -481,19 +481,30 @@ class _TimerSkeleton extends StatelessWidget {
       child: Semantics(
         label: AppLocalizations.of(context).loading,
         liveRegion: true,
-        child: const SkeletonPulse(
-          child: Padding(
-            padding: EdgeInsets.all(ChapterSpacing.gutter),
-            child: Column(
-              children: [
-                _SessionBookSkeleton(),
-                Spacer(),
-                LoadingSkeleton(width: 260, height: 260, radius: 130),
-                SizedBox(height: ChapterSpacing.lg),
-                SkeletonPill(width: 120),
-                Spacer(),
-                _ControlRow(primary: SkeletonButton(), secondary: SkeletonButton()),
-              ],
+        // Laid out as the timer is: fills the screen when it fits, and
+        // scrolls when a short screen or large text makes it not.
+        child: SkeletonPulse(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              padding: const EdgeInsets.all(ChapterSpacing.gutter),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight - ChapterSpacing.gutter * 2,
+                ),
+                child: const IntrinsicHeight(
+                  child: Column(
+                    children: [
+                      _SessionBookSkeleton(),
+                      Spacer(),
+                      LoadingSkeleton(width: 260, height: 260, radius: 130),
+                      SizedBox(height: ChapterSpacing.lg),
+                      SkeletonPill(width: 120),
+                      Spacer(),
+                      _ControlRow(primary: SkeletonButton(), secondary: SkeletonButton()),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
