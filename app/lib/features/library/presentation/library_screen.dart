@@ -673,7 +673,9 @@ String _cardProgressLabel(AppLocalizations l10n, ProgressEvent p) {
 }
 
 /// Card view model shared by Library and Home.
-BookCardData cardData(AppLocalizations l10n, ShelfItem item) {
+/// [percentOnly] leaves the page out of the progress label, for a card that
+/// lists each edition's pages itself.
+BookCardData cardData(AppLocalizations l10n, ShelfItem item, {bool percentOnly = false}) {
   final e = item.entry;
   final p = item.progress;
   final showProgress = e.status == ReadingStatus.reading && p != null;
@@ -682,7 +684,11 @@ BookCardData cardData(AppLocalizations l10n, ShelfItem item) {
     author: e.book.authorLine.isEmpty ? null : e.book.authorLine,
     coverUrl: e.book.coverUrl,
     progress: showProgress ? p.fraction : null,
-    progressLabel: showProgress ? _cardProgressLabel(l10n, p) : null,
+    progressLabel: !showProgress
+        ? null
+        : percentOnly
+        ? l10n.progressPercentLabel((p.fraction * 100).round())
+        : _cardProgressLabel(l10n, p),
     caption: showProgress ? null : statusLabel(l10n, e.status),
     isApproximate: showProgress && p.isApproximate,
     mark: bookMarkOf(e.status),

@@ -16,6 +16,7 @@ import '../../insights/presentation/insights_providers.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_screen.dart' show cardData;
 import '../../library/presentation/library_sheets.dart';
+import '../../library/presentation/progress_format.dart' show editionProgressData;
 import '../../notes/domain/note.dart';
 import '../../reading/presentation/session_flow.dart';
 import '../../series_progress/domain/series_progress.dart';
@@ -70,6 +71,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final shelfLoading = !shelfAsync.hasValue;
     final shelf = shelfAsync.value ?? const <ShelfItem>[];
     final reading = continueReading(shelf);
+    final featured = reading.firstOrNull;
+    final featuredEditions = featured == null
+        ? const <EditionProgressData>[]
+        : editionProgressData(
+            l10n,
+            featured.editions,
+            ref.watch(userEditionsProvider(featured.entry.workId)).value ?? const [],
+          );
     final stats = watchStats(ref);
     final today = stats?.dayOf(now);
     final goals = [
@@ -104,9 +113,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           coverUrl: reading.first.entry.book.coverUrl,
           tinted: true,
           child: ContinueReadingCard(
-            data: cardData(l10n, reading.first),
+            // The overall bar is the furthest edition; each edition read
+            // gets its own row beneath it once there's more than one.
+            data: featuredEditions.length > 1
+                ? cardData(l10n, reading.first, percentOnly: true)
+                : cardData(l10n, reading.first),
+            editions: featuredEditions.length > 1 ? featuredEditions : const [],
+            editionsTitle: l10n.homeEditions,
             resumeLabel: l10n.homeRead,
-            secondaryLabel: l10n.homeResume,
+            secondaryLabel: l10n.homeUpdate,
             onSecondary: () => showProgressSheet(context, ref, reading.first.entry.workId),
             onTap: () => openBook(reading.first.entry.workId),
             onResume: () => startReadingSession(context, ref, reading.first.entry.workId),

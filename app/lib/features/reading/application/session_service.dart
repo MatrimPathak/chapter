@@ -4,6 +4,7 @@ import '../../../core/utils/clock.dart';
 import '../../../core/utils/id_generator.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/domain/library_repository.dart';
+import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/progress_mapper.dart';
 import '../../progress/domain/reading_position.dart';
 import '../domain/reading_session.dart';
@@ -73,8 +74,13 @@ class SessionService {
     final entry = await _library.watchEntry(workId).first;
     if (entry == null) throw StateError('Book is not in the library');
     final editions = await _library.watchEditions(workId).first;
-    final latest = await _library.watchLatestProgress().first;
-    final progress = entry.activeReadThroughId == null ? null : latest[entry.activeReadThroughId];
+    final byThrough = await _library.watchEditionProgress().first;
+    final editionsRead = byThrough[entry.activeReadThroughId] ?? const <ProgressEvent>[];
+    // Editions are independent (TD-75): start where this edition left off,
+    // or, new to this edition, from the furthest point in another.
+    final progress =
+        editionsRead.where((e) => e.editionId == entry.activeEditionId).firstOrNull ??
+        ProgressEvent.furthest(editionsRead);
     final edition = editions.where((e) => e.editionId == entry.activeEditionId).firstOrNull;
     final metrics =
         edition?.metrics ?? EditionMetrics(format: 'other', pageCount: entry.book.pageCount);

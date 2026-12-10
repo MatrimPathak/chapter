@@ -490,7 +490,6 @@
   "progressTitle": "Update progress",
   "progressPage": "Page",
   "progressPercent": "Percent",
-  "progressTime": "Time",
   "progressPageOf": "p. {page} of {total}",
   "@progressPageOf": {
     "placeholders": {
@@ -504,7 +503,12 @@
   },
   "progressPageHint": "Page number",
   "progressPercentHint": "0–100",
-  "progressTimeHint": "h:mm:ss",
+  "progressTimeLeft": "Time left",
+  "progressTimeLeftHint": "Time left, e.g. 5h 15m",
+  "progressTimeLeftOf": "{left} left of {total}",
+  "@progressTimeLeftOf": {
+    "placeholders": {"left": {"type": "String"}, "total": {"type": "String"}}
+  },
   "progressSave": "Save",
   "progressInvalid": "Enter a value within the book’s length.",
   "progressUnknownLength": "This edition has no page count, so progress is tracked in percent.",
@@ -598,7 +602,9 @@
   "profileThisYear": "Finished this year",
   "profileStreak": "Day streak",
   "homeContinueReading": "Continue reading",
-  "homeResume": "Update",
+  "homeEditions": "Editions",
+  "bookEditionsProgressHint": "Shows each edition's progress",
+  "homeUpdate": "Update",
   "homeLastRead": "Last activity {when}",
   "@homeLastRead": {
     "placeholders": {
