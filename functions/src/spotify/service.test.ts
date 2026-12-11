@@ -294,7 +294,7 @@ describe("tokens", () => {
   it("retries once with a new token after a 401", async () => {
     store.links.set("u1", link());
     responses = [{ status: 401, json: null }, tokenResponse(), playing];
-    const track = await service.nowPlaying("u1");
+    const { track } = await service.nowPlaying("u1");
     expect(track?.title).toBe("Song");
     expect(sent).toHaveLength(3);
   });
@@ -379,23 +379,86 @@ describe("now playing", () => {
       },
     ];
     expect(await service.nowPlaying("u1")).toEqual({
-      title: "Song",
-      artists: ["A", "B"],
-      album: "Album",
-      imageUrl: "https://i.test/large",
-      url: "https://open.spotify.com/track/1",
+      track: {
+        title: "Song",
+        artists: ["A", "B"],
+        album: "Album",
+        imageUrl: "https://i.test/large",
+        url: "https://open.spotify.com/track/1",
+        isPlaying: false,
+      },
       isPlaying: false,
+    });
+  });
+
+  it("asks for podcast episodes and shows them under their show", async () => {
+    responses = [
+      {
+        status: 200,
+        json: {
+          is_playing: true,
+          currently_playing_type: "episode",
+          item: {
+            name: "Episode 1",
+            show: { name: "A Show" },
+            images: [{ url: "https://i.test/episode", width: 640 }],
+            external_urls: { spotify: "https://open.spotify.com/episode/1" },
+          },
+        },
+      },
+    ];
+    const { track } = await service.nowPlaying("u1");
+    expect(sent[0]?.url).toContain("additional_types=track,episode");
+    expect(track).toEqual({
+      title: "Episode 1",
+      artists: ["A Show"],
+      album: null,
+      imageUrl: "https://i.test/episode",
+      url: "https://open.spotify.com/episode/1",
+      isPlaying: true,
+    });
+  });
+
+  it("shows an audiobook chapter under its book", async () => {
+    responses = [
+      {
+        status: 200,
+        json: {
+          is_playing: true,
+          item: {
+            name: "Chapter 1",
+            type: "chapter",
+            audiobook: {
+              name: "Dracula",
+              images: [{ url: "https://i.test/book", width: 640 }],
+            },
+            external_urls: { spotify: "https://open.spotify.com/episode/2" },
+          },
+        },
+      },
+    ];
+    expect((await service.nowPlaying("u1")).track).toMatchObject({
+      title: "Chapter 1",
+      artists: ["Dracula"],
+      imageUrl: "https://i.test/book",
+      isPlaying: true,
     });
   });
 
   it("treats nothing playing as no track", async () => {
     responses = [{ status: 204, json: null }];
-    expect(await service.nowPlaying("u1")).toBeNull();
+    expect(await service.nowPlaying("u1")).toEqual({
+      track: null,
+      isPlaying: false,
+    });
   });
 
-  it("treats content with no track item as no track", async () => {
+  it("tells an ad, which has no item, apart from silence", async () => {
     responses = [{ status: 200, json: { is_playing: true, item: null } }];
-    expect(await service.nowPlaying("u1")).toBeNull();
+    expect(await service.nowPlaying("u1")).toEqual({
+      track: null,
+      isPlaying: true,
+    });
   });
 
   it("drops links that aren't Spotify's", async () => {
@@ -410,7 +473,7 @@ describe("now playing", () => {
         },
       },
     ];
-    expect((await service.nowPlaying("u1"))?.url).toBeNull();
+    expect((await service.nowPlaying("u1")).track?.url).toBeNull();
   });
 
   it("reports the shared quota running out", async () => {

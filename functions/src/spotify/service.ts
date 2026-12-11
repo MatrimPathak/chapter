@@ -5,9 +5,9 @@ import {
   SpotifyApi,
   SpotifyError,
   type SpotifyCredentials,
+  type SpotifyNowPlaying,
   type SpotifyPlaylist,
   type SpotifyTokens,
-  type SpotifyTrack,
 } from "./api";
 import type { SpotifyLink, SpotifyStore } from "./store";
 
@@ -141,7 +141,7 @@ export class SpotifyService {
     return this.deps.store.deleteLink(uid);
   }
 
-  nowPlaying(uid: string): Promise<SpotifyTrack | null> {
+  nowPlaying(uid: string): Promise<SpotifyNowPlaying> {
     return this.withToken(uid, (api, token) => api.nowPlaying(token));
   }
 

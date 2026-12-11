@@ -5,12 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/presentation/cover_palette.dart';
 import '../../integrations/presentation/spotify_widgets.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/library_screen.dart' show cardData;
 import '../../library/presentation/library_sheets.dart';
+import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/progress_mapper.dart';
 import '../../progress/domain/reading_position.dart';
 import '../application/session_controller.dart';
@@ -70,7 +74,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           });
           return const Scaffold(body: SizedBox.shrink());
         }
-        return s.isEnded ? _SummaryView(session: s) : _TimerView(session: s);
+        return CoverThemed(
+          // The cover shown at the top sets the colours of the whole page.
+          coverUrl: ref.watch(libraryEntryProvider(s.workId)).value?.book.coverUrl,
+          child: s.isEnded ? _SummaryView(session: s) : _TimerView(session: s),
+        );
       },
     );
   }
@@ -98,8 +106,6 @@ class _TimerView extends ConsumerWidget {
     final fraction = clock.planned.inSeconds == 0
         ? 0.0
         : elapsed.inSeconds / clock.planned.inSeconds;
-    final entryAsync = ref.watch(libraryEntryProvider(session.workId));
-    final entry = entryAsync.value;
     final controller = ref.read(sessionControllerProvider.notifier);
 
     return Scaffold(
@@ -116,10 +122,7 @@ class _TimerView extends ConsumerWidget {
               child: IntrinsicHeight(
                 child: Column(
                   children: [
-                    if (entry != null)
-                      _SessionBook(book: entry.book)
-                    else if (!entryAsync.hasValue)
-                      const SkeletonPulse(child: _SessionBookSkeleton()),
+                    _SessionBook(session: session),
                     const Spacer(),
                     Semantics(
                       liveRegion: true,
@@ -128,7 +131,6 @@ class _TimerView extends ConsumerWidget {
                         fraction: fraction.clamp(0.0, 1.0),
                         size: 260,
                         strokeWidth: 6,
-                        color: context.chapterColors.highlight,
                         // The ring has a fixed size; large text scales down to fit inside it.
                         center: Padding(
                           padding: const EdgeInsets.all(ChapterSpacing.xl),
@@ -351,10 +353,7 @@ class _SummaryViewState extends ConsumerState<_SummaryView> {
           if (s.recovered) _Banner(text: l10n.summaryRecovered, icon: Icons.restore),
           if (s.clock.clockAdjusted)
             _Banner(text: l10n.summaryClockAdjusted, icon: Icons.warning_amber_rounded),
-          if (entry != null)
-            _SessionBook(book: entry.book)
-          else if (!entryAsync.hasValue)
-            const SkeletonPulse(child: _SessionBookSkeleton()),
+          _SessionBook(session: s),
           const SizedBox(height: ChapterSpacing.lg),
           TextField(
             key: const Key('summary-minutes'),
@@ -444,31 +443,6 @@ class _Banner extends StatelessWidget {
   );
 }
 
-/// The book being read, at the top of the timer and the summary.
-/// [_SessionBook] while the book loads.
-class _SessionBookSkeleton extends StatelessWidget {
-  const _SessionBookSkeleton();
-
-  @override
-  Widget build(BuildContext context) => ChapterCard(
-    child: Row(
-      children: [
-        const LoadingSkeleton.cover(width: 56),
-        const SizedBox(width: ChapterSpacing.lg),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SkeletonText(style: context.textTheme.headlineSmall, widthFactor: 0.7),
-              SkeletonText(style: context.textTheme.bodySmall, widthFactor: 0.4),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 /// The timer while the session is restored: the book, the ring, the elapsed
 /// pill and the controls, each where it will be.
 class _TimerSkeleton extends StatelessWidget {
@@ -494,7 +468,7 @@ class _TimerSkeleton extends StatelessWidget {
                 child: const IntrinsicHeight(
                   child: Column(
                     children: [
-                      _SessionBookSkeleton(),
+                      SkeletonReadingNowCard(),
                       Spacer(),
                       LoadingSkeleton(width: 260, height: 260, radius: 130),
                       SizedBox(height: ChapterSpacing.lg),
@@ -513,28 +487,36 @@ class _TimerSkeleton extends StatelessWidget {
   );
 }
 
-class _SessionBook extends StatelessWidget {
-  const _SessionBook({required this.book});
+/// The book being read, at the top of the timer and the summary, in the style
+/// of Home's Continue reading card. Nothing if it has left the library.
+class _SessionBook extends ConsumerWidget {
+  const _SessionBook({required this.session});
 
-  final BookSummary book;
+  final ActiveSession session;
 
   @override
-  Widget build(BuildContext context) => ChapterCard(
-    child: Row(
-      children: [
-        BookCover(title: book.title, author: book.authorLine, imageUrl: book.coverUrl, width: 56),
-        const SizedBox(width: ChapterSpacing.lg),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(book.title, style: context.textTheme.headlineSmall),
-              if (book.authorLine.isNotEmpty)
-                Text(book.authorLine, style: context.textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entryAsync = ref.watch(libraryEntryProvider(session.workId));
+    final progressAsync = ref.watch(editionProgressProvider);
+    if (!entryAsync.hasValue || (progressAsync.isLoading && !progressAsync.hasValue)) {
+      return const SkeletonPulse(child: SkeletonReadingNowCard());
+    }
+    final entry = entryAsync.value;
+    if (entry == null) return const SizedBox.shrink();
+    final editions = progressAsync.value?[entry.activeReadThroughId] ?? const <ProgressEvent>[];
+    // Where this session started: its own edition's position, or the furthest
+    // one when it's new to that edition (TD-75).
+    final progress =
+        editions.where((e) => e.editionId == session.editionId).firstOrNull ??
+        ProgressEvent.furthest(editions);
+    return CoverThemed(
+      coverUrl: entry.book.coverUrl,
+      tinted: true,
+      child: ReadingNowCard(
+        data: cardData(AppLocalizations.of(context), ShelfItem(entry, progress)),
+        // Opens over the session, which carries on underneath.
+        onTap: () => unawaited(context.push(AppRoutes.book('id:${session.workId}'))),
+      ),
+    );
+  }
 }

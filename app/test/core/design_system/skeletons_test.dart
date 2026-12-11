@@ -116,6 +116,28 @@ void main() {
         expect(skeleton, real);
       });
 
+      testWidgets('SkeletonReadingNowCard matches ReadingNowCard', (tester) async {
+        final real = await _size(
+          tester,
+          const ReadingNowCard(
+            key: Key('measured'),
+            data: BookCardData(
+              title: 'Dune',
+              author: 'Herbert',
+              progress: 0.4,
+              progressLabel: '40%',
+            ),
+          ),
+          scale: scale,
+        );
+        final skeleton = await _size(
+          tester,
+          const SkeletonReadingNowCard(key: Key('measured')),
+          scale: scale,
+        );
+        expect(skeleton, real);
+      });
+
       testWidgets('SkeletonSectionHeader matches ChapterSectionHeader', (tester) async {
         final real = await _size(
           tester,

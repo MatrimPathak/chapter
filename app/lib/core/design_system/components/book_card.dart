@@ -319,49 +319,13 @@ class ContinueReadingCard extends StatelessWidget {
   final bool blurredBackdrop;
 
   @override
-  Widget build(BuildContext context) {
-    final url = data.coverUrl;
-    final card = _card(context, backdrop: blurredBackdrop && url != null && url.isNotEmpty);
-    if (!blurredBackdrop || url == null || url.isEmpty) return card;
-    final colors = context.chapterColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRRect(
-      key: const Key('continue-reading-backdrop'),
-      borderRadius: BorderRadius.circular(ChapterRadius.lg),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: ExcludeSemantics(
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.decal),
-                child: switch (ChapterImages.maybeOf(context)) {
-                  final swapped? => Image(
-                    image: swapped(url),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                  null => CachedNetworkImage(
-                    imageUrl: url,
-                    fit: BoxFit.cover,
-                    fadeInDuration: ChapterMotion.fast,
-                    errorWidget: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                },
-              ),
-            ),
-          ),
-          // A wash of the card colour keeps every text and button readable
-          // whatever the cover looks like.
-          Positioned.fill(
-            child: ColoredBox(
-              color: (isDark ? colors.surface : colors.surfaceRaised).withValues(alpha: 0.72),
-            ),
-          ),
-          card,
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => blurredBackdrop
+      ? _CoverBackdrop(
+          backdropKey: const Key('continue-reading-backdrop'),
+          coverUrl: data.coverUrl,
+          builder: _card,
+        )
+      : _card(context, backdrop: false);
 
   Widget _card(BuildContext context, {required bool backdrop}) {
     const coverWidth = 96.0;
@@ -437,6 +401,116 @@ class ContinueReadingCard extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [ContinueReadingCard] for the book already open: the same colours, blurred
+/// cover and progress bar, without its buttons. Smaller, to leave room for
+/// what the page is about.
+class ReadingNowCard extends StatelessWidget {
+  const ReadingNowCard({required this.data, super.key, this.onTap});
+
+  static const double coverWidth = 64;
+
+  final BookCardData data;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => _CoverBackdrop(
+    backdropKey: const Key('reading-now-backdrop'),
+    coverUrl: data.coverUrl,
+    builder: (context, {required backdrop}) => ChapterCard(
+      onTap: onTap,
+      color: backdrop ? Colors.transparent : null,
+      child: Row(
+        children: [
+          BookCover(
+            title: data.title,
+            author: data.author,
+            imageUrl: data.coverUrl,
+            width: coverWidth,
+            square: data.squareCover,
+          ),
+          const SizedBox(width: ChapterSpacing.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  data.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.headlineSmall,
+                ),
+                if (data.author != null) Text(data.author!, style: context.textTheme.bodySmall),
+                const SizedBox(height: ChapterSpacing.md),
+                ChapterProgressBar(fraction: data.progress ?? 0),
+                const SizedBox(height: ChapterSpacing.xs),
+                _MetaLine(data: data),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Puts a book's own cover, blurred and washed with the card colour, behind
+/// the card from [builder]. With no cover there is no backdrop.
+class _CoverBackdrop extends StatelessWidget {
+  const _CoverBackdrop({required this.coverUrl, required this.builder, required this.backdropKey});
+
+  final String? coverUrl;
+
+  /// Builds the card: see-through when `backdrop` is true.
+  final Widget Function(BuildContext context, {required bool backdrop}) builder;
+
+  /// On the backdrop, so it's found only when there is one.
+  final Key backdropKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = coverUrl;
+    if (url == null || url.isEmpty) return builder(context, backdrop: false);
+    final colors = context.chapterColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
+      key: backdropKey,
+      borderRadius: BorderRadius.circular(ChapterRadius.lg),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ExcludeSemantics(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.decal),
+                child: switch (ChapterImages.maybeOf(context)) {
+                  final swapped? => Image(
+                    image: swapped(url),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                  null => CachedNetworkImage(
+                    imageUrl: url,
+                    fit: BoxFit.cover,
+                    fadeInDuration: ChapterMotion.fast,
+                    errorWidget: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                },
+              ),
+            ),
+          ),
+          // A wash of the card colour keeps every text and button readable
+          // whatever the cover looks like.
+          Positioned.fill(
+            child: ColoredBox(
+              color: (isDark ? colors.surface : colors.surfaceRaised).withValues(alpha: 0.72),
+            ),
+          ),
+          builder(context, backdrop: true),
         ],
       ),
     );

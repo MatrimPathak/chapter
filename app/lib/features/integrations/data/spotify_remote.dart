@@ -8,7 +8,7 @@ abstract interface class SpotifyRemote {
   /// The address of Spotify's login page for this user.
   Future<Uri> beginLink();
   Future<void> disconnect();
-  Future<SpotifyTrack?> nowPlaying();
+  Future<SpotifyNowPlaying> nowPlaying();
   Future<List<SpotifyPlaylist>> playlists();
 
   /// Starts [playlistId], or resumes what was playing when it is `null`.
@@ -48,10 +48,8 @@ class CallableSpotifyRemote implements SpotifyRemote {
   Future<void> disconnect() => _call('spotifyDisconnect');
 
   @override
-  Future<SpotifyTrack?> nowPlaying() async {
-    final track = (await _call('spotifyNowPlaying'))['track'];
-    return track is Map<String, dynamic> ? SpotifyTrack.fromJson(track) : null;
-  }
+  Future<SpotifyNowPlaying> nowPlaying() async =>
+      SpotifyNowPlaying.fromJson(await _call('spotifyNowPlaying'));
 
   @override
   Future<List<SpotifyPlaylist>> playlists() async => [

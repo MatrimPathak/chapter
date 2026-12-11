@@ -1,6 +1,7 @@
 import 'package:chapter/app/providers.dart';
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/catalog/data/catalog_remote.dart';
+import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:chapter/features/integrations/data/platform_ports.dart';
 import 'package:chapter/features/integrations/data/spotify_remote.dart';
 import 'package:chapter/features/integrations/domain/integration.dart';
@@ -23,6 +24,7 @@ class _FakeRemote implements SpotifyRemote {
   SpotifyStatus current = const SpotifyStatus(SpotifyLinkState.unlinked);
   Object? statusError;
   SpotifyTrack? track = _track;
+  bool otherPlaying = false;
   SpotifyFailure? nowPlayingFailure;
   SpotifyFailure? commandFailure;
   Object? beginLinkError;
@@ -61,11 +63,11 @@ class _FakeRemote implements SpotifyRemote {
   }
 
   @override
-  Future<SpotifyTrack?> nowPlaying() async {
+  Future<SpotifyNowPlaying> nowPlaying() async {
     nowPlayingCalls++;
     final failure = nowPlayingFailure;
     if (failure != null) throw SpotifyException(failure);
-    return track;
+    return SpotifyNowPlaying(track: track, isPlaying: track?.isPlaying ?? otherPlaying);
   }
 
   @override
@@ -122,6 +124,7 @@ Future<void> _pump(
   required _FakeRemote remote,
   _FakeOpener? opener,
   String? uid = 'u1',
+  CoverSchemeLoader? artworkLoader,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -129,6 +132,7 @@ Future<void> _pump(
         spotifyRemoteProvider.overrideWithValue(remote),
         linkOpenerProvider.overrideWithValue(opener ?? _FakeOpener()),
         currentUserIdProvider.overrideWithValue(uid),
+        coverSchemeLoaderProvider.overrideWithValue(artworkLoader ?? (_, _) async => null),
       ],
       child: MaterialApp(
         theme: ChapterTheme.light(),
@@ -369,6 +373,40 @@ void main() {
       await _finish(tester);
     });
 
+    testWidgets("wears its artwork's colours, and the page's without artwork", (tester) async {
+      final red = ColorScheme.fromSeed(seedColor: const Color(0xFFB3261E));
+      final remote = _FakeRemote()
+        ..current = linked
+        ..track = const SpotifyTrack(
+          title: 'Song',
+          artists: ['A'],
+          isPlaying: true,
+          imageUrl: 'https://i.test/red',
+        );
+      final asked = <String>[];
+      await _pump(
+        tester,
+        const SpotifyNowPlayingCard(),
+        remote: remote,
+        artworkLoader: (url, _) async {
+          asked.add(url);
+          return red;
+        },
+      );
+      await tester.pump();
+      Color accent() => tester.element(find.byKey(const Key('spotify-card'))).chapterColors.accent;
+      expect(asked, ['https://i.test/red']);
+      expect(accent(), red.primary);
+
+      remote.track = _track; // no artwork
+      await tester.pump(SpotifyNowPlayingCard.pollInterval);
+      await tester.pump();
+      expect(accent(), ChapterColors.light.accent);
+      // The colours changing leaves the card's polling alone.
+      expect(remote.nowPlayingCalls, 2);
+      await _finish(tester);
+    });
+
     testWidgets('links back to the track on Spotify', (tester) async {
       final opener = _FakeOpener();
       final remote = _FakeRemote()..current = linked;
@@ -464,7 +502,10 @@ void main() {
     });
 
     for (final (failure, message) in const [
-      (SpotifyFailure.noDevice, 'Open Spotify on one of your devices, then try again.'),
+      (
+        SpotifyFailure.noDevice,
+        'Spotify can’t find a device to play on. Open Spotify, then try again.',
+      ),
       (SpotifyFailure.premiumRequired, 'Controlling playback needs Spotify Premium.'),
       (SpotifyFailure.other, 'Spotify couldn’t do that. Try again.'),
     ]) {
@@ -486,12 +527,105 @@ void main() {
         ..current = linked
         ..track = null;
       await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
-      expect(find.text('Nothing playing on Spotify'), findsOneWidget);
+      expect(find.text('Spotify says nothing is playing'), findsOneWidget);
       await tester.tap(find.byKey(const Key('spotify-choose-playlist')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Focus'));
       await tester.pumpAndSettle();
       expect(remote.played, ['abc123defg']);
+      // Once Spotify has caught up, the card shows what the playlist started.
+      remote.track = _track;
+      await tester.pump(SpotifyNowPlayingCard.afterCommand);
+      await tester.pump();
+      expect(find.text('Gymnopédie No.1'), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('music Spotify missed shows on return from opening it', (tester) async {
+      final opener = _FakeOpener();
+      final remote = _FakeRemote()
+        ..current = linked
+        ..track = null;
+      await _pump(tester, const SpotifyNowPlayingCard(), remote: remote, opener: opener);
+      expect(find.text('Already listening? Open Spotify, then come back.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('spotify-open')));
+      await tester.pump();
+      expect(opener.opened.single, ExternalLinks.spotifyHome);
+
+      _setLifecycle(tester, _hide);
+      remote.track = _track;
+      _setLifecycle(tester, _show);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Gymnopédie No.1'), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('a playlist with no device to play on opens in Spotify', (tester) async {
+      final opener = _FakeOpener();
+      final remote = _FakeRemote()
+        ..current = linked
+        ..track = null
+        ..commandFailure = SpotifyFailure.noDevice;
+      await _pump(tester, const SpotifyNowPlayingCard(), remote: remote, opener: opener);
+      await tester.tap(find.byKey(const Key('spotify-choose-playlist')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Focus'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Spotify can’t find a device to play on. Open this playlist in Spotify to start it there.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Open Spotify'));
+      await tester.pump();
+      expect(opener.opened.single, ExternalLinks.spotifyPlaylist('abc123defg'));
+      await _finish(tester);
+    });
+
+    testWidgets('the no-device message goes away by itself', (tester) async {
+      final remote = _FakeRemote()
+        ..current = linked
+        ..commandFailure = SpotifyFailure.noDevice;
+      await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+      await tester.tap(find.byKey(const Key('spotify-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await _finish(tester);
+    });
+
+    testWidgets('an ad is not called nothing playing', (tester) async {
+      final remote = _FakeRemote()
+        ..current = linked
+        ..track = null
+        ..otherPlaying = true;
+      await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+      expect(find.textContaining('such as an ad'), findsOneWidget);
+      expect(find.text('Spotify says nothing is playing'), findsNothing);
+      await _finish(tester);
+    });
+
+    testWidgets('the empty card fits a narrow phone at 2x text', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 640)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final remote = _FakeRemote()
+        ..current = linked
+        ..track = null;
+      // Scrolls, as on the session screen.
+      await _pump(
+        tester,
+        const SingleChildScrollView(child: SpotifyNowPlayingCard()),
+        remote: remote,
+      );
+      expect(tester.takeException(), isNull);
       await _finish(tester);
     });
   });
@@ -542,9 +676,14 @@ void main() {
           'url': null,
         },
       };
-      expect((await remote.nowPlaying())?.title, 'Song');
+      expect((await remote.nowPlaying()).track?.title, 'Song');
+      // A server older than the app sends only the track.
       fake.response = {'track': null};
-      expect(await remote.nowPlaying(), isNull);
+      final nothing = await remote.nowPlaying();
+      expect(nothing.track, isNull);
+      expect(nothing.isPlaying, isFalse);
+      fake.response = {'track': null, 'isPlaying': true};
+      expect((await remote.nowPlaying()).isPlaying, isTrue);
     });
 
     test('omits the playlist when resuming', () async {

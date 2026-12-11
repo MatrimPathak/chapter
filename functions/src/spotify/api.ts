@@ -60,6 +60,13 @@ export interface SpotifyTrack {
   isPlaying: boolean;
 }
 
+export interface SpotifyNowPlaying {
+  /** A track, podcast episode or audiobook chapter. Null for silence, and ads. */
+  track: SpotifyTrack | null;
+  /** True with no track means something that can't be shown, such as an ad. */
+  isPlaying: boolean;
+}
+
 export interface SpotifyPlaylist {
   id: string;
   name: string;
@@ -163,29 +170,41 @@ export class SpotifyApi {
     return asString(asRecord(json)?.display_name) ?? null;
   }
 
-  async nowPlaying(accessToken: string): Promise<SpotifyTrack | null> {
+  async nowPlaying(accessToken: string): Promise<SpotifyNowPlaying> {
     const { status, json } = await this.call(
       accessToken,
       "GET",
-      "/me/player/currently-playing?additional_types=track",
+      "/me/player/currently-playing?additional_types=track,episode",
     );
-    if (status === 204) return null;
+    if (status === 204) return { track: null, isPlaying: false };
     if (status !== 200) throw failureFor(status, json);
     const body = asRecord(json);
+    const isPlaying = body?.is_playing === true;
     const item = asRecord(body?.item);
     const title = asString(item?.name);
-    if (!item || !title) return null;
+    if (!item || !title) return { track: null, isPlaying };
     const album = asRecord(item.album);
+    // Podcast episodes and audiobook chapters have a show or an audiobook, and
+    // their own images, instead of artists and an album.
+    const show = asRecord(item.show) ?? asRecord(item.audiobook);
+    const showName = asString(show?.name);
+    const artists = asArray(item.artists)
+      .map((a) => asString(asRecord(a)?.name))
+      .filter((a): a is string => a !== undefined);
     const link = https(asRecord(item.external_urls)?.spotify);
     return {
-      title,
-      artists: asArray(item.artists)
-        .map((a) => asString(asRecord(a)?.name))
-        .filter((a): a is string => a !== undefined),
-      album: asString(album?.name) ?? null,
-      imageUrl: largestImage(album?.images),
-      url: link?.startsWith("https://open.spotify.com/") ? link : null,
-      isPlaying: body?.is_playing === true,
+      track: {
+        title,
+        artists: artists.length === 0 && showName ? [showName] : artists,
+        album: asString(album?.name) ?? null,
+        imageUrl:
+          largestImage(album?.images) ??
+          largestImage(item.images) ??
+          largestImage(show?.images),
+        url: link?.startsWith("https://open.spotify.com/") ? link : null,
+        isPlaying,
+      },
+      isPlaying,
     };
   }
 

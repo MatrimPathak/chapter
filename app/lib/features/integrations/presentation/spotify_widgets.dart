@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/presentation/cover_palette.dart';
+import '../domain/integration.dart';
 import '../domain/spotify.dart';
 import 'integrations_providers.dart';
 
@@ -134,6 +136,7 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
   late final AppLifecycleListener _lifecycle;
   Timer? _timer;
   SpotifyTrack? _track;
+  bool _otherPlaying = false;
   bool _linked = false;
   bool _visible = true;
   bool _fetching = false;
@@ -183,10 +186,11 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     _fetching = true;
     var next = SpotifyNowPlayingCard.pollInterval;
     try {
-      final track = await ref.read(spotifyRemoteProvider).nowPlaying();
+      final now = await ref.read(spotifyRemoteProvider).nowPlaying();
       if (mounted) {
         setState(() {
-          _track = track;
+          _track = now.track;
+          _otherPlaying = now.track == null && now.isPlaying;
           _loaded = true;
           _failed = false;
         });
@@ -214,20 +218,35 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
       failure == SpotifyFailure.reconnect || failure == SpotifyFailure.notLinked;
 
   /// Runs a playback command, then shows the result once Spotify has caught up.
-  Future<bool> _command(Future<void> Function() run) async {
+  /// With no device to play on, offers [fallback] in Spotify: opening its app
+  /// is what makes the phone available again.
+  Future<bool> _command(Future<void> Function() run, {Uri? fallback}) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
       await run();
     } on SpotifyException catch (e) {
       if (_endsLink(e.failure)) ref.invalidate(spotifyStatusProvider);
+      final noDevice = e.failure == SpotifyFailure.noDevice;
       messenger.showSnackBar(
         SnackBar(
           content: Text(switch (e.failure) {
-            SpotifyFailure.noDevice => l10n.spotifyNoDevice,
+            SpotifyFailure.noDevice =>
+              fallback == null ? l10n.spotifyNoDevice : l10n.spotifyNoDevicePlaylist,
             SpotifyFailure.premiumRequired => l10n.spotifyPremiumRequired,
             _ => l10n.spotifyCommandFailed,
           }),
+          // Long enough to read and tap, but never left over the timer.
+          duration: Duration(seconds: noDevice ? 10 : 4),
+          persist: false,
+          action: noDevice
+              ? SnackBarAction(
+                  label: l10n.musicOpenSpotify,
+                  onPressed: () {
+                    if (mounted) _open(fallback ?? ExternalLinks.spotifyHome);
+                  },
+                )
+              : null,
         ),
       );
       return false;
@@ -235,6 +254,8 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     _schedule(SpotifyNowPlayingCard.afterCommand);
     return true;
   }
+
+  void _open(Uri uri) => unawaited(openExternal(context, ref, uri));
 
   Future<void> _toggle(SpotifyTrack track) async {
     final remote = ref.read(spotifyRemoteProvider);
@@ -250,7 +271,10 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     );
     if (playlist == null || !mounted) return;
     final remote = ref.read(spotifyRemoteProvider);
-    await _command(() => remote.play(playlistId: playlist.id));
+    await _command(
+      () => remote.play(playlistId: playlist.id),
+      fallback: ExternalLinks.spotifyPlaylist(playlist.id),
+    );
   }
 
   @override
@@ -269,29 +293,61 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     );
     return Padding(
       padding: const EdgeInsets.only(top: ChapterSpacing.md),
-      child: ChapterCard(
-        key: const Key('spotify-card'),
-        child: track == null
-            ? Row(
-                children: [
-                  const Icon(Icons.music_note_outlined),
-                  const SizedBox(width: ChapterSpacing.md),
-                  Expanded(child: Text(l10n.spotifyNothingPlaying)),
-                  choose,
-                ],
-              )
-            : Row(
-                children: [
-                  Expanded(child: _TrackDetails(track: track)),
-                  choose,
-                  IconButton(
-                    key: const Key('spotify-toggle'),
-                    icon: Icon(track.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                    tooltip: track.isPlaying ? l10n.spotifyPause : l10n.spotifyPlay,
-                    onPressed: () => unawaited(_toggle(track)),
-                  ),
-                ],
-              ),
+      child: CoverThemed(
+        // In the artwork's colours; with none, those of the page around it.
+        coverUrl: track?.imageUrl,
+        tinted: true,
+        child: ChapterCard(
+          key: const Key('spotify-card'),
+          child: track == null
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.music_note_outlined),
+                        const SizedBox(width: ChapterSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _otherPlaying
+                                    ? l10n.spotifyOtherPlaying
+                                    : l10n.spotifyNothingPlaying,
+                              ),
+                              if (!_otherPlaying)
+                                Text(
+                                  l10n.spotifyNothingPlayingHint,
+                                  style: context.textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                        choose,
+                      ],
+                    ),
+                    TextButton.icon(
+                      key: const Key('spotify-open'),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: Text(l10n.musicOpenSpotify),
+                      onPressed: () => _open(ExternalLinks.spotifyHome),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: _TrackDetails(track: track)),
+                    choose,
+                    IconButton.filled(
+                      key: const Key('spotify-toggle'),
+                      icon: Icon(track.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                      tooltip: track.isPlaying ? l10n.spotifyPause : l10n.spotifyPlay,
+                      onPressed: () => unawaited(_toggle(track)),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
