@@ -578,6 +578,29 @@ void main() {
     expect(byEdition['e-aud'], const ReadingPosition.audio(seconds: 5 * 3600));
     final entry = await tester.runAsync(() => repo.watchEntry(theDeal.id).first);
     expect(entry!.activeEditionId, 'e-aud', reason: 'the edition on screen at Save');
+
+    // Change only the audiobook, then Save with the paperback on screen: it
+    // is the one being read, and gets no second entry for the same page.
+    clock.advance(const Duration(minutes: 1));
+    // The "saved" message covers the sheet's Save until it goes.
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    await tester.tap(find.text('Update').first);
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('progress-input')), '4h');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('progress-edition-e1')));
+    await settle(tester);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    final after = await tester.runAsync(() => repo.watchEntry(theDeal.id).first);
+    expect(after!.activeEditionId, 'e1', reason: 'the edition on screen at Save');
+    final log = (await tester.runAsync(() => repo.watchAllProgress().first))!;
+    expect(log.where((e) => e.editionId == 'e1'), hasLength(2), reason: 'unchanged');
+    expect(
+      log.where((e) => e.editionId == 'e-aud').map((e) => e.position),
+      contains(const ReadingPosition.audio(seconds: 6 * 3600)),
+    );
     await unmountApp(tester);
   });
 

@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'progress_mapper.dart';
 import 'reading_position.dart';
 
 enum ProgressSource { manual, session, import }
@@ -30,6 +31,27 @@ class ProgressEvent {
   final ProgressSource source;
   final String? sessionId;
   final DateTime recordedAt;
+
+  /// This event with its fraction worked out again from its edition's current
+  /// [metrics], so a page or a listening time stays right after the length is
+  /// corrected (235 of 428 pages was 55%; of 404 it's 58%).
+  ProgressEvent atLength(EditionMetrics? metrics) {
+    if (metrics == null || (position is! PagePosition && position is! AudioPosition)) return this;
+    final mapped = ProgressMapper.toFraction(position, metrics);
+    if (mapped == null || mapped.fraction == fraction) return this;
+    return ProgressEvent(
+      id: id,
+      workId: workId,
+      readThroughId: readThroughId,
+      editionId: editionId,
+      position: position,
+      fraction: mapped.fraction,
+      isApproximate: isApproximate,
+      source: source,
+      sessionId: sessionId,
+      recordedAt: recordedAt,
+    );
+  }
 
   /// Total order used to pick the "current" event: newest recording time,
   /// ties broken by id (UUIDv7 is time-ordered), so every device agrees.

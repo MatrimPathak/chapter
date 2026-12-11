@@ -1024,6 +1024,13 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Known limitations:** a skeleton matches one-line titles and names; a long title that wraps, or a section that turns out empty, still moves things when it arrives. The Insights calendar and bars, and the admin forms, are close approximations, not measured.
 - **Git:** approved 2026-12-11 ("create a pr"): committed on `claude/elegant-swanson-4ebef6` from `main` at `c09edb4`, pushed, PR opened to `main`. Merge NOT GRANTED.
 
+### 2026-12-11 — Review fixes on PR 36: past page totals, and the edition on screen at Save (COMPLETED, in review)
+
+- **Past page totals (Codex, P2):** after an edition's page count was corrected, insights and page goals multiplied a share of the old length by the new one (200 pages of 400, corrected to 320, counted as 160). `StatsEngine` now works each page entry's share out from the current length, with the same rule as the reading displays (`ProgressEvent.atLength`, moved from the repository).
+- **Update progress (Codex, P2):** changing one edition, then saving with another, unchanged, on screen made the changed one the edition being read. The one on screen now is, without a second entry for its same page.
+- **Verification:** a new test for each, failing without its fix. Full checks before the push.
+- **Git:** pushed to the PR branch under Auto-fix. Merge NOT GRANTED.
+
 ### 2026-12-11 — Chapter only outside Discover (COMPLETED, in review; deployed)
 
 - **Asked:** with the Chapter catalogue switched on, don't show the existing (Hardcover) catalogue anywhere but Discover. Discover's search keeps Hardcover; Library's search finds your own books. Every library book and series is in Chapter.

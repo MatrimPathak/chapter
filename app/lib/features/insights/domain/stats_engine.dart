@@ -172,7 +172,11 @@ class StatsEngine {
     final throughs = {for (final t in input.readThroughs) t.id: t};
     for (final e in input.events) {
       if (!e.fraction.isFinite) continue;
-      byThrough.putIfAbsent(e.readThroughId, () => []).add(e);
+      // Pages read are a share of the edition's length as it is now, so the
+      // share must be of that length too, not the one it was recorded with.
+      byThrough
+          .putIfAbsent(e.readThroughId, () => [])
+          .add(e.atLength(editions[e.editionId]?.metrics));
     }
     for (final events in byThrough.values) {
       events.sort(ProgressEvent.compare);

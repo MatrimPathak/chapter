@@ -1173,7 +1173,7 @@ Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workI
       .firstOrNull
       ?.editionId;
 
-  final result = await showChapterSheet<List<(UserEdition?, ReadingPosition)>>(
+  final result = await showChapterSheet<_ProgressChanges>(
     context: context,
     title: l10n.progressTitle,
     builder: (sheet) => _ProgressSheet(
@@ -1184,13 +1184,17 @@ Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workI
       onSubmit: (changes) => Navigator.of(sheet).pop(changes),
     ),
   );
-  if (result == null || result.isEmpty || !context.mounted) return;
-  // Every edition changed in the sheet, in order: the last, the one on
-  // screen at Save, becomes the edition being read.
+  if (result == null || result.positions.isEmpty || !context.mounted) return;
   final events = <ProgressEvent?>[
-    for (final (edition, position) in result)
+    for (final (edition, position) in result.positions)
       await repo.recordProgress(workId, position, edition: edition),
   ];
+  // Recording makes an edition the one being read. The one on screen at Save
+  // is, even when only others changed.
+  final selected = result.selected;
+  if (selected != null && result.positions.last.$1?.editionId != selected.editionId) {
+    await repo.setActiveEdition(workId, selected);
+  }
   if (!context.mounted) return;
   if (events.contains(null)) {
     _snack(context, l10n.progressInvalid);
@@ -1276,6 +1280,13 @@ class _ProgressCardState extends State<_ProgressCard> {
   }
 }
 
+/// What Save in the progress sheet records: every edition changed with its new
+/// position, and the edition [selected], on screen at the time.
+typedef _ProgressChanges = ({
+  List<(UserEdition?, ReadingPosition)> positions,
+  UserEdition? selected,
+});
+
 /// The progress sheet's body: a chip per edition over a [ProgressForm] for
 /// the chosen one, which starts at that edition's own position.
 class _ProgressSheet extends StatefulWidget {
@@ -1294,8 +1305,7 @@ class _ProgressSheet extends StatefulWidget {
   final List<ProgressEvent> progress;
   final String? initialEditionId;
 
-  /// Every edition changed, with its new position; the one on screen last.
-  final void Function(List<(UserEdition?, ReadingPosition)> changes) onSubmit;
+  final ValueChanged<_ProgressChanges> onSubmit;
 
   @override
   State<_ProgressSheet> createState() => _ProgressSheetState();
@@ -1337,8 +1347,11 @@ class _ProgressSheetState extends State<_ProgressSheet> {
           (e, _drafts[e.editionId]!),
     ];
     // The edition on screen is saved too when changed, or when it's all
-    // there is; it goes last, so it becomes the one being read.
-    widget.onSubmit([...others, if (others.isEmpty || _changes(edition, pos)) (edition, pos)]);
+    // there is.
+    widget.onSubmit((
+      positions: [...others, if (others.isEmpty || _changes(edition, pos)) (edition, pos)],
+      selected: edition,
+    ));
   }
 
   @override

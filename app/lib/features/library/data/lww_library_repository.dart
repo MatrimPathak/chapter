@@ -225,7 +225,7 @@ class LwwLibraryRepository implements LibraryRepository {
 
       final byThrough = <String, List<ProgressEvent>>{};
       for (final e in rows.map(progressFromRow)) {
-        if (counts(e)) (byThrough[e.readThroughId] ??= []).add(_atCurrentLength(e, metrics));
+        if (counts(e)) (byThrough[e.readThroughId] ??= []).add(e.atLength(metrics[e.editionId]));
       }
       return {
         for (final MapEntry(:key, :value) in byThrough.entries)
@@ -1269,26 +1269,3 @@ String _foldAccents(String s) => s
     .replaceAll('ß', 'ss')
     .replaceAll('æ', 'ae')
     .replaceAll('œ', 'oe');
-
-/// [e] with its fraction worked out again from its edition's current length,
-/// so a page or a listening time stays right after the length is corrected
-/// (235 of 428 pages was 55%; of 404 it's 58%).
-ProgressEvent _atCurrentLength(ProgressEvent e, Map<String, EditionMetrics> metrics) {
-  if (e.position is! PagePosition && e.position is! AudioPosition) return e;
-  final m = metrics[e.editionId];
-  if (m == null) return e;
-  final mapped = ProgressMapper.toFraction(e.position, m);
-  if (mapped == null || mapped.fraction == e.fraction) return e;
-  return ProgressEvent(
-    id: e.id,
-    workId: e.workId,
-    readThroughId: e.readThroughId,
-    editionId: e.editionId,
-    position: e.position,
-    fraction: mapped.fraction,
-    isApproximate: e.isApproximate,
-    source: e.source,
-    sessionId: e.sessionId,
-    recordedAt: e.recordedAt,
-  );
-}
