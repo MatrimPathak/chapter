@@ -1173,7 +1173,7 @@ Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workI
       .firstOrNull
       ?.editionId;
 
-  final result = await showChapterSheet<(UserEdition?, ReadingPosition)>(
+  final result = await showChapterSheet<_ProgressChanges>(
     context: context,
     title: l10n.progressTitle,
     builder: (sheet) => _ProgressSheet(
@@ -1181,18 +1181,26 @@ Future<void> showProgressSheet(BuildContext context, WidgetRef ref, String workI
       editions: editions,
       progress: read,
       initialEditionId: lastUpdated ?? entry.activeEditionId,
-      onSubmit: (edition, pos) => Navigator.of(sheet).pop((edition, pos)),
+      onSubmit: (changes) => Navigator.of(sheet).pop(changes),
     ),
   );
-  if (result == null || !context.mounted) return;
-  final (edition, position) = result;
-  final event = await repo.recordProgress(workId, position, edition: edition);
+  if (result == null || result.positions.isEmpty || !context.mounted) return;
+  final events = <ProgressEvent?>[
+    for (final (edition, position) in result.positions)
+      await repo.recordProgress(workId, position, edition: edition),
+  ];
+  // Recording makes an edition the one being read. The one on screen at Save
+  // is, even when only others changed.
+  final selected = result.selected;
+  if (selected != null && result.positions.last.$1?.editionId != selected.editionId) {
+    await repo.setActiveEdition(workId, selected);
+  }
   if (!context.mounted) return;
-  if (event == null) {
+  if (events.contains(null)) {
     _snack(context, l10n.progressInvalid);
     return;
   }
-  if (event.fraction >= 1) {
+  if (events.any((e) => e!.fraction >= 1)) {
     final finish = await showChapterConfirmDialog(
       context: context,
       title: l10n.progressMarkRead,
@@ -1272,6 +1280,13 @@ class _ProgressCardState extends State<_ProgressCard> {
   }
 }
 
+/// What Save in the progress sheet records: every edition changed with its new
+/// position, and the edition [selected], on screen at the time.
+typedef _ProgressChanges = ({
+  List<(UserEdition?, ReadingPosition)> positions,
+  UserEdition? selected,
+});
+
 /// The progress sheet's body: a chip per edition over a [ProgressForm] for
 /// the chosen one, which starts at that edition's own position.
 class _ProgressSheet extends StatefulWidget {
@@ -1289,7 +1304,8 @@ class _ProgressSheet extends StatefulWidget {
   /// Each edition's current position in this read, newest first.
   final List<ProgressEvent> progress;
   final String? initialEditionId;
-  final void Function(UserEdition? edition, ReadingPosition position) onSubmit;
+
+  final ValueChanged<_ProgressChanges> onSubmit;
 
   @override
   State<_ProgressSheet> createState() => _ProgressSheetState();
@@ -1300,12 +1316,53 @@ class _ProgressSheetState extends State<_ProgressSheet> {
       widget.editions.where((e) => e.editionId == widget.initialEditionId).firstOrNull ??
       widget.editions.firstOrNull;
 
+  /// Positions entered for editions, kept while switching chips and saved
+  /// together: edition id → position.
+  final _drafts = <String?, ReadingPosition>{};
+
+  EditionMetrics _metricsOf(UserEdition? e) =>
+      e?.metrics ?? EditionMetrics(format: 'other', pageCount: widget.entry.book.pageCount);
+
+  ProgressEvent? _ownOf(UserEdition? e) =>
+      widget.progress.where((p) => p.editionId == e?.editionId).firstOrNull;
+
+  /// Whether [pos] moves [e] from where it is.
+  bool _changes(UserEdition? e, ReadingPosition pos) {
+    final fraction = ProgressMapper.toFraction(pos, _metricsOf(e))?.fraction;
+    return fraction == null || fraction != (_ownOf(e)?.fraction ?? 0);
+  }
+
+  void _onChanged(UserEdition? e, ReadingPosition? pos) => setState(() {
+    if (pos != null && _changes(e, pos)) {
+      _drafts[e?.editionId] = pos;
+    } else {
+      _drafts.remove(e?.editionId);
+    }
+  });
+
+  void _submit(UserEdition? edition, ReadingPosition pos) {
+    final others = [
+      for (final e in widget.editions)
+        if (e.editionId != edition?.editionId && _drafts[e.editionId] != null)
+          (e, _drafts[e.editionId]!),
+    ];
+    // The edition on screen is saved too when changed, or when it's all
+    // there is.
+    widget.onSubmit((
+      positions: [...others, if (others.isEmpty || _changes(edition, pos)) (edition, pos)],
+      selected: edition,
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final edition = _edition;
-    final own = widget.progress.where((p) => p.editionId == edition?.editionId).firstOrNull;
-    final metrics =
-        edition?.metrics ?? EditionMetrics(format: 'other', pageCount: widget.entry.book.pageCount);
+    final own = _ownOf(edition);
+    final metrics = _metricsOf(edition);
+    final draft = _drafts[edition?.editionId];
+    final draftFraction = draft == null
+        ? null
+        : ProgressMapper.toFraction(draft, metrics)?.fraction;
     final names = [for (final e in widget.editions) _formatName(e.format)];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1323,6 +1380,10 @@ class _ProgressSheetState extends State<_ProgressSheet> {
                         ? '${names[i]}, ${e.publisher}'
                         : names[i],
                   ),
+                  // Marks an edition with a change waiting for Save.
+                  avatar: _drafts.containsKey(e.editionId)
+                      ? Icon(Icons.edit_outlined, key: ValueKey('progress-edited-${e.editionId}'))
+                      : null,
                   selected: e.editionId == edition?.editionId,
                   onSelected: (_) => setState(() => _edition = e),
                 ),
@@ -1334,13 +1395,14 @@ class _ProgressSheetState extends State<_ProgressSheet> {
           // A fresh form per edition: each has its own units and position.
           key: ValueKey('progress-form-${edition?.editionId}'),
           metrics: metrics,
-          initialFraction: own?.fraction ?? 0,
+          initialFraction: draftFraction ?? own?.fraction ?? 0,
           current: own == null
               ? null
               : MappedPosition(own.position, isApproximate: own.isApproximate),
           // Switching chips shouldn't pop the keyboard each time.
           autofocus: widget.editions.length <= 1,
-          onSubmit: (pos) => widget.onSubmit(edition, pos),
+          onChanged: (pos) => _onChanged(edition, pos),
+          onSubmit: (pos) => _submit(edition, pos),
         ),
       ],
     );

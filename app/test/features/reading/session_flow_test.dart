@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:chapter/core/database/app_database.dart';
+import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/core/sync/lww_store.dart';
 import 'package:chapter/core/utils/clock.dart';
 import 'package:chapter/core/utils/id_generator.dart';
+import 'package:chapter/features/catalog/presentation/book_detail_screen.dart';
+import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/progress/domain/reading_position.dart';
@@ -9,6 +14,7 @@ import 'package:chapter/features/reading/data/drift_active_session_store.dart';
 import 'package:chapter/features/reading/domain/reading_session.dart';
 import 'package:chapter/features/reading/domain/session_clock.dart';
 import 'package:chapter/features/reading/domain/session_ports.dart';
+import 'package:chapter/features/reading/presentation/session_screen.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -45,7 +51,12 @@ void main() {
     );
     await repo.add(
       workId: theDeal.id,
-      book: const BookSummary(title: 'The Deal', authorNames: ['Elle Kennedy'], pageCount: 374),
+      book: const BookSummary(
+        title: 'The Deal',
+        authorNames: ['Elle Kennedy'],
+        pageCount: 374,
+        coverUrl: 'https://covers/the-deal.jpg',
+      ),
       status: ReadingStatus.reading,
       edition: UserEdition(
         editionId: 'e1',
@@ -61,7 +72,7 @@ void main() {
     );
   });
 
-  Future<void> launch(WidgetTester tester) async {
+  Future<void> launch(WidgetTester tester, {CoverSchemeLoader? coverLoader}) async {
     await pumpChapterApp(
       tester,
       auth: FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
@@ -70,6 +81,7 @@ void main() {
       database: db,
       notifications: notifications,
       focus: focus,
+      coverLoader: coverLoader,
     );
     addTearDown(() => unmountApp(tester)); // so a failure can't hang the next test
     await tester.tap(find.text('Start reading')); // onboarding
@@ -150,6 +162,97 @@ void main() {
     await tester.tap(find.text('The Deal').first);
     await settle(tester);
     expect(find.text('Sessions', skipOffstage: false), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets("the timer and summary wear the book cover's colours", (tester) async {
+    tester.view.physicalSize = const Size(1080, 6000);
+    addTearDown(tester.view.reset);
+    final red = ColorScheme.fromSeed(seedColor: const Color(0xFFB3261E));
+    final ready = Completer<ColorScheme?>();
+    await launch(tester, coverLoader: (_, _) => ready.future);
+    await tester.tap(find.text('Reading').last);
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('read-start')));
+    await tester.tap(find.byKey(const Key('read-start')));
+    await settle(tester);
+
+    Color accentAt(Finder f) => tester.element(f).chapterColors.accent;
+    final timer = find.byKey(const Key('session-remaining'));
+    expect(accentAt(timer), ChapterColors.light.accent);
+
+    // The book card: Home's blurred cover and the progress so far.
+    final card = find.byType(ReadingNowCard);
+    expect(find.byKey(const Key('reading-now-backdrop')), findsOneWidget);
+    final bar = tester.widget<ChapterProgressBar>(
+      find.descendant(of: card, matching: find.byType(ChapterProgressBar)),
+    );
+    expect(bar.fraction, closeTo(100 / 374, 0.001));
+    expect(find.descendant(of: card, matching: find.textContaining('100')), findsOneWidget);
+
+    clock.advance(const Duration(minutes: 3));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('End session').first);
+    await settle(tester);
+    await tester.tap(find.text('End session').last);
+    await settle(tester);
+    final minutes = find.byKey(const Key('summary-minutes'));
+    await tester.enterText(minutes, '12');
+
+    // The colours arriving late leaves what was typed alone.
+    ready.complete(red);
+    await settle(tester);
+    expect(accentAt(minutes), red.primary);
+    expect(
+      Theme.of(tester.element(find.byType(Scaffold).last)).scaffoldBackgroundColor,
+      red.surface,
+    );
+    expect(find.text('12'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('the book card opens the book page over the running session', (tester) async {
+    tester.view.physicalSize = const Size(1080, 6000);
+    addTearDown(tester.view.reset);
+    await launch(tester);
+    await tester.tap(find.text('Reading').last);
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('read-start')));
+    await tester.tap(find.byKey(const Key('read-start')));
+    await settle(tester);
+    final timer = find.byKey(const Key('session-remaining'));
+
+    Future<void> openBook() async {
+      await tester.tap(find.byType(ReadingNowCard));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1)); // the page transition
+      await settle(tester);
+      expect(find.byType(BookDetailScreen), findsOneWidget);
+      expect(timer, findsNothing);
+    }
+
+    // Back returns to the timer, which carried on.
+    await openBook();
+    clock.advance(const Duration(minutes: 8));
+    await tester.pageBack();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('22:00'), findsOneWidget);
+
+    // So does Read on the book page, without stacking a second timer.
+    await openBook();
+    final read = find.descendant(
+      of: find.byType(BookDetailScreen),
+      matching: find.byIcon(Icons.timer_outlined),
+    );
+    await tester.ensureVisible(read);
+    await tester.tap(read);
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(timer, findsOneWidget);
+    expect(find.byType(SessionScreen, skipOffstage: false), findsOneWidget);
+    expect(find.byType(BookDetailScreen, skipOffstage: false), findsNothing);
     await unmountApp(tester);
   });
 

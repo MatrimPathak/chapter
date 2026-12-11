@@ -58,6 +58,28 @@ final class SpotifyTrack {
   );
 }
 
+/// What Spotify reports for the linked account. It can report nothing while a
+/// phone plays, until the Spotify app is next opened there.
+@immutable
+final class SpotifyNowPlaying {
+  const SpotifyNowPlaying({this.track, this.isPlaying = false});
+
+  factory SpotifyNowPlaying.fromJson(Map<String, dynamic> json) {
+    final track = json['track'];
+    return SpotifyNowPlaying(
+      track: track is Map<String, dynamic> ? SpotifyTrack.fromJson(track) : null,
+      // Missing from servers older than the app.
+      isPlaying: json['isPlaying'] == true,
+    );
+  }
+
+  /// A track, podcast episode or audiobook chapter.
+  final SpotifyTrack? track;
+
+  /// With no [track], something that can't be shown is playing, such as an ad.
+  final bool isPlaying;
+}
+
 @immutable
 final class SpotifyPlaylist {
   const SpotifyPlaylist({required this.id, required this.name, this.imageUrl});

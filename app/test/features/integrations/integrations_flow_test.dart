@@ -516,6 +516,124 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('the progress sheet keeps each edition’s change and saves them together', (
+    tester,
+  ) async {
+    await launch(tester);
+    const paperback = UserEdition(
+      editionId: 'e1',
+      workId: '01a1a6e7-6503-7188-8dc5-12ed96efef6a',
+      format: 'paperback',
+      pageCount: 374,
+      owned: true,
+    );
+    const audible = UserEdition(
+      editionId: 'e-aud',
+      workId: '01a1a6e7-6503-7188-8dc5-12ed96efef6a',
+      format: 'audible',
+      audioDurationSec: 10 * 3600,
+      owned: true,
+    );
+    await tester.runAsync(
+      () => repo.recordProgress(
+        theDeal.id,
+        const ReadingPosition.page(page: 100),
+        edition: paperback,
+      ),
+    );
+    await settle(tester);
+    clock.advance(const Duration(minutes: 1));
+    await tester.runAsync(
+      () => repo.recordProgress(
+        theDeal.id,
+        const ReadingPosition.audio(seconds: 3600),
+        edition: audible,
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Update').first);
+    await settle(tester);
+
+    // The audiobook, updated last, is chosen: 9h left → 5h left.
+    await tester.enterText(find.byKey(const Key('progress-input')), '5h');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('progress-edition-e1')));
+    await settle(tester);
+    expect(find.byKey(const Key('progress-edited-e-aud')), findsOneWidget, reason: 'kept');
+    await tester.enterText(find.byKey(const Key('progress-input')), '200');
+    await settle(tester);
+    // Back to the audiobook: what was typed is still there.
+    await tester.tap(find.byKey(const Key('progress-edition-e-aud')));
+    await settle(tester);
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('progress-input'))).controller!.text,
+      '5h',
+    );
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+
+    final saved = (await tester.runAsync(() => repo.watchEditionProgress().first))!.values.single;
+    final byEdition = {for (final e in saved) e.editionId: e.position};
+    expect(byEdition['e1'], const ReadingPosition.page(page: 200));
+    expect(byEdition['e-aud'], const ReadingPosition.audio(seconds: 5 * 3600));
+    final entry = await tester.runAsync(() => repo.watchEntry(theDeal.id).first);
+    expect(entry!.activeEditionId, 'e-aud', reason: 'the edition on screen at Save');
+
+    // Change only the audiobook, then Save with the paperback on screen: it
+    // is the one being read, and gets no second entry for the same page.
+    clock.advance(const Duration(minutes: 1));
+    // The "saved" message covers the sheet's Save until it goes.
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    await tester.tap(find.text('Update').first);
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('progress-input')), '4h');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('progress-edition-e1')));
+    await settle(tester);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    final after = await tester.runAsync(() => repo.watchEntry(theDeal.id).first);
+    expect(after!.activeEditionId, 'e1', reason: 'the edition on screen at Save');
+    final log = (await tester.runAsync(() => repo.watchAllProgress().first))!;
+    expect(log.where((e) => e.editionId == 'e1'), hasLength(2), reason: 'unchanged');
+    expect(
+      log.where((e) => e.editionId == 'e-aud').map((e) => e.position),
+      contains(const ReadingPosition.audio(seconds: 6 * 3600)),
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets('Library with books can be pulled to refresh, in grid and list', (tester) async {
+    await launch(tester);
+    await tester.tap(find.text('Library').last);
+    await settle(tester);
+    Future<void> pull() async {
+      final page = find.byType(Scrollable).hitTestable().at(1);
+      final position = tester.state<ScrollableState>(page).position;
+      expect(position.axis, Axis.vertical);
+      final gesture = await tester.startGesture(tester.getCenter(page));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, 40));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(position.pixels, position.minScrollExtent, reason: 'no gap at the top');
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      await gesture.up();
+      await settle(tester);
+    }
+
+    await pull();
+    // The other layout, whichever is showing.
+    final toggle = find.byTooltip('List view').evaluate().isEmpty
+        ? find.byTooltip('Grid view')
+        : find.byTooltip('List view');
+    await tester.tap(toggle);
+    await settle(tester);
+    await pull();
+    await unmountApp(tester);
+  });
+
   testWidgets('typing in the progress field replaces what is there', (tester) async {
     await launch(tester);
     await tester.tap(find.text('The Deal').first);

@@ -196,6 +196,38 @@ void main() {
   });
 
   group('pages', () {
+    test("past pages stay what was read after an edition's page count is corrected", () {
+      // Recorded when the edition had 400 pages; the catalogue now says 320.
+      final s = engine(
+        StatsInput(
+          entries: [entry('w', pages: 320)],
+          editions: const [
+            UserEdition(editionId: 'e', workId: 'w', format: 'paperback', pageCount: 320),
+          ],
+          events: [
+            event(
+              '1',
+              'r',
+              DateTime.utc(2026, 11),
+              0.25,
+              edition: 'e',
+              position: const ReadingPosition.page(page: 100),
+            ),
+            event(
+              '2',
+              'r',
+              DateTime.utc(2026, 11, 2),
+              0.5,
+              edition: 'e',
+              position: const ReadingPosition.page(page: 200),
+            ),
+          ],
+        ),
+      );
+      expect(s.day('2026-11-01').pages, 100);
+      expect(s.day('2026-11-02').pages, 100);
+    });
+
     final d1 = DateTime.utc(2026, 11, 1, 12);
     final d2 = DateTime.utc(2026, 11, 2, 12);
     final d3 = DateTime.utc(2026, 11, 3, 12);

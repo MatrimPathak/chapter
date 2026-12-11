@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -39,71 +40,73 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.notesTitle)),
-      body: notes.when(
-        loading: () => const _NotesSkeleton(),
-        error: (_, _) => ErrorState(message: l10n.genericError),
-        data: (all) {
-          if (all.isEmpty) {
-            return EmptyState(
-              icon: Icons.edit_note_rounded,
-              title: l10n.notesEmptyTitle,
-              body: l10n.notesEmptyBody,
-            );
-          }
-          final visible = all.where(matches).toList();
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              ChapterSpacing.gutter,
-              ChapterSpacing.sm,
-              ChapterSpacing.gutter,
-              ChapterSpacing.xxxl,
-            ),
-            children: [
-              ChapterTextField(
-                hint: l10n.notesSearchHint,
-                prefixIcon: const Icon(Icons.search_rounded),
-                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+      body: RefreshEverything(
+        child: notes.when(
+          loading: () => const _NotesSkeleton(),
+          error: (_, _) => ErrorState(message: l10n.genericError),
+          data: (all) {
+            if (all.isEmpty) {
+              return EmptyState(
+                icon: Icons.edit_note_rounded,
+                title: l10n.notesEmptyTitle,
+                body: l10n.notesEmptyBody,
+              );
+            }
+            final visible = all.where(matches).toList();
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(
+                ChapterSpacing.gutter,
+                ChapterSpacing.sm,
+                ChapterSpacing.gutter,
+                ChapterSpacing.xxxl,
               ),
-              const SizedBox(height: ChapterSpacing.md),
-              Wrap(
-                spacing: ChapterSpacing.sm,
-                runSpacing: ChapterSpacing.sm,
-                children: [
-                  ChoiceChip(
-                    label: Text(l10n.libraryTabAll),
-                    selected: _kind == null,
-                    onSelected: (_) => setState(() => _kind = null),
-                  ),
-                  for (final (kind, label) in [
-                    (NoteKind.note, l10n.noteKindNote),
-                    (NoteKind.quote, l10n.noteKindQuote),
-                    (NoteKind.observation, l10n.noteKindObservation),
-                  ])
+              children: [
+                ChapterTextField(
+                  hint: l10n.notesSearchHint,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                ),
+                const SizedBox(height: ChapterSpacing.md),
+                Wrap(
+                  spacing: ChapterSpacing.sm,
+                  runSpacing: ChapterSpacing.sm,
+                  children: [
                     ChoiceChip(
-                      label: Text(label),
-                      selected: _kind == kind,
-                      onSelected: (_) => setState(() => _kind = kind),
+                      label: Text(l10n.libraryTabAll),
+                      selected: _kind == null,
+                      onSelected: (_) => setState(() => _kind = null),
                     ),
-                ],
-              ),
-              const SizedBox(height: ChapterSpacing.lg),
-              if (visible.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.xl),
-                  child: Text(
-                    l10n.libraryNoMatches,
-                    textAlign: TextAlign.center,
-                    style: context.textTheme.bodyMedium,
+                    for (final (kind, label) in [
+                      (NoteKind.note, l10n.noteKindNote),
+                      (NoteKind.quote, l10n.noteKindQuote),
+                      (NoteKind.observation, l10n.noteKindObservation),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _kind == kind,
+                        onSelected: (_) => setState(() => _kind = kind),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: ChapterSpacing.lg),
+                if (visible.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.xl),
+                    child: Text(
+                      l10n.libraryNoMatches,
+                      textAlign: TextAlign.center,
+                      style: context.textTheme.bodyMedium,
+                    ),
                   ),
-                ),
-              for (final note in visible)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-                  child: _NoteCard(note: note, title: titles[note.workId]),
-                ),
-            ],
-          );
-        },
+                for (final note in visible)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+                    child: _NoteCard(note: note, title: titles[note.workId]),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

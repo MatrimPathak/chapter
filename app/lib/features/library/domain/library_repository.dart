@@ -103,6 +103,15 @@ abstract interface class LibraryRepository {
   /// over as a work-level fraction.
   Future<void> setActiveEdition(String workId, UserEdition edition);
 
+  /// Brings the reader's copies of book [workId]'s editions up to date with
+  /// the catalogue's [lengths] (edition id, or `isbn:<ISBN-13>`, → page count
+  /// and listening time),
+  /// after an edit in the admin. The reader's own overrides still win.
+  Future<void> refreshEditionLengths(
+    String workId,
+    Map<String, ({int? pageCount, int? audioDurationSec})> lengths,
+  );
+
   /// Makes [coverUrl] the cover of the reader's copy, [edition]: saved on
   /// that edition and on the library entry, so every screen shows it.
   Future<void> setCover(UserEdition edition, String coverUrl);

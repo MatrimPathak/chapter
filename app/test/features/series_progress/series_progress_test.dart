@@ -66,6 +66,33 @@ void main() {
     expect((of(primary: false).total, of(primary: false).read), (2, 1));
   });
 
+  test('a book 0 left unread can be read any time: no out of order', () {
+    CatalogSeries saga() => CatalogSeries(
+      id: 's',
+      name: 'Throne of Glass',
+      entries: [book(0), book(1), book(2), book(3)],
+    );
+    // Reading book 1 with book 0 unread is in order; the total keeps book 0.
+    final p = SeriesProgress.from(saga(), [mine('w0', owned), mine('w1', reading)])!;
+    expect(p.kind, SeriesKind.inProgress);
+    expect(p.total, 4);
+    expect(p.current?.position, 1);
+
+    // Book 1 read: next is book 2, not the prequel.
+    final q = SeriesProgress.from(saga(), [mine('w0', owned), mine('w1', read)])!;
+    expect(q.kind, SeriesKind.inProgress);
+    expect(q.next?.position, 2);
+
+    // Every numbered book read: the prequel is what's left.
+    final r = SeriesProgress.from(saga(), [mine('w1', read), mine('w2', read), mine('w3', read)])!;
+    expect(r.kind, SeriesKind.inProgress);
+    expect(r.next?.position, 0);
+
+    // Skipping a numbered book is still out of order.
+    final o = SeriesProgress.from(saga(), [mine('w2', reading)])!;
+    expect(o.kind, SeriesKind.outOfOrder);
+  });
+
   test('just starting book 1 counts', () {
     final p = SeriesProgress.from(series(3), [mine('w1', reading)])!;
     expect(p.kind, SeriesKind.inProgress);

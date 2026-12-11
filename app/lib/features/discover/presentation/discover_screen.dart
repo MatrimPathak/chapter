@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -227,95 +228,100 @@ class DiscoverScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: ListView(
-        key: const Key('discover'),
-        padding: const EdgeInsets.only(bottom: ChapterSpacing.xxxl),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-            child: _SearchEntry(onTap: () => context.push(AppRoutes.search)),
-          ),
-          _Section(
-            key: const Key('discover-wishlist'),
-            title: l10n.wishlistTitle,
-            actionLabel: wishlist.isEmpty ? null : l10n.homeViewAll,
-            onAction: () => context.push(AppRoutes.wishlist),
-            child: !wishlistAsync.hasValue
-                ? const _LoadingRow()
-                : wishlist.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
-                    child: ChapterCard(
-                      key: const Key('wishlist-empty'),
-                      child: Row(
-                        children: [
-                          Icon(Icons.shopping_bag_outlined, color: context.chapterColors.inkMuted),
-                          const SizedBox(width: ChapterSpacing.md),
-                          Expanded(
-                            child: Text(l10n.wishlistEmpty, style: context.textTheme.bodyMedium),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : _BookRow(
-                    books: [
-                      for (final e in wishlist)
-                        _RowBook(
-                          key: 'id:${e.workId}',
-                          data: BookCardData(
-                            title: e.book.title,
-                            author: e.book.authorNames.firstOrNull,
-                            coverUrl: e.book.coverUrl,
-                            seriesBadge: seriesBadge(e.book.seriesPosition),
-                          ),
+      body: RefreshEverything(
+        child: ListView(
+          key: const Key('discover'),
+          padding: const EdgeInsets.only(bottom: ChapterSpacing.xxxl),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+              child: _SearchEntry(onTap: () => context.push(AppRoutes.search)),
+            ),
+            _Section(
+              key: const Key('discover-wishlist'),
+              title: l10n.wishlistTitle,
+              actionLabel: wishlist.isEmpty ? null : l10n.homeViewAll,
+              onAction: () => context.push(AppRoutes.wishlist),
+              child: !wishlistAsync.hasValue
+                  ? const _LoadingRow()
+                  : wishlist.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.gutter),
+                      child: ChapterCard(
+                        key: const Key('wishlist-empty'),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.shopping_bag_outlined,
+                              color: context.chapterColors.inkMuted,
+                            ),
+                            const SizedBox(width: ChapterSpacing.md),
+                            Expanded(
+                              child: Text(l10n.wishlistEmpty, style: context.textTheme.bodyMedium),
+                            ),
+                          ],
                         ),
-                    ],
-                  ),
-          ),
-          ?seriesToStart,
-          if (series.loading)
-            _Section(
-              key: const Key('discover-series-loading'),
-              title: l10n.discoverNextInSeries,
-              child: const _LoadingRow(),
-            )
-          else if (missing.isNotEmpty)
-            _Section(
-              key: const Key('discover-series'),
-              title: l10n.discoverNextInSeries,
-              child: _BookRow(
-                books: [
-                  for (final (s, b) in missing)
-                    _RowBook(
-                      key: b.workKey!,
-                      data: BookCardData(
-                        title: b.title,
-                        author: s.name,
-                        coverUrl: b.coverUrl,
-                        seriesBadge: seriesBadge(b.position.toDouble()),
                       ),
-                      wished: wished.contains(b.workId),
+                    )
+                  : _BookRow(
+                      books: [
+                        for (final e in wishlist)
+                          _RowBook(
+                            key: 'id:${e.workId}',
+                            data: BookCardData(
+                              title: e.book.title,
+                              author: e.book.authorNames.firstOrNull,
+                              coverUrl: e.book.coverUrl,
+                              seriesBadge: seriesBadge(e.book.seriesPosition),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
             ),
-          ...rows,
-          if (trendingAsync.isLoading && trending.isEmpty)
-            _Section(
-              key: const Key('discover-trending-loading'),
-              title: l10n.searchTrending,
-              child: const _LoadingRow(),
-            )
-          else if (trendingFresh.isNotEmpty)
-            _Section(
-              key: const Key('discover-trending'),
-              title: l10n.searchTrending,
-              child: _BookRow(
-                books: [for (final b in trendingFresh) _rowOf(b, wished, marks, covers)],
+            ?seriesToStart,
+            if (series.loading)
+              _Section(
+                key: const Key('discover-series-loading'),
+                title: l10n.discoverNextInSeries,
+                child: const _LoadingRow(),
+              )
+            else if (missing.isNotEmpty)
+              _Section(
+                key: const Key('discover-series'),
+                title: l10n.discoverNextInSeries,
+                child: _BookRow(
+                  books: [
+                    for (final (s, b) in missing)
+                      _RowBook(
+                        key: b.workKey!,
+                        data: BookCardData(
+                          title: b.title,
+                          author: s.name,
+                          coverUrl: b.coverUrl,
+                          seriesBadge: seriesBadge(b.position.toDouble()),
+                        ),
+                        wished: wished.contains(b.workId),
+                      ),
+                  ],
+                ),
               ),
-            ),
-        ],
+            ...rows,
+            if (trendingAsync.isLoading && trending.isEmpty)
+              _Section(
+                key: const Key('discover-trending-loading'),
+                title: l10n.searchTrending,
+                child: const _LoadingRow(),
+              )
+            else if (trendingFresh.isNotEmpty)
+              _Section(
+                key: const Key('discover-trending'),
+                title: l10n.searchTrending,
+                child: _BookRow(
+                  books: [for (final b in trendingFresh) _rowOf(b, wished, marks, covers)],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -682,59 +688,66 @@ class WishlistScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: !wishlistAsync.hasValue
-          ? SkeletonScreen(
-              label: l10n.loading,
-              padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.md),
-              children: [
-                for (var i = 0; i < 6; i++) ...[
-                  if (i > 0) const SizedBox(height: ChapterSpacing.xs),
-                  SkeletonListTile(
-                    meta: true,
-                    trailing: SizedBox(
-                      width: 64,
-                      height: ChapterSizes.minTouchTarget,
-                      child: Center(
-                        child: SkeletonText(style: context.textTheme.labelLarge, width: 36),
+      body: RefreshEverything(
+        child: !wishlistAsync.hasValue
+            ? SkeletonScreen(
+                label: l10n.loading,
+                padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.md),
+                children: [
+                  for (var i = 0; i < 6; i++) ...[
+                    if (i > 0) const SizedBox(height: ChapterSpacing.xs),
+                    SkeletonListTile(
+                      meta: true,
+                      trailing: SizedBox(
+                        width: 64,
+                        height: ChapterSizes.minTouchTarget,
+                        child: Center(
+                          child: SkeletonText(style: context.textTheme.labelLarge, width: 36),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            )
-          : wishlist.isEmpty
-          ? EmptyState(
-              icon: Icons.shopping_bag_outlined,
-              title: l10n.wishlistTitle,
-              body: l10n.wishlistEmpty,
-            )
-          : ListView.separated(
-              key: const Key('wishlist-list'),
-              padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.md),
-              itemCount: wishlist.length,
-              separatorBuilder: (_, _) => const SizedBox(height: ChapterSpacing.xs),
-              itemBuilder: (context, i) {
-                final e = wishlist[i];
-                return BookListTile(
-                  key: ValueKey('wish-${e.workId}'),
-                  data: BookCardData(
-                    title: e.book.title,
-                    author: e.book.authorLine.isEmpty ? null : e.book.authorLine,
-                    coverUrl: e.book.coverUrl,
-                    caption: e.inLibrary ? l10n.libraryInLibrary : null,
-                    seriesBadge: seriesBadge(e.book.seriesPosition),
-                  ),
-                  onTap: () => unawaited(context.push(AppRoutes.book('id:${e.workId}'))),
-                  trailing: TextButton(
-                    key: ValueKey('wish-buy-${e.workId}'),
-                    onPressed: () => unawaited(
-                      showBuySheet(context, ref, title: e.book.title, authors: e.book.authorNames),
+              )
+            : wishlist.isEmpty
+            ? EmptyState(
+                icon: Icons.shopping_bag_outlined,
+                title: l10n.wishlistTitle,
+                body: l10n.wishlistEmpty,
+              )
+            : ListView.separated(
+                key: const Key('wishlist-list'),
+                padding: const EdgeInsets.symmetric(vertical: ChapterSpacing.md),
+                itemCount: wishlist.length,
+                separatorBuilder: (_, _) => const SizedBox(height: ChapterSpacing.xs),
+                itemBuilder: (context, i) {
+                  final e = wishlist[i];
+                  return BookListTile(
+                    key: ValueKey('wish-${e.workId}'),
+                    data: BookCardData(
+                      title: e.book.title,
+                      author: e.book.authorLine.isEmpty ? null : e.book.authorLine,
+                      coverUrl: e.book.coverUrl,
+                      caption: e.inLibrary ? l10n.libraryInLibrary : null,
+                      seriesBadge: seriesBadge(e.book.seriesPosition),
                     ),
-                    child: Text(l10n.wishlistBuy),
-                  ),
-                );
-              },
-            ),
+                    onTap: () => unawaited(context.push(AppRoutes.book('id:${e.workId}'))),
+                    trailing: TextButton(
+                      key: ValueKey('wish-buy-${e.workId}'),
+                      onPressed: () => unawaited(
+                        showBuySheet(
+                          context,
+                          ref,
+                          title: e.book.title,
+                          authors: e.book.authorNames,
+                        ),
+                      ),
+                      child: Text(l10n.wishlistBuy),
+                    ),
+                  );
+                },
+              ),
+      ),
     );
   }
 }

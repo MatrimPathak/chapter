@@ -218,9 +218,14 @@ class LwwLibraryRepository implements LibraryRepository {
       bool counts(ProgressEvent e) =>
           !removed.contains(e.editionId) || active[e.workId] == e.editionId;
 
+      final metrics = {
+        for (final MapEntry(:key, :value) in editionDocs.entries)
+          key: ?UserEdition.fromFields(key, value.fields)?.metrics,
+      };
+
       final byThrough = <String, List<ProgressEvent>>{};
       for (final e in rows.map(progressFromRow)) {
-        if (counts(e)) (byThrough[e.readThroughId] ??= []).add(e);
+        if (counts(e)) (byThrough[e.readThroughId] ??= []).add(e.atLength(metrics[e.editionId]));
       }
       return {
         for (final MapEntry(:key, :value) in byThrough.entries)
@@ -560,6 +565,45 @@ class LwwLibraryRepository implements LibraryRepository {
         b.write('$editionsPath/${edition.editionId}', _editionFields(edition));
       }
       b.write('$libraryPath/$workId', _activeEditionFields(edition, saved));
+    });
+    _onLocalWrite();
+  }
+
+  @override
+  Future<void> refreshEditionLengths(
+    String workId,
+    Map<String, ({int? pageCount, int? audioDurationSec})> lengths,
+  ) async {
+    final docs = await _store.watchCollection(editionsPath).first;
+    final entryDoc = await _store.read('$libraryPath/$workId');
+    final entry = LibraryEntry.fromFields(workId, entryDoc.fields);
+    final edits = <String, Map<String, Object?>>{};
+    int? activePages;
+    for (final MapEntry(:key, :value) in docs.entries) {
+      final saved = UserEdition.fromFields(key, value.fields);
+      final fresh = lengths[key] ?? lengths['isbn:${saved?.isbn13}'];
+      if (saved == null || saved.workId != workId || fresh == null) continue;
+      final pages = fresh.pageCount;
+      final duration = fresh.audioDurationSec;
+      final changes = {
+        if (pages != null && pages > 0 && pages != saved.pageCount) 'pageCount': pages,
+        if (duration != null && duration > 0 && duration != saved.audioDurationSec)
+          'audioDurationSec': duration,
+      };
+      if (changes.isEmpty) continue;
+      edits[key] = changes;
+      if (key == entry?.activeEditionId && saved.pageCountOverride == null && pages != null) {
+        activePages = changes['pageCount'];
+      }
+    }
+    if (edits.isEmpty) return;
+    await _store.batch((b) {
+      for (final MapEntry(:key, :value) in edits.entries) {
+        b.write('$editionsPath/$key', value);
+      }
+      if (activePages != null && entry != null && entry.book.pageCount != activePages) {
+        b.write('$libraryPath/$workId', {LibraryFields.pageCount: activePages});
+      }
     });
     _onLocalWrite();
   }

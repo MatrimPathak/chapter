@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/domain/catalog_models.dart' show hasSquareCover;
 import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/reading_position.dart';
 import '../../shelves/presentation/shelves_screen.dart';
@@ -73,25 +75,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (items.hasValue && all.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: segment, actions: const [SearchAction()]),
-        body: EmptyState(
-          icon: Icons.auto_stories_outlined,
-          title: l10n.libraryEmptyTitle,
-          body: l10n.libraryEmptyBody,
-          actionLabel: l10n.navSearch,
-          onAction: () => context.push(AppRoutes.search),
-          extraActions: [
-            ChapterButton(
-              label: l10n.searchScan,
-              variant: ChapterButtonVariant.secondary,
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              onPressed: () => context.push(AppRoutes.scan),
-            ),
-            ChapterButton(
-              label: l10n.homeImportLibrary,
-              variant: ChapterButtonVariant.text,
-              onPressed: () => context.push(AppRoutes.integrations),
-            ),
-          ],
+        body: RefreshEverything.fill(
+          child: EmptyState(
+            icon: Icons.auto_stories_outlined,
+            title: l10n.libraryEmptyTitle,
+            body: l10n.libraryEmptyBody,
+            actionLabel: l10n.navSearch,
+            onAction: () => context.push(AppRoutes.search),
+            extraActions: [
+              ChapterButton(
+                label: l10n.searchScan,
+                variant: ChapterButtonVariant.secondary,
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                onPressed: () => context.push(AppRoutes.scan),
+              ),
+              ChapterButton(
+                label: l10n.homeImportLibrary,
+                variant: ChapterButtonVariant.text,
+                onPressed: () => context.push(AppRoutes.integrations),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -168,11 +172,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           icon: const Icon(Icons.add),
           label: Text(l10n.libraryAddBook),
         ),
-        body: items.when(
-          loading: () => LibraryBookListSkeleton(grid: _grid),
-          error: (_, _) => ErrorState(message: l10n.genericError),
-          data: (data) =>
-              TabBarView(children: [for (final s in _statuses) _shelf(context, _filter(data, s))]),
+        body: RefreshEverything(
+          nested: true,
+          child: items.when(
+            loading: () => LibraryBookListSkeleton(grid: _grid),
+            error: (_, _) => ErrorState(message: l10n.genericError),
+            data: (data) => TabBarView(
+              children: [for (final s in _statuses) _shelf(context, _filter(data, s))],
+            ),
+          ),
         ),
       ),
     );
@@ -735,7 +743,12 @@ String _cardProgressLabel(AppLocalizations l10n, ProgressEvent p) {
 /// Card view model shared by Library and Home.
 /// [percentOnly] leaves the page out of the progress label, for a card that
 /// lists each edition's pages itself.
-BookCardData cardData(AppLocalizations l10n, ShelfItem item, {bool percentOnly = false}) {
+BookCardData cardData(
+  AppLocalizations l10n,
+  ShelfItem item, {
+  bool percentOnly = false,
+  bool squareCover = false,
+}) {
   final e = item.entry;
   final p = item.progress;
   final showProgress = e.status == ReadingStatus.reading && p != null;
@@ -755,7 +768,20 @@ BookCardData cardData(AppLocalizations l10n, ShelfItem item, {bool percentOnly =
     markLabel: statusLabel(l10n, e.status),
     seriesBadge: seriesBadge(e.book.seriesPosition),
     seriesLine: seriesLine(l10n, e.book.seriesName, e.book.seriesPosition, part: e.book.partNumber),
+    squareCover: squareCover,
   );
+}
+
+/// Whether [entry]'s cover is square: it's the active edition's own art and
+/// that edition is an audiobook (or, with no picture, the monogram follows
+/// it). An audiobook shown with a print cover, which it borrows when it has
+/// none of its own, stays portrait.
+bool shelfCoverIsSquare(LibraryEntry entry, List<UserEdition> editions) {
+  final active = editions.where((e) => e.editionId == entry.activeEditionId).firstOrNull;
+  if (active == null || !hasSquareCover(active.format)) return false;
+  final url = entry.book.coverUrl;
+  if (url == null || url.isEmpty) return true;
+  return url == active.coverUrl;
 }
 
 /// "#3" for a cover corner, or `null` when the book isn't numbered.

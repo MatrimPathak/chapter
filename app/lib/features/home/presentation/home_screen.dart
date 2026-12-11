@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
@@ -13,8 +14,9 @@ import '../../goals/domain/goal.dart';
 import '../../goals/presentation/goals_screen.dart';
 import '../../insights/domain/stats_engine.dart';
 import '../../insights/presentation/insights_providers.dart';
+import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
-import '../../library/presentation/library_screen.dart' show cardData;
+import '../../library/presentation/library_screen.dart' show cardData, shelfCoverIsSquare;
 import '../../library/presentation/library_sheets.dart';
 import '../../library/presentation/progress_format.dart' show editionProgressData;
 import '../../notes/domain/note.dart';
@@ -72,13 +74,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final shelf = shelfAsync.value ?? const <ShelfItem>[];
     final reading = continueReading(shelf);
     final featured = reading.firstOrNull;
+    // Lengths an admin corrected reach the books in progress.
+    for (final item in reading) {
+      ref.watch(editionLengthRefreshProvider(item.entry.workId));
+    }
+    final featuredUserEditions = featured == null
+        ? const <UserEdition>[]
+        : ref.watch(userEditionsProvider(featured.entry.workId)).value ?? const <UserEdition>[];
     final featuredEditions = featured == null
         ? const <EditionProgressData>[]
-        : editionProgressData(
-            l10n,
-            featured.editions,
-            ref.watch(userEditionsProvider(featured.entry.workId)).value ?? const [],
-          );
+        : editionProgressData(l10n, featured.editions, featuredUserEditions);
+    // An audiobook's cover art is square.
+    final featuredSquare =
+        featured != null && shelfCoverIsSquare(featured.entry, featuredUserEditions);
     final stats = watchStats(ref);
     final today = stats?.dayOf(now);
     final allGoals = ref.watch(goalsProvider).value ?? const <Goal>[];
@@ -118,9 +126,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: ContinueReadingCard(
             // The overall bar is the furthest edition; each edition read
             // gets its own row beneath it once there's more than one.
-            data: featuredEditions.length > 1
-                ? cardData(l10n, reading.first, percentOnly: true)
-                : cardData(l10n, reading.first),
+            data: cardData(
+              l10n,
+              reading.first,
+              percentOnly: featuredEditions.length > 1,
+              squareCover: featuredSquare,
+            ),
             editions: featuredEditions.length > 1 ? featuredEditions : const [],
             editionsTitle: l10n.homeEditions,
             resumeLabel: l10n.homeRead,
@@ -231,8 +242,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
-          // Pulling down retries changes the server refused, e.g. before a rules update.
-          onRefresh: () => ref.read(syncEngineProvider).retryRejected(),
+          // Pulling down sends waiting changes and fetches everything shown again.
+          // The spinner stays until the books' details and lengths have
+          // loaded again. Series (one fetch each, a minute for many) keep
+          // showing what they had and update in place when they arrive.
+          onRefresh: () => refreshEverything(
+            ref,
+            reload: () => Future.wait([
+              ref.read(shelfDetailsProvider.future),
+              for (final item in reading)
+                ref.read(editionLengthRefreshProvider(item.entry.workId).future),
+            ]),
+          ),
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
 

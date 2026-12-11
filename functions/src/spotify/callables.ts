@@ -122,7 +122,7 @@ export const spotifyDisconnect = onCall(options, (request) =>
 );
 
 export const spotifyNowPlaying = onCall(options, (request) =>
-  handle(request, async (uid) => ({ track: await spotify().nowPlaying(uid) })),
+  handle(request, (uid) => spotify().nowPlaying(uid)),
 );
 
 export const spotifyListPlaylists = onCall(options, (request) =>

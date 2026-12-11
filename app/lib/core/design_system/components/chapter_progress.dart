@@ -68,7 +68,7 @@ class ChapterProgressRing extends StatelessWidget {
   final Widget? center;
   final String? semanticLabel;
 
-  /// Defaults to the accent. The session timer uses the highlight.
+  /// Defaults to the accent.
   final Color? color;
 
   @override

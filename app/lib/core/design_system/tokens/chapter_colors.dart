@@ -104,7 +104,7 @@ class ChapterColors {
   /// Tinted backgrounds (selected nav item, chips).
   final Color accentSoft;
 
-  /// Terracotta: streaks, the timer ring, the selected tab, attention badges.
+  /// Terracotta: streaks, the selected tab, attention badges.
   final Color highlight;
   final Color onHighlight;
   final Color highlightSoft;

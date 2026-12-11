@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
@@ -110,13 +111,15 @@ class ShelvesScreen extends ConsumerWidget {
     if (shelves.isEmpty && booksOnShelf(favoritesShelfId, all, links).isEmpty) {
       return Scaffold(
         appBar: appBar ?? AppBar(title: Text(l10n.navShelves), actions: const [SearchAction()]),
-        body: EmptyState(
-          key: const Key('shelves-empty'),
-          icon: Icons.collections_bookmark_outlined,
-          title: l10n.shelvesEmptyTitle,
-          body: l10n.shelvesEmptyBody,
-          actionLabel: l10n.shelfNew,
-          onAction: () => unawaited(newShelf()),
+        body: RefreshEverything.fill(
+          child: EmptyState(
+            key: const Key('shelves-empty'),
+            icon: Icons.collections_bookmark_outlined,
+            title: l10n.shelvesEmptyTitle,
+            body: l10n.shelvesEmptyBody,
+            actionLabel: l10n.shelfNew,
+            onAction: () => unawaited(newShelf()),
+          ),
         ),
       );
     }
@@ -129,17 +132,19 @@ class ShelvesScreen extends ConsumerWidget {
         label: Text(l10n.shelfNew),
         onPressed: () => unawaited(newShelf()),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          ChapterSpacing.gutter,
-          ChapterSpacing.md,
-          ChapterSpacing.gutter,
-          ChapterSpacing.xxxl * 2,
+      body: RefreshEverything(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            ChapterSpacing.gutter,
+            ChapterSpacing.md,
+            ChapterSpacing.gutter,
+            ChapterSpacing.xxxl * 2,
+          ),
+          children: [
+            section(favoritesShelfId, l10n.shelfFavorites),
+            for (final s in shelves) section(s.id, s.name),
+          ],
         ),
-        children: [
-          section(favoritesShelfId, l10n.shelfFavorites),
-          for (final s in shelves) section(s.id, s.name),
-        ],
       ),
     );
   }

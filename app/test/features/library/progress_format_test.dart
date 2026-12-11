@@ -91,5 +91,34 @@ void main() {
       ], editions);
       expect([for (final r in rows) r.label], ['Paperback, Orion', 'Paperback, Penguin']);
     });
+
+    test('copies with the same format and publisher are told apart by ISBN ending', () {
+      const editions = [
+        UserEdition(
+          editionId: 'p1',
+          workId: 'w1',
+          format: 'paperback',
+          publisher: 'Bloomsbury',
+          isbn13: '9781408834567',
+        ),
+        UserEdition(
+          editionId: 'p2',
+          workId: 'w1',
+          format: 'paperback',
+          publisher: 'Bloomsbury',
+          isbn13: '9781526608901',
+        ),
+        UserEdition(editionId: 'k', workId: 'w1', format: 'kindle', isbn13: '9781408800000'),
+      ];
+      final rows = editionProgressData(AppLocalizationsEn(), [
+        _event('a', 'p1', 0.2),
+        _event('b', 'p2', 0.3),
+        _event('c', 'k', 0.1),
+      ], editions);
+      expect(
+        [for (final r in rows) r.label],
+        ['Paperback, Bloomsbury ·4567', 'Paperback, Bloomsbury ·8901', 'Kindle'],
+      );
+    });
   });
 }

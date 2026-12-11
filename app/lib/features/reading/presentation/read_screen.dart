@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
@@ -49,137 +50,139 @@ class _ReadScreenState extends ConsumerState<ReadScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.navRead), actions: const [SearchAction()]),
-      body: ListView(
-        padding: const EdgeInsets.all(ChapterSpacing.gutter),
-        children: [
-          if (active != null)
-            ChapterCard(
-              padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: const Icon(Icons.hourglass_bottom_rounded),
-                title: Text(l10n.readInProgress),
-                subtitle: Text(titles[active.workId] ?? ''),
-                trailing: TextButton(
-                  onPressed: () => context.push(AppRoutes.session),
-                  child: Text(l10n.readOpenSession),
+      body: RefreshEverything(
+        child: ListView(
+          padding: const EdgeInsets.all(ChapterSpacing.gutter),
+          children: [
+            if (active != null)
+              ChapterCard(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.hourglass_bottom_rounded),
+                  title: Text(l10n.readInProgress),
+                  subtitle: Text(titles[active.workId] ?? ''),
+                  trailing: TextButton(
+                    onPressed: () => context.push(AppRoutes.session),
+                    child: Text(l10n.readOpenSession),
+                  ),
+                ),
+              )
+            else if (!shelfAsync.hasValue)
+              const _ReadSkeleton(key: Key('read-loading'))
+            else if (candidates.isEmpty)
+              EmptyState(
+                icon: Icons.hourglass_empty_rounded,
+                title: l10n.readEmptyTitle,
+                body: l10n.readNoReadingBooks,
+                actionLabel: l10n.navLibrary,
+                onAction: () => context.go(AppRoutes.library),
+              )
+            else ...[
+              ChapterSectionHeader(title: l10n.readPickBook),
+              const SizedBox(height: ChapterSpacing.sm),
+              SizedBox(
+                height: bookRowHeight(context),
+                child: ListView.separated(
+                  key: const Key('read-book-choices'),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: candidates.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.sm),
+                  itemBuilder: (_, i) {
+                    final book = candidates[i].entry;
+                    return BookChoiceCard(
+                      key: ValueKey('read-book-${book.workId}'),
+                      width: 120,
+                      selected: workId == book.workId,
+                      onTap: () => setState(() => _workId = book.workId),
+                      child: BookGridCard(
+                        data: BookCardData(
+                          title: book.book.title,
+                          author: book.book.authorLine,
+                          coverUrl: book.book.coverUrl,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
-            )
-          else if (!shelfAsync.hasValue)
-            const _ReadSkeleton(key: Key('read-loading'))
-          else if (candidates.isEmpty)
-            EmptyState(
-              icon: Icons.hourglass_empty_rounded,
-              title: l10n.readEmptyTitle,
-              body: l10n.readNoReadingBooks,
-              actionLabel: l10n.navLibrary,
-              onAction: () => context.go(AppRoutes.library),
-            )
-          else ...[
-            ChapterSectionHeader(title: l10n.readPickBook),
-            const SizedBox(height: ChapterSpacing.sm),
-            SizedBox(
-              height: bookRowHeight(context),
-              child: ListView.separated(
-                key: const Key('read-book-choices'),
-                scrollDirection: Axis.horizontal,
-                itemCount: candidates.length,
-                separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.sm),
-                itemBuilder: (_, i) {
-                  final book = candidates[i].entry;
-                  return BookChoiceCard(
-                    key: ValueKey('read-book-${book.workId}'),
-                    width: 120,
-                    selected: workId == book.workId,
-                    onTap: () => setState(() => _workId = book.workId),
-                    child: BookGridCard(
-                      data: BookCardData(
-                        title: book.book.title,
-                        author: book.book.authorLine,
-                        coverUrl: book.book.coverUrl,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: ChapterSpacing.xl),
-            ChapterSectionHeader(title: l10n.readDuration),
-            const SizedBox(height: ChapterSpacing.sm),
-            Wrap(
-              spacing: ChapterSpacing.sm,
-              runSpacing: ChapterSpacing.sm,
-              children: [
-                for (final p in ReadScreen.presets)
-                  ChoiceChip(
-                    label: Text(l10n.readMinutes(p)),
-                    selected: minutes == p,
-                    onSelected: (_) => setState(() => _minutes = p),
-                  ),
-                ChoiceChip(
-                  label: Text(
-                    ReadScreen.presets.contains(minutes)
-                        ? l10n.readCustom
-                        : l10n.readMinutes(minutes),
-                  ),
-                  selected: !ReadScreen.presets.contains(minutes),
-                  onSelected: (_) => unawaited(_pickCustom(minutes)),
-                ),
-              ],
-            ),
-            const SizedBox(height: ChapterSpacing.lg),
-            ChapterCard(
-              padding: EdgeInsets.zero,
-              child: platformSupportsDnd
-                  ? SwitchListTile(
-                      title: Text(l10n.readFocusMode),
-                      subtitle: Text(l10n.readFocusModeBody),
-                      value: _focus,
-                      onChanged: (v) => setState(() => _focus = v),
-                    )
-                  : ListTile(
-                      leading: const Icon(Icons.do_not_disturb_on_outlined),
-                      title: Text(l10n.readFocusIosTitle),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => unawaited(showFocusGuide(context)),
-                    ),
-            ),
-            const SizedBox(height: ChapterSpacing.lg),
-            ChapterButton(
-              key: const Key('read-start'),
-              label: l10n.readStart,
-              expand: true,
-              icon: const Icon(Icons.play_arrow_rounded),
-              onPressed: workId == null
-                  ? null
-                  : () => unawaited(
-                      startReadingSession(
-                        context,
-                        ref,
-                        workId,
-                        planned: Duration(minutes: minutes),
-                        focus: _focus,
-                      ),
-                    ),
-            ),
-          ],
-          const SizedBox(height: ChapterSpacing.md),
-          const MusicCard(),
-          if (recent.isNotEmpty) ...[
-            const SizedBox(height: ChapterSpacing.xl),
-            ChapterSectionHeader(title: l10n.readRecent),
-            const SizedBox(height: ChapterSpacing.sm),
-            ChapterCard(
-              padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.lg),
-              child: Column(
+              const SizedBox(height: ChapterSpacing.xl),
+              ChapterSectionHeader(title: l10n.readDuration),
+              const SizedBox(height: ChapterSpacing.sm),
+              Wrap(
+                spacing: ChapterSpacing.sm,
+                runSpacing: ChapterSpacing.sm,
                 children: [
-                  for (final r in recent.take(10))
-                    SessionHistoryTile(session: r, title: titles[r.workId]),
+                  for (final p in ReadScreen.presets)
+                    ChoiceChip(
+                      label: Text(l10n.readMinutes(p)),
+                      selected: minutes == p,
+                      onSelected: (_) => setState(() => _minutes = p),
+                    ),
+                  ChoiceChip(
+                    label: Text(
+                      ReadScreen.presets.contains(minutes)
+                          ? l10n.readCustom
+                          : l10n.readMinutes(minutes),
+                    ),
+                    selected: !ReadScreen.presets.contains(minutes),
+                    onSelected: (_) => unawaited(_pickCustom(minutes)),
+                  ),
                 ],
               ),
-            ),
+              const SizedBox(height: ChapterSpacing.lg),
+              ChapterCard(
+                padding: EdgeInsets.zero,
+                child: platformSupportsDnd
+                    ? SwitchListTile(
+                        title: Text(l10n.readFocusMode),
+                        subtitle: Text(l10n.readFocusModeBody),
+                        value: _focus,
+                        onChanged: (v) => setState(() => _focus = v),
+                      )
+                    : ListTile(
+                        leading: const Icon(Icons.do_not_disturb_on_outlined),
+                        title: Text(l10n.readFocusIosTitle),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => unawaited(showFocusGuide(context)),
+                      ),
+              ),
+              const SizedBox(height: ChapterSpacing.lg),
+              ChapterButton(
+                key: const Key('read-start'),
+                label: l10n.readStart,
+                expand: true,
+                icon: const Icon(Icons.play_arrow_rounded),
+                onPressed: workId == null
+                    ? null
+                    : () => unawaited(
+                        startReadingSession(
+                          context,
+                          ref,
+                          workId,
+                          planned: Duration(minutes: minutes),
+                          focus: _focus,
+                        ),
+                      ),
+              ),
+            ],
+            const SizedBox(height: ChapterSpacing.md),
+            const MusicCard(),
+            if (recent.isNotEmpty) ...[
+              const SizedBox(height: ChapterSpacing.xl),
+              ChapterSectionHeader(title: l10n.readRecent),
+              const SizedBox(height: ChapterSpacing.sm),
+              ChapterCard(
+                padding: const EdgeInsets.symmetric(horizontal: ChapterSpacing.lg),
+                child: Column(
+                  children: [
+                    for (final r in recent.take(10))
+                      SessionHistoryTile(session: r, title: titles[r.workId]),
+                  ],
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

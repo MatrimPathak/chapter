@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../app/router/search_action.dart';
 import '../../../core/design_system/design_system.dart';
@@ -40,8 +41,8 @@ class ProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.navProfile), actions: const [SearchAction()]),
       body: RefreshIndicator(
-        // Pulling down retries changes the server refused, e.g. before a rules update.
-        onRefresh: () => ref.read(syncEngineProvider).retryRejected(),
+        // Pulling down sends waiting changes and fetches everything shown again.
+        onRefresh: () => refreshEverything(ref),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
 

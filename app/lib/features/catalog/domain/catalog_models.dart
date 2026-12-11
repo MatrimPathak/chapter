@@ -188,6 +188,9 @@ abstract class ShelfDetails with _$ShelfDetails {
     String? subtitle,
     @Default([]) List<String> authors,
     String? coverUrl,
+
+    /// The series [seriesName] is in Chapter's catalogue.
+    String? seriesId,
     String? seriesName,
     double? seriesPosition,
     @Default([]) List<String> genres,

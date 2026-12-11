@@ -28,7 +28,18 @@ Future<void> startReadingSession(
     await controller.start(workId, planned ?? Duration(minutes: minutes));
     if (focus && context.mounted) await enableFocusFlow(context, ref);
   }
-  if (context.mounted) unawaited(context.push(AppRoutes.session));
+  if (!context.mounted) return;
+  // From the book page opened over the session: go back to it, not to a
+  // second copy on top.
+  final open = GoRouter.of(context).routerDelegate.currentConfiguration.matches;
+  if (open.any((m) => m.matchedLocation == AppRoutes.session)) {
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).popUntil((r) => r.settings.name == AppRoutes.session || r.isFirst);
+    return;
+  }
+  unawaited(context.push(AppRoutes.session));
 }
 
 /// Turns Do Not Disturb on for the running session, explaining first when

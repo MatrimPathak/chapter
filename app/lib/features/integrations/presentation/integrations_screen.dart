@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -21,9 +22,11 @@ class IntegrationsScreen extends ConsumerWidget {
     final integrations = ref.watch(integrationsProvider);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.integrationsTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(ChapterSpacing.gutter),
-        children: [for (final i in integrations) _Card(id: i.id)],
+      body: RefreshEverything(
+        child: ListView(
+          padding: const EdgeInsets.all(ChapterSpacing.gutter),
+          children: [for (final i in integrations) _Card(id: i.id)],
+        ),
       ),
     );
   }

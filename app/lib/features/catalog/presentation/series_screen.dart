@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
@@ -48,20 +49,23 @@ class SeriesScreen extends ConsumerWidget {
       coverUrl: first == null ? null : coverOf(first.work, covers),
       child: Scaffold(
         appBar: AppBar(),
-        body: series.when(
-          data: (s) => _SeriesView(series: s),
-          loading: () => const _SeriesSkeleton(),
-          error: (error, _) => error is NotFoundFailure
-              ? EmptyState(
-                  icon: Icons.collections_bookmark_outlined,
-                  title: l10n.seriesReadingOrder,
-                  body: l10n.seriesUnavailable,
-                )
-              : ErrorState(
-                  message: catalogErrorMessage(l10n, error),
-                  retryLabel: l10n.retry,
-                  onRetry: () => ref.invalidate(seriesDetailProvider(seriesId)),
-                ),
+        body: RefreshEverything(
+          reload: () => ref.read(seriesDetailProvider(seriesId).future),
+          child: series.when(
+            data: (s) => _SeriesView(series: s),
+            loading: () => const _SeriesSkeleton(),
+            error: (error, _) => error is NotFoundFailure
+                ? EmptyState(
+                    icon: Icons.collections_bookmark_outlined,
+                    title: l10n.seriesReadingOrder,
+                    body: l10n.seriesUnavailable,
+                  )
+                : ErrorState(
+                    message: catalogErrorMessage(l10n, error),
+                    retryLabel: l10n.retry,
+                    onRetry: () => ref.invalidate(seriesDetailProvider(seriesId)),
+                  ),
+          ),
         ),
       ),
     );

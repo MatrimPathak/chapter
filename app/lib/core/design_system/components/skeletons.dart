@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/chapter_theme.dart';
 import '../tokens/chapter_tokens.dart';
-import 'book_card.dart' show bookRowHeight;
+import 'book_card.dart' show ReadingNowCard, bookRowHeight;
 import 'chapter_surfaces.dart';
 import 'states.dart';
 
@@ -410,6 +410,37 @@ class SkeletonContinueReadingCard extends StatelessWidget {
                 const LoadingSkeleton(height: 6, radius: ChapterRadius.pill),
                 const SizedBox(height: ChapterSpacing.xs),
                 SkeletonText(style: text.bodySmall, widthFactor: 0.65),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [ReadingNowCard] while the book loads.
+class SkeletonReadingNowCard extends StatelessWidget {
+  const SkeletonReadingNowCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.textTheme;
+    return ChapterCard(
+      child: Row(
+        children: [
+          const LoadingSkeleton.cover(width: ReadingNowCard.coverWidth),
+          const SizedBox(width: ChapterSpacing.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonText(style: text.headlineSmall, widthFactor: 0.7),
+                SkeletonText(style: text.bodySmall, widthFactor: 0.4),
+                const SizedBox(height: ChapterSpacing.md),
+                const LoadingSkeleton(height: 6, radius: ChapterRadius.pill),
+                const SizedBox(height: ChapterSpacing.xs),
+                SkeletonText(style: text.bodySmall, widthFactor: 0.6),
               ],
             ),
           ),

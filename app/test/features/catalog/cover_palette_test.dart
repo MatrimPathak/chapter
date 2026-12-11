@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chapter/core/design_system/design_system.dart';
 import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,31 @@ void main() {
       card,
       Color.alphaBlend(_red.primary.withValues(alpha: 0.14), _red.surfaceContainerLowest),
     );
+  });
+
+  testWidgets('a new cover keeps the last colours until its own are ready', (tester) async {
+    final blue = ColorScheme.fromSeed(seedColor: const Color(0xFF1A237E));
+    final pending = Completer<ColorScheme?>();
+    Future<ColorScheme?> loader(String url, Brightness _) => switch (url) {
+      'red' => Future.value(_red),
+      'blue' => pending.future,
+      _ => Future.value(),
+    };
+    Color primary() => _themeOf(tester, 'inside').colorScheme.primary;
+
+    await _pump(tester, url: 'red', loader: loader);
+    await _pump(tester, url: 'blue', loader: loader);
+    expect(primary(), _red.primary);
+    pending.complete(blue);
+    await tester.pumpAndSettle();
+    expect(primary(), blue.primary);
+
+    // One that fails, or no cover, doesn't keep another cover's colours.
+    await _pump(tester, url: 'broken', loader: loader);
+    expect(primary(), ChapterColors.light.accent);
+    await _pump(tester, url: 'red', loader: loader);
+    await _pump(tester, url: null, loader: loader);
+    expect(primary(), ChapterColors.light.accent);
   });
 
   testWidgets('no cover, or one that fails, keeps the app theme', (tester) async {

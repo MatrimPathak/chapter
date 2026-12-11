@@ -42,8 +42,9 @@ final coverSchemeProvider = FutureProvider.autoDispose.family<ColorScheme?, (Str
 
 /// Gives [child] Chapter's theme in the colours of the cover at [coverUrl].
 /// Until they're ready, or with no cover, [child] keeps the current theme;
-/// then the colours switch in. With [tinted], cards take the cover's colour too.
-class CoverThemed extends ConsumerWidget {
+/// then the colours switch in. When the cover changes, the last one's colours
+/// stay until the new ones are ready, so nothing flashes in between. With [tinted], cards take the cover's colour too.
+class CoverThemed extends ConsumerStatefulWidget {
   const CoverThemed({required this.coverUrl, required this.child, super.key, this.tinted = false});
 
   final String? coverUrl;
@@ -51,12 +52,26 @@ class CoverThemed extends ConsumerWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CoverThemed> createState() => _CoverThemedState();
+}
+
+class _CoverThemedState extends ConsumerState<CoverThemed> {
+  ColorScheme? _last;
+
+  ColorScheme? _scheme(Brightness brightness) {
+    final url = widget.coverUrl;
+    if (url == null || url.isEmpty) return null;
+    final next = ref.watch(coverSchemeProvider((url, brightness)));
+    if (next.isLoading && !next.hasValue) {
+      return _last?.brightness == brightness ? _last : null;
+    }
+    return next.value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final url = coverUrl;
-    final scheme = url == null || url.isEmpty
-        ? null
-        : ref.watch(coverSchemeProvider((url, theme.brightness))).value;
+    final scheme = _last = _scheme(theme.brightness);
     // Always the same widget, so [child] keeps its state when colours arrive.
     // Not animated: the app's theme is localized and a fresh one isn't, and
     // their text styles can't be interpolated.
@@ -64,10 +79,10 @@ class CoverThemed extends ConsumerWidget {
       data: scheme == null
           ? theme
           : ChapterTheme.fromColors(
-              ChapterColors.fromScheme(scheme, base: context.chapterColors, tinted: tinted),
+              ChapterColors.fromScheme(scheme, base: context.chapterColors, tinted: widget.tinted),
               theme.brightness,
             ),
-      child: child,
+      child: widget.child,
     );
   }
 }
