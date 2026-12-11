@@ -93,15 +93,17 @@ class BookSummary {
   String get authorLine => authorNames.join(', ');
 
   /// These details as Chapter's catalogue has them, for showing only. The
-  /// page count stays: progress is counted in the reader's own copy. So does
-  /// the series id, which the shelf's series are grouped by.
+  /// page count stays: progress is counted in the reader's own copy. The
+  /// series is Chapter's too, so the shelf groups the book under the series
+  /// its position belongs to (a book added under another catalogue's series
+  /// would otherwise count in both).
   BookSummary shownAs(ShelfDetails d) => BookSummary(
     title: d.title,
     subtitle: d.subtitle,
     authorNames: d.authors.isEmpty ? authorNames : d.authors,
     coverUrl: d.coverUrl ?? coverUrl,
     pageCount: pageCount,
-    seriesId: seriesId,
+    seriesId: d.seriesName == null ? seriesId : d.seriesId ?? seriesId,
     seriesName: d.seriesName ?? seriesName,
     seriesPosition: d.seriesName == null ? seriesPosition : d.seriesPosition,
     genres: d.genres.isEmpty ? genres : d.genres,

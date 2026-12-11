@@ -80,10 +80,13 @@ List<EditionProgressData> editionProgressData(
   UserEdition? editionOf(ProgressEvent p) =>
       editions.where((e) => e.editionId == p.editionId).firstOrNull;
   final names = [for (final p in progress) editionFormatName(editionOf(p)?.format ?? 'other')];
+  final withPublisher = [
+    for (final (i, p) in progress.indexed) _withPublisher(names, i, editionOf(p)),
+  ];
   return [
     for (final (i, p) in progress.indexed)
       EditionProgressData(
-        label: _disambiguated(names, i, editionOf(p)),
+        label: _withIsbnEnding(withPublisher, i, editionOf(p)),
         detail: _positionOfTotal(p, editionOf(p)?.metrics),
         fraction: p.fraction,
         percentLabel: l10n.progressPercentLabel((p.fraction * 100).round()),
@@ -92,11 +95,21 @@ List<EditionProgressData> editionProgressData(
 }
 
 /// Two copies in one format are told apart by publisher.
-String _disambiguated(List<String> names, int i, UserEdition? edition) {
+String _withPublisher(List<String> names, int i, UserEdition? edition) {
   final name = names[i];
   final publisher = edition?.publisher;
   final twice = names.where((n) => n == name).length > 1;
   return twice && publisher != null && publisher.isNotEmpty ? '$name, $publisher' : name;
+}
+
+/// Copies still alike (same format and publisher) are told apart by the last
+/// four digits of their ISBN: "Paperback, Bloomsbury ·4567".
+String _withIsbnEnding(List<String> labels, int i, UserEdition? edition) {
+  final label = labels[i];
+  final isbn = edition?.isbn13;
+  final twice = labels.where((l) => l == label).length > 1;
+  if (!twice || isbn == null || isbn.length < 4) return label;
+  return '$label ·${isbn.substring(isbn.length - 4)}';
 }
 
 /// "200/400" or "5h15m/10h30m", or `null` when the edition's length or the

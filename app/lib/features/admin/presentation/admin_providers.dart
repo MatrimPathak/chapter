@@ -1,15 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../../app/providers.dart';
-import '../../catalog/domain/catalog_repository.dart';
-import '../../catalog/presentation/catalog_detail_providers.dart';
+import '../../../app/refresh.dart';
 import '../../catalog/presentation/search_controller.dart';
-import '../../discover/presentation/discover_providers.dart';
-import '../../library/presentation/library_providers.dart';
-import '../../series_progress/presentation/series_progress_section.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
 import '../domain/chapter_catalogue.dart';
@@ -56,26 +51,8 @@ class UsesChapterCatalogue extends AsyncNotifier<bool> {
     // What's already on screen came from the other catalogue.
     final catalog = ref.read(catalogRepositoryProvider);
     ref.invalidate(searchControllerProvider);
-    await _refreshShownBooks(catalog, ref.invalidate);
+    await refreshShownBooks(catalog, ref.invalidate);
   }
-}
-
-/// Everything that shows Chapter's details asks for them again.
-Future<void> _refreshShownBooks(
-  CatalogRepository catalog,
-  void Function(ProviderOrFamily) invalidate,
-) async {
-  final lists = catalog.forgetLists();
-  <ProviderOrFamily>[workDetailProvider, shelfDetailsProvider].forEach(invalidate);
-  await lists;
-  <ProviderOrFamily>[
-    trendingProvider,
-    similarBooksProvider,
-    discoverSeriesProvider,
-    seriesCatalogProvider,
-    seriesDetailProvider,
-    authorDetailProvider,
-  ].forEach(invalidate);
 }
 
 /// Your books matching the text; the newest when it's empty.
@@ -116,5 +93,5 @@ void refreshChapterCatalogue(WidgetRef ref) {
   // The app's own pages and shelves may be showing what was just changed.
   // The container outlives the form, which closes after a save.
   final container = ProviderScope.containerOf(ref.context, listen: false);
-  unawaited(_refreshShownBooks(ref.read(catalogRepositoryProvider), container.invalidate));
+  unawaited(refreshShownBooks(ref.read(catalogRepositoryProvider), container.invalidate));
 }

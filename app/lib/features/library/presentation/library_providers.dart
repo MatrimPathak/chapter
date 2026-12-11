@@ -46,6 +46,34 @@ final shelfDetailsProvider = StreamProvider<Map<String, ShelfDetails>>(
   }),
 );
 
+/// Each edition's page count and listening time in [work], by edition id
+/// and by `isbn:<ISBN-13>` (a reader's copy may be known by its ISBN).
+Map<String, ({int? pageCount, int? audioDurationSec})> editionLengths(CatalogWork work) => {
+  for (final e in work.editions) ...{
+    if (e.isbn13 case final isbn?)
+      'isbn:$isbn': (pageCount: e.pageCount, audioDurationSec: e.audioDurationSec),
+  },
+  for (final e in work.editions)
+    e.id: (pageCount: e.pageCount, audioDurationSec: e.audioDurationSec),
+};
+
+/// Brings the reader's copies of book [workId]'s editions up to date with the
+/// catalogue (page counts and listening times an admin corrected), once while
+/// it's watched: Home watches it for the books in progress.
+final editionLengthRefreshProvider = FutureProvider.autoDispose.family<void, String>((
+  ref,
+  workId,
+) async {
+  if (isManualWork(workId)) return;
+  final library = ref.read(libraryRepositoryProvider);
+  final result = await ref
+      .read(catalogRepositoryProvider)
+      .getWork(WorkById(workId), forDisplay: true);
+  final work = result.valueOrNull;
+  if (work == null) return;
+  await library.refreshEditionLengths(workId, editionLengths(work));
+});
+
 /// [userScoped] entries showing Chapter's details where there are any. Joined
 /// in the stream, so new details never put the shelf back to loading.
 Stream<T> shownEntries<T>(

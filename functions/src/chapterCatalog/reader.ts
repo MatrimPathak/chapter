@@ -65,6 +65,8 @@ export interface ShelfBook {
   subtitle: string | null;
   authors: string[];
   coverUrl: string | null;
+  /** The series [seriesName] is, so the shelf groups the book under it. */
+  seriesId: string | null;
   seriesName: string | null;
   seriesPosition: number | null;
   genres: string[];
@@ -631,19 +633,9 @@ function shownAs(
       id: existing.id,
       chapterId: own.id,
       providerIds: existing.providerIds,
-      series: work.series.map((s) => ({
-        ...s,
-        seriesId:
-          (
-            existing.series.find(
-              (x) => nameKeyOf(x.name) === nameKeyOf(s.name),
-            ) ??
-            // One series each, named differently: the same one.
-            (work.series.length === 1 && existing.series.length === 1
-              ? existing.series[0]
-              : undefined)
-          )?.seriesId ?? s.seriesId,
-      })),
+      // Chapter's own series, so a library book's series link opens
+      // Chapter's series, not the existing catalogue's.
+      series: work.series,
       defaultEditionId,
       editions: [
         ...work.editions.map((e) => ({
@@ -749,6 +741,13 @@ function withParts(
   });
 }
 
+/** The series a book is shown in: its main one, else its first. */
+function mainSeriesOf(
+  work: CatalogWork,
+): CatalogWork["series"][number] | undefined {
+  return work.series.find((s) => s.isPrimary) ?? work.series[0];
+}
+
 /** With the cover of the edition the reader has, when Chapter has that one. */
 function shelfBookOf(
   work: CatalogWork,
@@ -759,7 +758,7 @@ function shelfBookOf(
     // An edition the reader added by ISBN is `isbn-<ISBN-13>` in the app.
     (e) => e.id === editionId || `isbn-${e.isbn13}` === editionId,
   );
-  const series = work.series.find((s) => s.isPrimary) ?? work.series[0];
+  const series = mainSeriesOf(work);
   const { authors, firstPublishedYear } = summaryOf(work);
   const { title, subtitle } = edition?.text ?? work;
   return {
@@ -768,6 +767,7 @@ function shelfBookOf(
     subtitle,
     authors,
     coverUrl: edition?.coverUrl ?? work.coverUrl,
+    seriesId: series?.seriesId ?? null,
     seriesName: series?.name ?? null,
     seriesPosition: series?.position ?? null,
     genres: work.genres,

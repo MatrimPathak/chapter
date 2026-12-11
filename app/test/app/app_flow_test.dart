@@ -112,6 +112,40 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('every tab can be pulled down to refresh', (tester) async {
+    tester.view.physicalSize = const Size(1080, 6000);
+    addTearDown(tester.view.reset);
+    final auth = FakeAuthRepository(initialUser: FakeAuthRepository.testUser);
+    await pumpChapterApp(tester, auth: auth);
+    await tester.tap(find.text('Start reading'));
+    await settle(tester);
+    for (final tab in ['Home', 'Library', 'Discover', 'Reading', 'Profile']) {
+      await tester.tap(find.text(tab).last);
+      await settle(tester);
+      final pull = find.byType(RefreshIndicator);
+      expect(pull, findsWidgets, reason: tab);
+      // Pulling shows the indicator; the page stays put at its top, with no
+      // gap opening above it, and can't be dragged past its bottom either.
+      final page = find.byType(Scrollable).hitTestable().first;
+      final position = tester.state<ScrollableState>(page).position;
+      final gesture = await tester.startGesture(tester.getCenter(page));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, 40));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(position.pixels, position.minScrollExtent, reason: '$tab: no gap at the top');
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget, reason: tab);
+      await gesture.up();
+      await settle(tester);
+      await tester.drag(page, const Offset(0, -20000));
+      await tester.pump();
+      expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent), reason: '$tab: bottom');
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: tab);
+    }
+    await unmountApp(tester);
+  });
+
   testWidgets('theme preference switches the app to dark mode', (tester) async {
     final auth = FakeAuthRepository(initialUser: FakeAuthRepository.testUser);
     await pumpChapterApp(tester, auth: auth);

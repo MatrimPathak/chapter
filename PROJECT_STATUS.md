@@ -150,6 +150,15 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 - **Acceptance criteria:** each skeleton is built from the same cards, padding, gaps and sizes as the real widget, with text lines as tall as the text at the reader's text size; the session screen, the book's notes, Home's goals and the timer's book no longer appear from nothing; tests measure the skeletons against the real widgets at 1×, 1.3× and 2× text; analyze, format and tests pass.
 - **Risks:** a skeleton can only match one shape of content (e.g. a one-line title); text that wraps, or a section that turns out empty, still changes the layout when it arrives.
 
+## Edition page counts follow the catalogue (pre-phase record)
+
+- **Phase:** fix on `claude/back-home-wishlist` (PR MatrimPathak/chapter#34). **Status: COMPLETED, in review (not committed).** Two requests that arrived during it, pull to refresh everywhere and saving several editions from one Update sheet, were added to this phase. Uncommitted on the branch before this: the square Continue reading cover and the ISBN-ending labels (awaiting your approval).
+- **Problem (your report, 2026-12-11):** Throne of Glass's Kindle edition was changed from 428 to 404 pages in the admin. The book page's details show 404, but its progress card and Home's Continue reading still use 428.
+- **Cause:** each edition on the shelves keeps a copy of its page count and listening time, taken when it was added, and nothing updates it. Each progress entry also stores a percentage worked out from the length at the time.
+- **Plan:** (1) when a book's catalogue record is loaded (book page, and the books in progress when Home opens), copy any changed page count or listening time to the reader's editions and the shelf entry; the reader's own overrides still win. (2) Work out the percentage of page and time positions from the edition's current length when progress is shown, so 235 of 404 shows as 58%.
+- **Acceptance criteria:** after an admin change, the book page's progress and Home show the new total and percentage; overrides are kept; tests for both; analyze, format and full tests pass; checked on the Samsung.
+- **Risks:** writing reader data on load (only when values differ, so no write loops); a book that changed length can cross 100% or finish differently (clamped to 0–100%).
+
 ## Back goes Home, and a wished book already on the shelves (pre-phase record)
 
 - **Phase:** UI follow-up on `claude/continue-reading-redesign-e29b90` (PR MatrimPathak/chapter#33). **Status: COMPLETED, in review** on `claude/back-home-wishlist` from `main` at `14fc752`. Working tree clean at start (`25010d2`); nothing staged.
@@ -976,6 +985,52 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **Worktree:** the work was carried over from `claude/skeleton-loading-consistency-b70d59` (uncommitted there, left untouched) into `elegant-swanson-4ebef6`.
 - **Known limitations:** a skeleton matches one-line titles and names; a long title that wraps, or a section that turns out empty, still moves things when it arrives. The Insights calendar and bars, and the admin forms, are close approximations, not measured.
 - **Git:** approved 2026-12-11 ("create a pr"): committed on `claude/elegant-swanson-4ebef6` from `main` at `c09edb4`, pushed, PR opened to `main`. Merge NOT GRANTED.
+
+### 2026-12-11 — Chapter only outside Discover (COMPLETED, in review; deployed)
+
+- **Asked:** with the Chapter catalogue switched on, don't show the existing (Hardcover) catalogue anywhere but Discover. Discover's search keeps Hardcover; Library's search finds your own books. Every library book and series is in Chapter.
+- **Found:** book pages already show Chapter's details, but `shownAs` gave the book's series the existing catalogue's id (for links), so its series link and "In this series" opened Hardcover's series page (Feluda's 35 books) and Hardcover-only books from there.
+- **Plan:** `shownAs` keeps Chapter's own series ids, so every series link from a library book opens Chapter's series. The shelf then needs no special case. Discover's lists, search, Series to start and similar books are unchanged.
+- **Acceptance:** from a library book, the series row and series page are Chapter's; Feluda Vol. 2 opens Complete Adventures of Feluda; server tests updated; checked on the Samsung after deploy.
+- **Risk:** needs a `catalogGetWork` and `catalogShelf` deploy; cached book copies (12 hours for series) may show the old link until refreshed.
+- **Done:** `shownAs` (functions/src/chapterCatalog/reader.ts) keeps Chapter's series; the shelf's special case from earlier today is removed, as `shownAs` now gives the same id. The test for an existing book now expects Chapter's series id. No app change.
+- **Verification:** functions 287 passed, lint, typecheck and format clean. Deployed 2026-12-11 with your approval ("Yes, deploy"): `catalogGetWork`, `catalogLookupIsbn`, `catalogShelf` to chapter-reads-prod, all successful. Seen on the Samsung after a fresh start: All series has no Feluda and no Read out of order; Complete Adventures of Feluda is completed, 2 of 2. It cleared only after the new install, not after a pull on the running app; why is not confirmed.
+- **Git:** approved 2026-12-11 ("Yes, new PR"): all of this day's uncommitted work from `claude/back-home-wishlist` carried onto a new branch from `main` at `6b52203` (after PR 34 and 35). Nine screens conflicted with PR 35's skeletons: each keeps PR 35's skeleton and is wrapped in pull to refresh. Full checks on the combined tree before commit: app 944 passed, 24 skipped; functions 287 passed; format, analyze, lint, typecheck and build clean. Merge NOT GRANTED.
+
+### 2026-12-11 — Pull to refresh fixes, a shelf book in Chapter's own series (COMPLETED, in review; server deployed)
+
+- **Pull to refresh:** the shared wrapper had replaced Android's scroll physics, so pages could be dragged past their ends (gap at the top when pulled, empty space at the bottom). It now keeps the platform's physics underneath. Library's grid is inside its swipeable shelves, so its pull now follows the list one level in (`nested`). Empty pages fill the screen and scroll as one. Home's pull waits for the books' details and lengths; series update in place (fetching ~50 series one by one takes about a minute).
+- **Feluda:** Vol. 2, saved from Hardcover, was shown with Chapter's details but kept in Hardcover's Feluda series, so Feluda book 2 counted as read. `catalogShelf` now sends each book's series id, Chapter's own (not the existing series `shownAs` maps it to for links, which took a renamed series for the same one); the app groups the shelf by it.
+- **Deployed (your approval: "Deploy yourself once the background task are done", then "Yes, deploy it"):** `firebase deploy --only functions:catalogShelf --project chapter-reads-prod` twice, 2026-12-11, both successful. The other functions were not redeployed.
+- **Verification:** app 921 passed, 24 skipped; functions 287 passed, lint, typecheck and format clean; new tests fail without their fixes. Installed on the Samsung.
+- **Git:** not committed; needs your approval with the rest.
+
+### 2026-12-11 — A book 0 can be read any time in series progress (COMPLETED, in review)
+
+- **Problem (your report):** Throne of Glass, read from book 1 with its book 0 unread, was listed under Read out of order on All series.
+- **Built:** in series progress, a book 0 (a prequel) that isn't started no longer puts a series out of order and isn't offered as the next book once a numbered book is started. It still counts in the total ("0 of 8 read"). Once every numbered book is read, it is the book left to read. Skipping a numbered book is still out of order.
+- **Files:** `series_progress.dart`, `series_progress_test.dart`.
+- **Verification:** format and analyze clean; full `flutter test` 918 passed, 24 skipped; installed on the Samsung.
+- **Also found:** the two Feluda cards were two separate series records with the same name, because a shelf book keeps the series it was added under. You renamed one in the admin, so nothing was changed in the app for this.
+- **Git:** not committed; needs your approval with the rest.
+
+### 2026-12-11 — Page counts follow the catalogue, pull to refresh everywhere, one Save for several editions (COMPLETED, in review)
+
+- **Page counts:** the reader's copy of each edition's page count and listening time was taken when it was added and never updated, so an admin correction (Throne of Glass's Kindle edition, 428 → 404 pages) showed on the book page but not in its progress or on Home. Now the book page and Home (for the books in progress) copy changed lengths from the catalogue to the reader's editions and the shelf entry (`refreshEditionLengths`, matched by edition id or ISBN); a page count or length the reader set themselves still wins. Progress shown for a page or listening position is worked out again from the edition's current length, so 274 of 404 pages reads as 68%.
+- **Pull to refresh:** one shared refresh (`app/refresh.dart`) sends waiting changes, retries refused ones, and fetches everything from the catalogue again (books, edition lengths, authors, series, Discover lists), waiting for the screen to reload. On Home, Library (and its empty state), Discover and the wishlist, Reading, Profile, book, series and author pages, Insights, Goals, Notes, Shelves and a shelf, and Integrations. Short pages can be pulled too. Home and Profile's pull used to only retry refused changes.
+- **Update sheet:** a position typed for one edition is kept while switching chips (an edit mark shows on the chip), and Save records every changed edition at once; the edition on screen at Save becomes the one being read. An edition left as it was isn't saved again.
+- **Files:** `app/refresh.dart` (new), `admin_providers.dart` (uses it), `library_repository.dart`, `lww_library_repository.dart`, `library_providers.dart`, `library_sheets.dart`, `book_detail_screen.dart`, `home_screen.dart`, and the twelve screens above; tests in `lww_library_repository_test.dart`, `app_flow_test.dart`, `integrations_flow_test.dart`.
+- **Verification:** format and analyze clean; full `flutter test` 917 passed, 24 skipped. Installed on the Samsung: Home shows Kindle 274/404.
+- **Known limitations:** lengths refresh when a book page opens or Home opens (books in progress), not for every shelf book in the background; the refresh writes only when a value differs.
+- **Git:** not committed; needs your approval (together with the square cover and ISBN-ending changes).
+
+### 2026-12-10 — Square audiobook cover on Continue reading, and ISBN endings for alike editions (COMPLETED, in review)
+
+- **Built:** Continue reading's cover is square when the edition being read is an audiobook showing its own art (`shelfCoverIsSquare`); an audiobook borrowing a print cover stays portrait. In the card's Editions list, two copies with the same format and publisher are told apart by the last four ISBN digits ("Paperback, Bloomsbury ·4567").
+- **Files:** `book_card.dart`, `home_screen.dart`, `library_screen.dart`, `progress_format.dart`, `progress_format_test.dart`, `shelf_cover_test.dart` (new).
+- **Verification:** format and analyze clean; full `flutter test` 913 passed, 24 skipped. Installed on the Samsung: Throne of Glass (Audible) shows a square cover.
+- **Known limitation:** only the featured card is square; Also in progress and the Library grid still show audiobook covers in portrait.
+- **Git:** not committed; needs your approval.
 
 ### 2026-12-10 — Back goes Home, and a wished book already on the shelves (COMPLETED, in review)
 

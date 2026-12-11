@@ -109,8 +109,33 @@ class SeriesProgress {
       .where((b) => b.state == SeriesBookState.inLibrary || b.state == SeriesBookState.reading)
       .length;
 
+  /// The books in reading order. A book 0 (a prequel) can be read at any
+  /// time: once a numbered book is started, an unstarted book 0 neither puts
+  /// the reader out of order nor becomes the next book. It still counts
+  /// towards the series' total.
+  List<SeriesBook> get _inOrder {
+    final order = _withoutUnreadPrequel;
+    // Every numbered book read: the prequel is what's left to read.
+    return order.every((b) => b.state == SeriesBookState.read) ? books : order;
+  }
+
+  List<SeriesBook> get _withoutUnreadPrequel {
+    final numberedStarted = books.any(
+      (b) =>
+          b.position > 0 && (b.state == SeriesBookState.read || b.state == SeriesBookState.reading),
+    );
+    if (!numberedStarted) return books;
+    return [
+      for (final b in books)
+        if (!(b.position == 0 && !_isStarted(b))) b,
+    ];
+  }
+
+  static bool _isStarted(SeriesBook b) =>
+      b.state == SeriesBookState.read || b.state == SeriesBookState.reading;
+
   /// The first book not yet read, if any.
-  SeriesBook? get frontier => books.where((b) => b.state != SeriesBookState.read).firstOrNull;
+  SeriesBook? get frontier => _inOrder.where((b) => b.state != SeriesBookState.read).firstOrNull;
 
   /// The book being read, wherever it is in the series.
   SeriesBook? get current =>
@@ -169,8 +194,11 @@ class SeriesProgress {
     if (!started) return SeriesKind.notStarted;
     // In order: everything before the first unread book is read, and nothing
     // after it has been started.
-    final f = books.indexOf(frontier!);
-    final later = books
+    final order = _withoutUnreadPrequel;
+    final first = order.where((b) => b.state != SeriesBookState.read).firstOrNull;
+    if (first == null) return SeriesKind.inProgress;
+    final f = order.indexOf(first);
+    final later = order
         .skip(f + 1)
         .any((b) => b.state == SeriesBookState.read || b.state == SeriesBookState.reading);
     return later ? SeriesKind.outOfOrder : SeriesKind.inProgress;

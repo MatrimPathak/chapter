@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -85,48 +86,50 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
         label: Text(l10n.goalAdd),
         onPressed: () => unawaited(_showGoalSheet(context, ref)),
       ),
-      body: !loaded
-          ? SkeletonScreen(
-              label: l10n.loading,
-              padding: const EdgeInsets.fromLTRB(
-                ChapterSpacing.gutter,
-                ChapterSpacing.sm,
-                ChapterSpacing.gutter,
-                0,
-              ),
-              children: const [GoalCardSkeleton(), GoalCardSkeleton(), GoalCardSkeleton()],
-            )
-          : goals.isEmpty
-          ? EmptyState(
-              icon: Icons.flag_outlined,
-              title: l10n.goalsEmptyTitle,
-              body: l10n.goalsEmptyBody,
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(
-                ChapterSpacing.gutter,
-                ChapterSpacing.sm,
-                ChapterSpacing.gutter,
-                96,
-              ),
-              children: [
-                for (final g in current)
-                  GoalCard(
-                    goal: g,
-                    progress: stats.goalProgress(g, today: today),
-                  ),
-                if (history.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      top: ChapterSpacing.xl,
-                      bottom: ChapterSpacing.sm,
+      body: RefreshEverything(
+        child: !loaded
+            ? SkeletonScreen(
+                label: l10n.loading,
+                padding: const EdgeInsets.fromLTRB(
+                  ChapterSpacing.gutter,
+                  ChapterSpacing.sm,
+                  ChapterSpacing.gutter,
+                  0,
+                ),
+                children: const [GoalCardSkeleton(), GoalCardSkeleton(), GoalCardSkeleton()],
+              )
+            : goals.isEmpty
+            ? EmptyState(
+                icon: Icons.flag_outlined,
+                title: l10n.goalsEmptyTitle,
+                body: l10n.goalsEmptyBody,
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  ChapterSpacing.gutter,
+                  ChapterSpacing.sm,
+                  ChapterSpacing.gutter,
+                  96,
+                ),
+                children: [
+                  for (final g in current)
+                    GoalCard(
+                      goal: g,
+                      progress: stats.goalProgress(g, today: today),
                     ),
-                    child: ChapterSectionHeader(title: l10n.goalsHistory),
-                  ),
-                  for (final g in history) GoalCard(goal: g, progress: stats.goalProgress(g)),
+                  if (history.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: ChapterSpacing.xl,
+                        bottom: ChapterSpacing.sm,
+                      ),
+                      child: ChapterSectionHeader(title: l10n.goalsHistory),
+                    ),
+                    for (final g in history) GoalCard(goal: g, progress: stats.goalProgress(g)),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
@@ -51,8 +52,16 @@ class BookDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final work = ref.watch(workDetailProvider(workKey));
+    // The catalogue may have corrected an edition's length since the reader
+    // added it: their copies follow, so progress uses the new total.
+    ref.listen(workDetailProvider(workKey), (_, next) {
+      final w = next.value;
+      final id = w?.id;
+      if (w == null || id == null || isManualWork(id)) return;
+      unawaited(ref.read(libraryRepositoryProvider).refreshEditionLengths(id, editionLengths(w)));
+    });
     return work.when(
-      data: (w) => _WorkPage(work: w, editionId: editionId, isbn: isbn),
+      data: (w) => _WorkPage(work: w, workKey: workKey, editionId: editionId, isbn: isbn),
       loading: () => Scaffold(appBar: AppBar(), body: const _DetailSkeleton()),
       error: (error, _) => Scaffold(
         appBar: AppBar(),
@@ -69,9 +78,12 @@ class BookDetailScreen extends ConsumerWidget {
 /// The book page and its app bar, which picks up the title once the big one
 /// has scrolled out of sight.
 class _WorkPage extends ConsumerStatefulWidget {
-  const _WorkPage({required this.work, this.editionId, this.isbn});
+  const _WorkPage({required this.work, required this.workKey, this.editionId, this.isbn});
 
   final CatalogWork work;
+
+  /// Its key in [workDetailProvider], for pull to refresh.
+  final String workKey;
   final String? editionId;
   final String? isbn;
 
@@ -126,12 +138,15 @@ class _WorkPageState extends ConsumerState<_WorkPage> {
               : null,
           actions: [_BookActions(work: work, coverUrl: shown)],
         ),
-        body: _WorkView(
-          work: work,
-          editionId: widget.editionId,
-          isbn: widget.isbn,
-          scrollController: _scroll,
-          titleKey: _titleKey,
+        body: RefreshEverything(
+          reload: () => ref.read(workDetailProvider(widget.workKey).future),
+          child: _WorkView(
+            work: work,
+            editionId: widget.editionId,
+            isbn: widget.isbn,
+            scrollController: _scroll,
+            titleKey: _titleKey,
+          ),
         ),
       ),
     );

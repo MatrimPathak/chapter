@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../domain/stats_engine.dart';
@@ -29,21 +30,23 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     final year = _year ?? now.year;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.insightsTitle)),
-      body: stats == null
-          ? const _InsightsSkeleton()
-          : stats.totals().isEmpty
-          ? EmptyState(
-              icon: Icons.insights_outlined,
-              title: l10n.insightsEmptyTitle,
-              body: l10n.insightsEmptyBody,
-            )
-          : _Body(
-              stats: stats,
-              year: year,
-              today: stats.dayOf(now),
-              onYear: (y) => setState(() => _year = y),
-              maxYear: now.year,
-            ),
+      body: RefreshEverything(
+        child: stats == null
+            ? const _InsightsSkeleton()
+            : stats.totals().isEmpty
+            ? EmptyState(
+                icon: Icons.insights_outlined,
+                title: l10n.insightsEmptyTitle,
+                body: l10n.insightsEmptyBody,
+              )
+            : _Body(
+                stats: stats,
+                year: year,
+                today: stats.dayOf(now),
+                onYear: (y) => setState(() => _year = y),
+                maxYear: now.year,
+              ),
+      ),
     );
   }
 }

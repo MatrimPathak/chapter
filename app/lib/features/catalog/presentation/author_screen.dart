@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -31,13 +32,16 @@ class AuthorScreen extends ConsumerWidget {
       coverUrl: author.value?.photoUrl,
       child: Scaffold(
         appBar: AppBar(),
-        body: author.when(
-          data: (a) => _AuthorView(author: a),
-          loading: () => const _AuthorSkeleton(),
-          error: (error, _) => ErrorState(
-            message: catalogErrorMessage(l10n, error),
-            retryLabel: l10n.retry,
-            onRetry: () => ref.invalidate(authorDetailProvider(authorKey)),
+        body: RefreshEverything(
+          reload: () => ref.read(authorDetailProvider(authorKey).future),
+          child: author.when(
+            data: (a) => _AuthorView(author: a),
+            loading: () => const _AuthorSkeleton(),
+            error: (error, _) => ErrorState(
+              message: catalogErrorMessage(l10n, error),
+              retryLabel: l10n.retry,
+              onRetry: () => ref.invalidate(authorDetailProvider(authorKey)),
+            ),
           ),
         ),
       ),

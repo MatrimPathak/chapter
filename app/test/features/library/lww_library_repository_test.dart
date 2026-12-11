@@ -291,6 +291,50 @@ void main() {
       expect(latest[entry.activeReadThroughId]!.fraction, closeTo(0.4675, 1e-9));
     });
 
+    test('a length corrected in the catalogue reaches the reader and their progress', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 200));
+      expect(
+        (await phone.repo.watchLatestProgress().first).values.single.fraction,
+        closeTo(0.5, 1e-9),
+      );
+
+      await phone.repo.refreshEditionLengths('w1', {
+        'e-kindle': (pageCount: 320, audioDurationSec: null),
+        'e-other': (pageCount: 99, audioDurationSec: null),
+      });
+      // Matched by ISBN when the catalogue knows the edition by another id.
+      await phone.repo.refreshEditionLengths('w1', {
+        'isbn:9780000000001': (pageCount: 999, audioDurationSec: null),
+      });
+      final edition = (await phone.repo.watchEditions('w1').first).single;
+      expect(edition.pageCount, 320);
+      expect((await phone.entry('w1'))!.book.pageCount, 320);
+      // 200 of 320 pages, worked out again from the new length.
+      expect(
+        (await phone.repo.watchLatestProgress().first).values.single.fraction,
+        closeTo(0.625, 1e-9),
+      );
+    });
+
+    test('a page count the reader set themselves still wins over the catalogue', () async {
+      await phone.repo.add(workId: 'w1', book: book, edition: kindle);
+      await phone.repo.saveEditionDetails(
+        const UserEdition(
+          editionId: 'e-kindle',
+          workId: 'w1',
+          format: 'kindle',
+          pageCount: 400,
+          pageCountOverride: 500,
+        ),
+      );
+      await phone.repo.refreshEditionLengths('w1', {
+        'e-kindle': (pageCount: 320, audioDurationSec: null),
+      });
+      final edition = (await phone.repo.watchEditions('w1').first).single;
+      expect(edition.effectivePageCount, 500);
+    });
+
     test('each edition keeps its own place; the book is as far as the furthest', () async {
       await phone.repo.add(workId: 'w1', book: book, edition: kindle);
       await phone.repo.recordProgress('w1', const ReadingPosition.page(page: 240));

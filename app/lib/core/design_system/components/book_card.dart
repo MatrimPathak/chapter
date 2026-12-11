@@ -385,6 +385,7 @@ class ContinueReadingCard extends StatelessWidget {
                     author: data.author,
                     imageUrl: data.coverUrl,
                     width: coverWidth,
+                    square: data.squareCover,
                   ),
                 ),
                 const SizedBox(height: ChapterSpacing.md),

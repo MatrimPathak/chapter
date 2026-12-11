@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/domain/library_models.dart';
@@ -202,49 +203,54 @@ class _ShelfScreenState extends ConsumerState<ShelfScreen> {
             ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              ChapterSpacing.gutter,
-              0,
-              ChapterSpacing.gutter,
-              ChapterSpacing.sm,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(header: true, child: Text(name, style: context.textTheme.displayMedium)),
-                Text(l10n.seriesBooks(books.length), style: context.textTheme.bodyMedium),
-                if (breakdown.isNotEmpty) Text(breakdown, style: context.textTheme.bodySmall),
-                if (canDrag && shown.length > 1)
-                  Text(
-                    grid ? l10n.shelfDragHintGrid : l10n.shelfDragHintList,
-                    style: context.textTheme.bodySmall,
+      body: RefreshEverything(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ChapterSpacing.gutter,
+                0,
+                ChapterSpacing.gutter,
+                ChapterSpacing.sm,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(name, style: context.textTheme.displayMedium),
                   ),
-                const SizedBox(height: ChapterSpacing.md),
-                ChapterTextField(
-                  hint: l10n.shelfSearchHint,
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: loading
-                ? LibraryBookListSkeleton(grid: grid)
-                : LibraryBookList(
-                    items: shown,
-                    grid: grid,
-                    onReorder: canDrag ? (from, to) => _move(shown, links, from, to) : null,
-                    onRemove: (item) => _remove(item, name),
-                    removeLabel: isFavorites ? l10n.shelfRemoveFavourite : l10n.shelfRemove,
-                    emptyText: _query.isEmpty ? l10n.shelfEmpty : l10n.libraryNoMatches,
+                  Text(l10n.seriesBooks(books.length), style: context.textTheme.bodyMedium),
+                  if (breakdown.isNotEmpty) Text(breakdown, style: context.textTheme.bodySmall),
+                  if (canDrag && shown.length > 1)
+                    Text(
+                      grid ? l10n.shelfDragHintGrid : l10n.shelfDragHintList,
+                      style: context.textTheme.bodySmall,
+                    ),
+                  const SizedBox(height: ChapterSpacing.md),
+                  ChapterTextField(
+                    hint: l10n.shelfSearchHint,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
                   ),
-          ),
-        ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: loading
+                  ? LibraryBookListSkeleton(grid: grid)
+                  : LibraryBookList(
+                      items: shown,
+                      grid: grid,
+                      onReorder: canDrag ? (from, to) => _move(shown, links, from, to) : null,
+                      onRemove: (item) => _remove(item, name),
+                      removeLabel: isFavorites ? l10n.shelfRemoveFavourite : l10n.shelfRemove,
+                      emptyText: _query.isEmpty ? l10n.shelfEmpty : l10n.libraryNoMatches,
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

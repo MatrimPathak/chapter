@@ -593,7 +593,8 @@ describe("AdminReaderCatalog", () => {
       genres: ["Romance"],
       description: null,
       authors: deal.authors,
-      series: [{ name: "Off-Campus", seriesId: "s-old" }],
+      // Chapter's series, not the existing one ("s-old").
+      series: [{ name: "Off-Campus", seriesId: deal.series[0]!.seriesId }],
       providerIds: { hardcover: "1" },
       defaultEditionId: "e-shared",
     });
@@ -639,12 +640,35 @@ describe("AdminReaderCatalog", () => {
       subtitle: null,
       authors: ["Elle Kennedy"],
       coverUrl: "https://example.com/c.jpg",
+      // Chapter's series, which the shelf then groups the book under.
+      seriesId: deal.series[0]!.seriesId,
       seriesName: "Off-Campus",
       seriesPosition: 1,
       genres: ["Romance"],
       firstPublishedYear: null,
     });
     expect(await reader("existing").shelf(items)).toEqual({ books: [] });
+  });
+
+  it("puts a shelf book in Chapter's own series, even one renamed from the existing one", async () => {
+    // Saved from the existing catalogue as book 2 of its only series, which
+    // Chapter has under another name.
+    found = work({
+      title: "The deal",
+      authors: [{ id: null, name: "Elle Kennedy" }],
+      series: [
+        {
+          seriesId: "existing-series",
+          name: "Some Other Name",
+          position: 2,
+          positionLabel: null,
+          isPrimary: true,
+        },
+      ],
+    });
+    const { books } = await reader("chapter").shelf([{ workId: "existing-1" }]);
+    expect(books[0]!.seriesId).toBe(deal.series[0]!.seriesId);
+    expect(books[0]!.seriesName).toBe("Off-Campus");
   });
 
   it("uses your titles and covers in the existing catalogue's lists", async () => {
