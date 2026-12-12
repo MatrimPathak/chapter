@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-11 (skeletons that match their content, in review)_
+_Last updated: 2026-12-12 (library book shows Buy from a series: fixed, deployed and confirmed on the phone)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -141,6 +141,33 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 | TD-73 | 2026-12-07 | Release | Merging a change to the admin website deploys it to production: a GitHub workflow checks it, builds it and deploys Hosting only. An exception to TD-71; functions and rules stay manual. GitHub signs in without a stored key (Workload Identity Federation, limited to that workflow on `main`) as a service account with only Firebase Hosting Admin. Reason: the owner's request; the site is small, quick to check and easy to roll back. | docs/09-admin-web-deploy.md |
 | TD-74 | 2026-12-07 | Catalog | An admin can use Chapter's own catalogue in their own app, with the existing one as fallback and a notice on books Chapter doesn't have. The setting is per admin and kept on the server (`admin_settings`), and the server applies it only with the `admin` claim, so readers can't reach the catalogue and no rules change is needed. A book already on the shelves from the existing catalogue isn't swapped for Chapter's copy. Reason: the owner's choice (2026-12-07): only their account, fall back with a warning. | docs/03 §13 |
 | TD-75 | 2026-12-10 | Progress | Each edition read in a read-through keeps its own position (its newest progress event), and the book's progress is the **furthest** of them, ties to the newest; before, it was simply the newest event in any edition. Saving progress in an edition makes it the active one, in the same write. A session starts from its edition's own position, or the furthest one if it's new to that edition. An edition removed with Remove edition (its `owned` set to false after it was added, told apart by the field clocks) no longer counts unless it's the one being read; its events stay. No schema, rules or sync change: events already carry `editionId`. Reason: your Continue reading design (2026-12-10): independent editions, the furthest shown everywhere. | docs/03 §4 |
+| TD-76 | 2026-12-12 | Stats | Pages read are counted per read-through and edition, each from its own high-water mark, so pages read in one edition count even while another edition of the same book is further along. Pages read in two print editions of the same book both count. Reason: TD-75 made editions independent; a shared mark hid your pages from page goals. | stats_engine.dart |
+
+## Page goals miss pages read in a second edition (bug fix record)
+
+- **Report (your request, 2026-12-12):** you read more than 50 pages today with Update progress, no session, yet the daily pages goal said 1 of 100.
+- **Root cause:** sessions aren't needed; pages come from progress updates. But the stats engine counted pages from one high-water mark per read-through, shared by all editions. Since TD-75 each edition keeps its own position, so pages read in one edition while another of the same book was further along counted only past that furthest point.
+- **Fix:** `stats_engine.dart` keeps a high-water mark per read-through *and edition*. Going back in an edition still isn't counted twice; audio still gives no pages. One new test (`stats_engine_test.dart`). Affects daily and period page goals, Insights page totals, the calendar and streaks the same way. **Status: COMPLETED**, same branch; installed on the phone and confirmed by you (the daily goal shows the right pages).
+- **Decision (TD-76):** pages read in two print editions of the same book both count; they are pages actually read.
+- **Verification:** `flutter analyze` no issues; insights, home and progress tests 107 passed.
+
+## Sessions just before Your rating (record)
+
+- **Your request (2026-12-12):** the book page's Sessions list moves from under Start session / Update progress to just before Your rating. **Status: COMPLETED**, same branch. `_BookSessions` is now `BookSessions` (`library_sheets.dart`), placed by `book_detail_screen.dart`. `flutter analyze` no issues; reading, integrations, catalog, library and notes tests 380 passed. Installed on the phone.
+- **Then (your request):** the Audible note ("Chapter can't read your Audible progress automatically…") and its Find on Audible link are gone from the book page. Removed with it: the `audioNoSync` and `audioOpenAudible` strings and `ExternalLinks.audibleSearch` with its store list and test (W58), which nothing else used. The Integrations screen keeps its Audible card. `flutter analyze` no issues; integrations, library, catalog and reading tests 364 passed.
+
+## Library book shows Buy from a series (bug fix record)
+
+- **Phase:** bug fix after Chapter's catalogue part 4 / PR #36. **Status: COMPLETED, deployed (catalogShelf only), confirmed on the phone** on `claude/book-library-status-bug-fc266f` from `main` at `c8c5c9d`.
+- **Report (your request, 2026-12-12):** a book opened from the book page's "In this series" row or from the series page says Buy and Add to library, though the same book opened from Library says Read with its dates.
+- **Root cause:** since #36 a library book's series link opens Chapter's own series (`ownSeries`), which lists each book by its Chapter id only. A book saved from the existing catalogue is on the shelf under the existing id, so the series card (and `under(shelf)`) found no match, the tap opened `id:<chapter id>`, and the book page looked up the library entry under the wrong id.
+- **Fix:** server `shelf()` returns each shelf book's `chapterId` (`ShelfBook.chapterId`). App: `ShelfDetails.chapterId`; `shelfAliasesProvider` maps Chapter id → shelf id; `SeriesEntry.under` / `seriesTitles` / `SeriesFacts.of` take those aliases, so series cards show the reader's status and open the shelf's id; `workDetailProvider` opens a Chapter id under the shelf's id, so every entry point shows the reader's copy.
+- **Acceptance criteria:** AC1 the book page from a series shows the same status, dates and buttons as from Library; AC2 series cards show the reader's status mark; AC3 nothing changes for readers not using Chapter's catalogue (shelf details stay empty).
+- **Files:** `functions/src/chapterCatalog/reader.ts` (+ test), `app/lib/features/catalog/domain/{catalog_models,series_titles}.dart`, `app/lib/features/catalog/presentation/{catalog_detail_providers,book_detail_screen,series_screen}.dart`, `app/lib/features/library/presentation/library_providers.dart`, `app/test/features/catalog/series_titles_test.dart` (1 test).
+- **Verification:** functions `reader.test.ts` 27 passed; app `flutter analyze` no issues; `flutter test test/features/catalog test/features/series_progress test/features/library` 242 passed. Release build (prod, App Check debug) installed on the Samsung; you confirmed the book page shows Read from a series (2026-12-12).
+- **Phone:** `flutter install` uninstalled the old app first, which cleared its App Check debug token, so the catalog refused the app. The new token was registered in production with your approval ("Samsung S911B (after reinstall)"); after a restart the log shows no failed token exchange. The "Samsung S911B (after data clear)" and "Samsung S23" tokens are now unused. Later installs on the phone use `adb install -r`, which keeps app data.
+- **Deploy (your approval, 2026-12-12):** `firebase deploy --only functions:catalogShelf --project prod` from this branch, lint and build passed; the other functions are unchanged. After a restart the phone's log shows no App Check or function errors.
+- **Warning:** production's `catalogShelf` now runs this branch's code before it's merged. Full `flutter test` not run yet (runs before commit).
 
 ## Session screen in the cover's colours (pre-phase record)
 

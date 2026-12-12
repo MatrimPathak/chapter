@@ -633,6 +633,8 @@ describe("AdminReaderCatalog", () => {
     expect(books.map((b) => b.workId)).toEqual(["existing-1", deal.id]);
     expect(books[0]).toEqual({
       workId: "existing-1",
+      // Chapter's id, which Chapter's series list the book by.
+      chapterId: deal.id,
       partNumber: null,
       partCount: null,
       partBefore: null,
@@ -647,6 +649,7 @@ describe("AdminReaderCatalog", () => {
       genres: ["Romance"],
       firstPublishedYear: null,
     });
+    expect(books[1]!.chapterId).toBe(deal.id);
     expect(await reader("existing").shelf(items)).toEqual({ books: [] });
   });
 

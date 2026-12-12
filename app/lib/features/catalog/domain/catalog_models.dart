@@ -184,6 +184,9 @@ enum ChapterMatch { own, missing }
 abstract class ShelfDetails with _$ShelfDetails {
   const factory ShelfDetails({
     required String workId,
+
+    /// Its id in Chapter's catalogue, which Chapter's series list it by.
+    String? chapterId,
     required String title,
     String? subtitle,
     @Default([]) List<String> authors,

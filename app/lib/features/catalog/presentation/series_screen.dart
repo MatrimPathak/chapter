@@ -42,6 +42,7 @@ class SeriesScreen extends ConsumerWidget {
         s,
         year: ref.watch(clockProvider).now().year,
         shelf: shelf,
+        aliases: ref.watch(shelfAliasesProvider),
       ).main.firstOrNull?.shown(shelf).first,
       null => null,
     };
@@ -85,9 +86,15 @@ class SeriesFacts {
     this.rating,
   });
 
-  /// [shelf]: the ids of the reader's books.
-  factory SeriesFacts.of(CatalogSeries series, {required int year, Set<String> shelf = const {}}) {
-    final titles = seriesTitles(series.entries, shelf: shelf);
+  /// [shelf]: the ids of the reader's books; [aliases]: the shelf's id for
+  /// a book it has under another than Chapter's.
+  factory SeriesFacts.of(
+    CatalogSeries series, {
+    required int year,
+    Set<String> shelf = const {},
+    Map<String, String> aliases = const {},
+  }) {
+    final titles = seriesTitles(series.entries, shelf: shelf, aliases: aliases);
     final main = titles.where((t) => t.single.isPrimary).toList();
     final extras = titles.where((t) => !t.single.isPrimary).toList();
     final books = main.isEmpty ? titles : main;
@@ -167,7 +174,12 @@ class _SeriesViewState extends ConsumerState<_SeriesView> {
     final covers = watchLibraryCovers(ref);
     final year = ref.watch(clockProvider).now().year;
     final shelf = watchShelfIds(ref);
-    final facts = SeriesFacts.of(series, year: year, shelf: shelf);
+    final facts = SeriesFacts.of(
+      series,
+      year: year,
+      shelf: shelf,
+      aliases: ref.watch(shelfAliasesProvider),
+    );
     final items = watchShelf(ref).value ?? const <ShelfItem>[];
     final progress = SeriesProgress.from(series, [
       for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction),

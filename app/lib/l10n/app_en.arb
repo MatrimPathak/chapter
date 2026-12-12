@@ -1025,8 +1025,6 @@
   "audioDuration": "Length (h:mm:ss)",
   "audioInvalid": "Enter the length as h:mm:ss, for example 11:20:00.",
   "audioAdded": "Now tracking this book as an audiobook",
-  "audioNoSync": "Chapter can’t read your Audible progress automatically: Audible doesn’t offer a public API. Log your time here.",
-  "audioOpenAudible": "Find on Audible",
   "sessionListened": "{time} listened",
   "@sessionListened": {
     "placeholders": {

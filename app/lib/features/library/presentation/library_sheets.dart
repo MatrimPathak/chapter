@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +11,6 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/book_language.dart';
 import '../../catalog/domain/catalog_covers.dart';
 import '../../catalog/domain/catalog_models.dart';
-import '../../integrations/domain/integration.dart';
-import '../../integrations/presentation/integrations_providers.dart';
 import '../../progress/domain/completion_estimate.dart';
 import '../../progress/domain/progress_event.dart';
 import '../../progress/domain/progress_mapper.dart';
@@ -1845,28 +1842,6 @@ class LibrarySection extends ConsumerWidget {
             ),
           ],
         ],
-        if (edition?.format == 'audible') ...[
-          const SizedBox(height: ChapterSpacing.md),
-          Text(l10n.audioNoSync, style: context.textTheme.bodySmall),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const Key('open-audible'),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              icon: const Icon(Icons.open_in_new, size: 18),
-              label: Text(l10n.audioOpenAudible),
-              onPressed: () => openExternal(
-                context,
-                ref,
-                ExternalLinks.audibleSearch(
-                  work.title,
-                  country: PlatformDispatcher.instance.locale.countryCode,
-                ),
-              ),
-            ),
-          ),
-        ],
-        _BookSessions(workId: entry.workId),
         if (throughs.isNotEmpty) ...[
           const SizedBox(height: ChapterSpacing.sm),
           if (finishedCount > 0)
@@ -2576,8 +2551,9 @@ class _FinishEstimate extends ConsumerWidget {
   }
 }
 
-class _BookSessions extends ConsumerWidget {
-  const _BookSessions({required this.workId});
+/// The book's last reading sessions, just before Your rating on its page.
+class BookSessions extends ConsumerWidget {
+  const BookSessions({required this.workId, super.key});
 
   final String workId;
 
@@ -2589,7 +2565,7 @@ class _BookSessions extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: ChapterSpacing.lg),
+        const SizedBox(height: ChapterSpacing.xl),
         ChapterSectionHeader(title: l10n.sessionHistoryTitle),
         const SizedBox(height: ChapterSpacing.sm),
         ChapterCard(

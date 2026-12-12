@@ -513,7 +513,11 @@ class _WorkView extends ConsumerWidget {
             ),
           ),
         ],
-        if (entry != null) ...[BookRatingSection(entry: entry), BookNotesSection(entry: entry)],
+        if (entry != null) ...[
+          BookSessions(workId: entry.workId),
+          BookRatingSection(entry: entry),
+          BookNotesSection(entry: entry),
+        ],
       ],
     );
   }
@@ -548,7 +552,11 @@ class _SeriesBooks extends ConsumerWidget {
     final shelf = watchShelfIds(ref);
     bool isThis(SeriesEntry e) => e.ids.any(workIds.contains);
     final entries = [
-      for (final t in seriesTitles(series.entries, shelf: shelf))
+      for (final t in seriesTitles(
+        series.entries,
+        shelf: shelf,
+        aliases: ref.watch(shelfAliasesProvider),
+      ))
         // This book's own version, whichever is on the shelf.
         ...t.shown(
           shelf,
