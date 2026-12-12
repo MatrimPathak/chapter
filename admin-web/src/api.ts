@@ -222,11 +222,17 @@ export class AdminApi {
     }) as Promise<SearchResponse>;
   }
 
-  /** A catalog book by its id, or by a provider ref (adds it to the catalog). */
+  /**
+   * The existing catalogue's saved book, by its id or a provider ref (adds it
+   * to that catalogue), for the forms that correct and merge it. Readers get
+   * Chapter's catalogue (TD-77), so this asks for the existing record.
+   */
   async getWork(target: string | ProviderRef): Promise<CatalogWork> {
     const res = (await this.call(
       "catalogGetWork",
-      typeof target === "string" ? { workId: target } : { ref: target },
+      typeof target === "string"
+        ? { workId: target, existing: true }
+        : { ref: target, existing: true },
     )) as { work: CatalogWork };
     return res.work;
   }

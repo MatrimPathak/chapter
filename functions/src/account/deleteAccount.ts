@@ -12,7 +12,6 @@ import {
   rateLimitDocId,
 } from "../catalog/firestoreStore";
 import { RATE_LIMITS } from "../catalog/service";
-import { ADMIN_SETTINGS } from "../chapterCatalog/source";
 import { requireUid } from "../shared/auth";
 import { REGION } from "../shared/region";
 
@@ -82,7 +81,8 @@ export async function deleteUserData(
 async function deleteDocuments(uid: string, db: Firestore): Promise<void> {
   await db.recursiveDelete(db.doc(`users/${uid}`));
   await db.recursiveDelete(db.doc(`private_integrations/${uid}`));
-  await db.collection(ADMIN_SETTINGS).doc(uid).delete();
+  // The catalogue switch an admin had before TD-77; no longer written.
+  await db.collection("admin_settings").doc(uid).delete();
   const limits = db.batch();
   for (const action of Object.keys(RATE_LIMITS)) {
     limits.delete(
