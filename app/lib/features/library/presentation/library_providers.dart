@@ -280,11 +280,22 @@ Set<String> watchShelfIds(WidgetRef ref) => {
 /// catalogue does, by Chapter's id: Chapter's series list a book saved from
 /// the existing catalogue by Chapter's id alone.
 final shelfAliasesProvider = Provider<Map<String, String>>(
-  (ref) => {
-    for (final d in ref.watch(shelfDetailsProvider).value?.values ?? const <ShelfDetails>[])
-      if (d.chapterId case final id? when id != d.workId) id: d.workId,
-  },
+  (ref) => shelfAliases(
+    ref.watch(shelfDetailsProvider).value?.values ?? const [],
+    active: {
+      for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[]) e.workId,
+    },
+  ),
 );
+
+/// Chapter's id to the shelf's id, for books in [active] only: a removed copy
+/// never redirects, nor does a Chapter id that is itself on the shelf.
+Map<String, String> shelfAliases(Iterable<ShelfDetails> details, {required Set<String> active}) => {
+  for (final d in details)
+    if (d.chapterId case final id?
+        when id != d.workId && active.contains(d.workId) && !active.contains(id))
+      id: d.workId,
+};
 
 /// [work]'s cover as the reader knows it: theirs when it's in their library,
 /// else the catalog's.
