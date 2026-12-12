@@ -132,30 +132,4 @@ void main() {
     expect(ids([saved('isbn-$isbn', isbn: isbn)], active: 'isbn-$isbn'), ['isbn-$isbn', 'k']);
     expect(ids([saved('isbn-$isbn', isbn: isbn, owned: true)], active: 'k'), ['k', 'p']);
   });
-
-  test('a hand-added book is rebuilt from the library', () {
-    expect(manualWorkId('9780000000002'), 'manual-9780000000002');
-    expect(isManualWork('manual-9780000000002'), isTrue);
-    expect(isManualWork(theDeal.id), isFalse);
-    final entry = LibraryEntry(
-      workId: 'manual-9780000000002',
-      status: ReadingStatus.reading,
-      book: const BookSummary(title: 'Zine', authorNames: ['Me'], pageCount: 40),
-      addedAt: DateTime.utc(2026, 11, 29),
-      activeEditionId: 'isbn-9780000000002',
-    );
-    final work = manualWork(entry, const [
-      UserEdition(
-        editionId: 'isbn-9780000000002',
-        workId: 'manual-9780000000002',
-        format: 'paperback',
-        isbn13: '9780000000002',
-        pageCount: 40,
-      ),
-    ]);
-    expect(work.title, 'Zine');
-    expect(work.authors.single.name, 'Me');
-    expect(work.defaultEditionId, 'isbn-9780000000002');
-    expect(work.editions.single.isbn13, '9780000000002');
-  });
 }

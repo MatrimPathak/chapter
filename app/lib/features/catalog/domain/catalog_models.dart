@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'catalog_models.freezed.dart';
@@ -175,9 +176,42 @@ abstract class CatalogEdition with _$CatalogEdition {
   factory CatalogEdition.fromJson(Map<String, dynamic> json) => _$CatalogEditionFromJson(json);
 }
 
-/// [own]: the book is from Chapter's own catalogue. [missing]: the admin uses
-/// that catalogue, but it doesn't have this book, so the existing one answered.
+/// [own]: the book is from Chapter's own catalogue. [missing]: Chapter's
+/// catalogue doesn't have it; a provider found it in Search or Discover, so
+/// it can be seen but not added (TD-77).
 enum ChapterMatch { own, missing }
+
+/// What Chapter's catalogue says about the books on the reader's shelves
+/// (TD-77): its details for those it has, by work id, and the ids of those
+/// it hasn't, which are hidden everywhere until it has them. Their data is
+/// What the shelf knows of a book once added by hand (`manual-…`), sent so
+/// Chapter's catalogue can match it by title and author (TD-77).
+typedef ShelfHand = ({String title, List<String> authors});
+
+/// kept. An answer from before the server said which are missing hides none.
+@immutable
+class ShelfCatalog {
+  const ShelfCatalog({this.details = const {}, this.missing = const {}});
+
+  /// Nothing known yet (offline with no saved answer): nothing is hidden.
+  static const unknown = ShelfCatalog();
+
+  final Map<String, ShelfDetails> details;
+  final Set<String> missing;
+
+  /// Whether the shelf book [workId] is hidden.
+  bool hides(String workId) => missing.contains(workId);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShelfCatalog &&
+      mapEquals(details, other.details) &&
+      setEquals(missing, other.missing);
+
+  @override
+  int get hashCode =>
+      Object.hash(Object.hashAllUnordered(details.entries.map((e) => e.key)), missing.length);
+}
 
 /// Chapter's details for book [workId] of the reader's shelves.
 @freezed

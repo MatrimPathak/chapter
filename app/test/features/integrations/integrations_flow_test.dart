@@ -231,7 +231,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('import-start')));
     await settle(tester);
-    expect(find.text('1 book not found'), findsOneWidget);
+    expect(find.text('1 book not found in Chapter’s catalogue'), findsOneWidget);
     expect(find.text('Obscure'), findsOneWidget);
     await unmountApp(tester);
   });

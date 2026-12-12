@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../app/refresh.dart';
-import '../../catalog/presentation/search_controller.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
 import '../domain/chapter_catalogue.dart';
@@ -29,31 +28,6 @@ final adminReportsProvider = FutureProvider.autoDispose.family<List<CatalogRepor
 );
 
 // ─── Chapter's own catalogue ───
-
-/// Whether this admin's own searches, scans and book pages look in Chapter's
-/// catalogue first. Kept on the server, so it follows the account.
-final usesChapterCatalogueProvider = AsyncNotifierProvider<UsesChapterCatalogue, bool>(
-  UsesChapterCatalogue.new,
-);
-
-class UsesChapterCatalogue extends AsyncNotifier<bool> {
-  @override
-  Future<bool> build() async {
-    if (!await ref.watch(isAdminProvider.future)) return false;
-    return ref.watch(adminRepositoryProvider).usesChapterCatalogue();
-  }
-
-  /// Throws, leaving the setting as it was, when it can't be saved.
-  Future<void> set({required bool on}) async {
-    await ref.read(adminRepositoryProvider).setUsesChapterCatalogue(on: on);
-    if (!ref.mounted) return;
-    state = AsyncData(on);
-    // What's already on screen came from the other catalogue.
-    final catalog = ref.read(catalogRepositoryProvider);
-    ref.invalidate(searchControllerProvider);
-    await refreshShownBooks(catalog, ref.invalidate);
-  }
-}
 
 /// Your books matching the text; the newest when it's empty.
 final chapterBooksProvider = FutureProvider.autoDispose.family<List<ChapterBook>, String>(

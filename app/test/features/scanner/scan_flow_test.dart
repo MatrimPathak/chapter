@@ -86,7 +86,7 @@ void main() {
 
   testWidgets('a book already in the library only offers to open it', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    addTearDown(() => tester.runAsync(db.close));
     const clock = SystemClock();
     final library = LwwLibraryRepository(
       store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
@@ -122,6 +122,11 @@ void main() {
     expect(find.byKey(const Key('scan-add')), findsNothing);
     expect(find.byKey(const Key('scan-wishlist')), findsNothing);
     await tester.pumpWidget(const SizedBox());
+    // Lets the library's closed queries finish (the shelf's stream closes a
+    // frame later).
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
   });
 
   testWidgets('a non-book barcode is rejected without a lookup', (tester) async {
@@ -137,17 +142,33 @@ void main() {
     expect(lookups, 0);
   });
 
-  testWidgets('unknown ISBN offers to add the book by hand', (tester) async {
+  testWidgets("an ISBN in no catalogue says it isn't in Chapter's catalogue yet", (tester) async {
     final repo = await pumpScanner(tester, '9780000000002');
     repo.onLookup = (_) => const Result.err(NotFoundFailure('none'));
     await tester.tap(find.text('fake-detect'));
     await tester.pumpAndSettle();
-    expect(find.text('No book found for ISBN 9780000000002.'), findsOneWidget);
-    expect(find.byKey(const Key('scan-add-manually')), findsOneWidget);
+    expect(find.text('Not in Chapter’s catalogue yet'), findsOneWidget);
+    expect(find.byKey(const Key('scan-not-in-chapter')), findsOneWidget);
+    expect(find.byKey(const Key('scan-add')), findsNothing);
 
     await tester.tap(find.text('Scan another'));
     await tester.pumpAndSettle();
     expect(find.text('fake-detect'), findsOneWidget);
+  });
+
+  testWidgets("a provider's book Chapter lacks opens read-only", (tester) async {
+    final repo = await pumpScanner(tester, '9780349440842');
+    repo.onLookup = (_) =>
+        Result.ok(WorkLookup(work: theDeal.copyWith(chapter: ChapterMatch.missing)));
+    await tester.tap(find.text('fake-detect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Found it'), findsOneWidget);
+    expect(find.byKey(const Key('not-in-chapter')), findsOneWidget);
+    expect(find.byKey(const Key('scan-add')), findsNothing);
+    expect(find.byKey(const Key('scan-wishlist')), findsNothing);
+    await tester.tap(find.byKey(const Key('scan-view')));
+    await tester.pumpAndSettle();
+    expect(find.text('BOOK id:${theDeal.id}'), findsOneWidget);
   });
 
   for (final failure in const <Failure>[NetworkFailure('down'), RateLimitedFailure('busy')]) {
@@ -157,8 +178,7 @@ void main() {
       await tester.tap(find.text('fake-detect'));
       await tester.pump();
       expect(find.text("Couldn't reach the book catalog. Try again in a moment."), findsOneWidget);
-      expect(find.textContaining('No book found'), findsNothing);
-      expect(find.byKey(const Key('scan-add-manually')), findsNothing);
+      expect(find.text('Not in Chapter’s catalogue yet'), findsNothing);
     });
   }
 
@@ -275,7 +295,7 @@ void main() {
   ]) {
     testWidgets('scanning $name says so, and can still be added', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      addTearDown(() => tester.runAsync(db.close));
       const clock = SystemClock();
       final library = LwwLibraryRepository(
         store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
@@ -325,6 +345,9 @@ void main() {
       expect(find.byKey(const Key('scan-in-library')), findsNothing);
       expect(find.byKey(const Key('scan-add')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 1));
+      }
     });
   }
 }

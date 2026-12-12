@@ -94,18 +94,17 @@ class BookSummary {
 
   /// These details as Chapter's catalogue has them, for showing only. The
   /// page count stays: progress is counted in the reader's own copy. The
-  /// series is Chapter's too, so the shelf groups the book under the series
-  /// its position belongs to (a book added under another catalogue's series
-  /// would otherwise count in both).
+  /// series is only ever Chapter's (TD-77): a book it lists in no series is
+  /// in none, whatever series it was saved under.
   BookSummary shownAs(ShelfDetails d) => BookSummary(
     title: d.title,
     subtitle: d.subtitle,
     authorNames: d.authors.isEmpty ? authorNames : d.authors,
     coverUrl: d.coverUrl ?? coverUrl,
     pageCount: pageCount,
-    seriesId: d.seriesName == null ? seriesId : d.seriesId ?? seriesId,
-    seriesName: d.seriesName ?? seriesName,
-    seriesPosition: d.seriesName == null ? seriesPosition : d.seriesPosition,
+    seriesId: d.seriesName == null ? null : d.seriesId,
+    seriesName: d.seriesName,
+    seriesPosition: d.seriesName == null ? null : d.seriesPosition,
     genres: d.genres.isEmpty ? genres : d.genres,
     firstPublishedYear: d.firstPublishedYear ?? firstPublishedYear,
     partNumber: d.partNumber,

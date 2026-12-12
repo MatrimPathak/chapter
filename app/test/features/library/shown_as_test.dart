@@ -27,12 +27,8 @@ void main() {
     );
   });
 
-  test('without a series from Chapter, the saved one stays', () {
-    expect(saved.shownAs(const ShelfDetails(workId: 'w', title: 'T')).seriesId, 'hc-feluda');
-    // An older server that names the series but not its id.
-    final named = saved.shownAs(
-      const ShelfDetails(workId: 'w', title: 'T', seriesName: 'Feluda', seriesPosition: 2),
-    );
-    expect(named.seriesId, 'hc-feluda');
+  test('without a series from Chapter, the book is in none (TD-77)', () {
+    final none = saved.shownAs(const ShelfDetails(workId: 'w', title: 'T'));
+    expect((none.seriesId, none.seriesName, none.seriesPosition), (null, null, null));
   });
 }

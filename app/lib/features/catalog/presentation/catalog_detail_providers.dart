@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
-import '../../../core/error/failure.dart';
-import '../../library/domain/isbn_editions.dart';
 import '../../library/presentation/library_providers.dart';
 import '../domain/catalog_models.dart';
 
@@ -33,13 +31,6 @@ final workDetailProvider = FutureProvider.autoDispose.family<CatalogWork, String
     final shelfId = ref.watch(shelfAliasesProvider.select((a) => a[workId]));
     if (shelfId != null) target = WorkById(shelfId);
   }
-  // Added by hand: no catalog has it, so the library is the record.
-  if (target case WorkById(:final workId) when isManualWork(workId)) {
-    final entry = await ref.watch(libraryEntryProvider(workId).future);
-    if (entry == null) throw const NotFoundFailure('Not in the library');
-    final editions = await ref.watch(userEditionsProvider(workId).future);
-    return manualWork(entry, editions);
-  }
   final result = await ref.watch(catalogRepositoryProvider).getWork(target, forDisplay: true);
   return result.fold((work) => work, (failure) => throw failure);
 });
@@ -50,7 +41,9 @@ final existingWorkProvider = FutureProvider.autoDispose.family<CatalogWork, Stri
   ref,
   workId,
 ) async {
-  final result = await ref.watch(catalogRepositoryProvider).getWork(WorkById(workId));
+  final result = await ref
+      .watch(catalogRepositoryProvider)
+      .getWork(WorkById(workId), existing: true);
   return result.fold((work) => work, (failure) => throw failure);
 });
 
