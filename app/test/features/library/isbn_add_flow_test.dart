@@ -167,31 +167,10 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('an ISBN nobody knows can be added by hand from search', (tester) async {
+  testWidgets("an ISBN Chapter's catalogue lacks says so, with nothing to add", (tester) async {
     await searchAndOpen(tester, '9780000000002', found: false);
-    await tester.tap(find.text('Add ISBN 9780000000002 yourself'));
-    await settle(tester);
-
-    await tester.ensureVisible(find.byKey(const Key('manual-save')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('manual-save')));
-    await settle(tester);
-    expect(find.text('A title is needed.'), findsOneWidget);
-
-    await tester.enterText(find.byKey(const Key('manual-title')), 'Garden Zine');
-    await tester.enterText(find.byKey(const Key('manual-author')), 'Ana Moss');
-    await tester.enterText(find.byKey(const Key('manual-pages')), '40');
-    await tester.ensureVisible(find.byKey(const Key('manual-save')));
-    await tester.tap(find.byKey(const Key('manual-save')));
-    await settle(tester);
-
-    expect(find.text('Added to Want to Read'), findsWidgets);
-    // Its own book page, built from the library.
-    expect(find.text('Garden Zine'), findsWidgets);
-    expect(find.text('Ana Moss'), findsWidgets);
-    // The search box behind still holds the ISBN, so look at the last match.
-    await tester.ensureVisible(find.text('9780000000002').last);
-    expect(find.text('9780000000002'), findsWidgets);
+    expect(find.text('Not in Chapter’s catalogue yet'), findsOneWidget);
+    expect(find.textContaining('yourself'), findsNothing);
     await unmountApp(tester);
   });
 }

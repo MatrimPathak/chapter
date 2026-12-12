@@ -160,6 +160,16 @@ void main() {
     expect(find.byKey(const Key('not-in-chapter')), findsOneWidget);
   });
 
+  testWidgets("a book Chapter doesn't have can be seen, not added (TD-77)", (tester) async {
+    await _pump(tester);
+    expect(find.text('Add to library'), findsOneWidget);
+    expect(find.byKey(const Key('wishlist-add')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pump(tester, work: _work.copyWith(chapter: ChapterMatch.missing));
+    expect(find.text('Add to library'), findsNothing);
+    expect(find.byKey(const Key('wishlist-add')), findsNothing);
+  });
+
   testWidgets('Details shows the pages', (tester) async {
     await _pump(tester, work: _work.copyWith(pageCount: 374));
     expect(find.text('Pages'), findsOneWidget);

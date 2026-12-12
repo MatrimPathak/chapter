@@ -217,43 +217,30 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
-  /// No catalog knows this ISBN: offer to add the book by hand under it.
+  /// Chapter's catalogue doesn't have this ISBN (TD-77): say so, then scan on.
   Future<void> _showNotFound(String isbn) async {
     final l10n = AppLocalizations.of(context);
-    final add = await showChapterSheet<bool>(
+    await showChapterSheet<void>(
       context: context,
-      title: l10n.scanNotFound(isbn),
+      title: l10n.notInChapterYet,
       builder: (sheetContext) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.scanNotFoundBody, style: sheetContext.textTheme.bodyMedium),
-          const SizedBox(height: ChapterSpacing.xl),
-          ChapterButton(
-            key: const Key('scan-add-manually'),
-            label: l10n.manualBookAdd,
-            expand: true,
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.of(sheetContext).pop(true),
+          Text(
+            l10n.scanNotFound(isbn),
+            key: const Key('scan-not-in-chapter'),
+            style: sheetContext.textTheme.bodyMedium,
           ),
-          const SizedBox(height: ChapterSpacing.sm),
+          const SizedBox(height: ChapterSpacing.xl),
           ChapterButton(
             label: l10n.scanAgain,
             expand: true,
-            variant: ChapterButtonVariant.text,
-            onPressed: () => Navigator.of(sheetContext).pop(false),
+            onPressed: () => Navigator.of(sheetContext).pop(),
           ),
         ],
       ),
     );
     if (!mounted) return;
-    if (add ?? false) {
-      final workId = await showManualBookSheet(context, ref, isbn: isbn);
-      if (!mounted) return;
-      if (workId != null) {
-        context.pushReplacement(AppRoutes.book('id:$workId'));
-        return;
-      }
-    }
     ref.read(scanControllerProvider.notifier).reset();
     unawaited(_camera?.start());
   }
@@ -266,8 +253,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // Signed out (only during sign-out), there is no library to look in.
     final signedIn = ref.read(currentUserIdProvider) != null;
     final repo = signedIn ? ref.read(libraryRepositoryProvider) : null;
-    final entry = await repo?.watchEntry(work.id).first;
-    final wished = (await repo?.watchWishlist().first)?.any((e) => e.workId == work.id) ?? false;
+    // A provider's book Chapter's catalogue lacks: seen, not added (TD-77).
+    final readOnly = work.chapter == ChapterMatch.missing;
+    // Chapter's id for a book the shelves have under another.
+    final shelfId = ref.read(shelfAliasesProvider)[work.id] ?? work.id;
+    final entry = await repo?.watchEntry(shelfId).first;
+    final wished = (await repo?.watchWishlist().first)?.any((e) => e.workId == shelfId) ?? false;
     // The same story, as one volume or in parts: adding this one is fine, but
     // worth knowing first.
     var hasOther = false;
@@ -335,7 +326,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             ),
           ],
           const SizedBox(height: ChapterSpacing.xl),
-          if (entry == null) ...[
+          if (entry == null && !readOnly) ...[
             ChapterButton(
               key: const Key('scan-add'),
               label: l10n.scanAddToLibrary,
@@ -360,7 +351,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             key: const Key('scan-view'),
             label: l10n.scanViewBook,
             expand: true,
-            variant: entry == null ? ChapterButtonVariant.text : ChapterButtonVariant.primary,
+            variant: entry == null && !readOnly
+                ? ChapterButtonVariant.text
+                : ChapterButtonVariant.primary,
             onPressed: () => Navigator.of(sheetContext).pop(_FoundAction.view),
           ),
           const SizedBox(height: ChapterSpacing.sm),
@@ -399,7 +392,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
     if (action == _FoundAction.view) {
       context.pushReplacement(
-        AppRoutes.book('id:${work.id}', editionId: lookup.editionId, isbn: isbn),
+        AppRoutes.book('id:$shelfId', editionId: lookup.editionId, isbn: isbn),
       );
     } else {
       ref.read(scanControllerProvider.notifier).reset();

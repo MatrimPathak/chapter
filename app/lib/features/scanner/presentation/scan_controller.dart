@@ -72,6 +72,8 @@ class ScanController extends Notifier<ScanState> {
     state = ScanLookingUp(isbn);
     final result = await ref.read(catalogRepositoryProvider).lookupIsbn(isbn);
     state = result.fold(
+      // Chapter's catalogue first; a provider's book Chapter lacks comes back
+      // marked missing and opens read-only (TD-77).
       (lookup) => ScanFound(isbn, lookup),
       (failure) => failure is NotFoundFailure ? ScanNotFound(isbn) : ScanFailed(isbn, failure),
     );

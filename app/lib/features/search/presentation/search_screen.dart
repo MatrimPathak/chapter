@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,7 +12,6 @@ import '../../catalog/presentation/search_controller.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_screen.dart' show seriesBadge, seriesNumberLabel;
-import '../../library/presentation/library_sheets.dart' show showManualBookSheet;
 import '../../library/presentation/progress_format.dart';
 import '../../scanner/domain/isbn.dart';
 
@@ -123,21 +120,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 onRetry: controller.retry,
               ),
               // Nothing came back because the catalog didn't answer: that's
-              // not "no results", and an ISBN mustn't be offered for adding
-              // by hand.
+              // not "no results".
               SearchState(results: [], degraded: true) => ErrorState(
                 message: l10n.catalogUnavailable,
                 retryLabel: l10n.retry,
                 onRetry: controller.retry,
               ),
               SearchState(results: []) => switch (Isbn.normalize(state.query)) {
-                // An ISBN nobody knows: the reader can still add the book.
+                // An ISBN Chapter's catalogue doesn't have (TD-77).
                 final isbn? => EmptyState(
                   icon: Icons.search_off_rounded,
-                  title: l10n.searchNoResultsTitle,
-                  body: l10n.scanNotFoundBody,
-                  actionLabel: l10n.searchAddIsbnManually(isbn),
-                  onAction: () => unawaited(_addByHand(context, ref, isbn)),
+                  title: l10n.notInChapterYet,
+                  body: l10n.scanNotFound(isbn),
                 ),
                 null => EmptyState(
                   icon: Icons.search_off_rounded,
@@ -145,13 +139,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   body: l10n.searchNoResultsBody,
                   actionLabel: l10n.searchScan,
                   onAction: () => context.push(AppRoutes.scan),
-                  extraActions: [
-                    TextButton(
-                      key: const Key('search-add-yourself'),
-                      onPressed: () => unawaited(_addByHand(context, ref)),
-                      child: Text(l10n.manualBookAdd),
-                    ),
-                  ],
                 ),
               },
               _ => _Results(state: state, scroll: _scroll),
@@ -161,11 +148,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ),
     );
   }
-}
-
-Future<void> _addByHand(BuildContext context, WidgetRef ref, [String? isbn]) async {
-  final workId = await showManualBookSheet(context, ref, isbn: isbn);
-  if (workId != null && context.mounted) unawaited(context.push(AppRoutes.book('id:$workId')));
 }
 
 class _FieldChips extends StatelessWidget {
@@ -220,25 +202,16 @@ class _IdleView extends ConsumerWidget {
     final trending = ref.watch(trendingProvider);
     final trendingBooks = trending.value?.results ?? const <WorkSummary>[];
 
-    // Always within reach: a book no catalog has can still be added.
-    final addYourself = TextButton.icon(
-      key: const Key('search-add-yourself'),
-      icon: const Icon(Icons.edit_note_rounded),
-      onPressed: () => unawaited(_addByHand(context, ref)),
-      label: Text(l10n.searchAddYourself),
-    );
     if (recents.isEmpty && trendingBooks.isEmpty && !trending.isLoading) {
       return EmptyState(
         icon: Icons.menu_book_outlined,
         title: l10n.searchIdleTitle,
         body: l10n.searchIdleBody,
-        extraActions: [addYourself],
       );
     }
     return ListView(
       padding: const EdgeInsets.only(bottom: ChapterSpacing.xxl),
       children: [
-        Align(alignment: AlignmentDirectional.centerStart, child: addYourself),
         if (recents.isNotEmpty) ...[
           _SectionHeader(
             title: l10n.searchRecent,

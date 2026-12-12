@@ -4,6 +4,8 @@ Verified on 2026-11-04. Re-verify each provider's terms before Phase 3 and Phase
 
 ## 1. Book metadata
 
+**Since 2026-12-12 (TD-77) the providers only find books.** Chapter's own catalogue (docs/03 §14) is every reader's catalogue: book pages, series, authors, covers and shelves read it alone. Hardcover (the only provider switched on) answers Search, Discover's lists and, after a miss in Chapter's catalogue, an ISBN scan; a book only it has opens read-only. Imports never ask it.
+
 ### 1.1 Provider interface (server-side, TypeScript)
 
 ```ts

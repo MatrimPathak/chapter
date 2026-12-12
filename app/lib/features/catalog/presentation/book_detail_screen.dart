@@ -57,7 +57,7 @@ class BookDetailScreen extends ConsumerWidget {
     ref.listen(workDetailProvider(workKey), (_, next) {
       final w = next.value;
       final id = w?.id;
-      if (w == null || id == null || isManualWork(id)) return;
+      if (w == null || id == null || w.chapter == ChapterMatch.missing) return;
       unawaited(ref.read(libraryRepositoryProvider).refreshEditionLengths(id, editionLengths(w)));
     });
     return work.when(
@@ -216,6 +216,7 @@ class _WorkView extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final (:chosen, :mine) = _chosenEdition(ref, work, editionId: editionId, isbn: isbn);
     final entry = ref.watch(libraryEntryProvider(work.id)).value;
+    final readOnly = work.chapter == ChapterMatch.missing;
     final edition = chosen ?? _editionAtFirst(work);
     final owned = mine.where((e) => e.owned).toList();
     // An audiobook has a length, not the pages of another edition.
@@ -301,7 +302,7 @@ class _WorkView extends ConsumerWidget {
             for (final author in work.authors)
               _LinkText(
                 text: author.name,
-                onTap: author.id == null
+                onTap: author.id == null || readOnly
                     ? null
                     : () => context.push(AppRoutes.author('id:${author.id}')),
               ),
@@ -351,8 +352,8 @@ class _WorkView extends ConsumerWidget {
                     ? l10n.bookSeriesPosition(series.positionLabel ?? '', series.name)
                     : l10n.bookInSeries(series.name),
                 muted: true,
-                // Without a series page (no Hardcover), search by its name.
-                onTap: series.seriesId == null
+                // Without a series page in Chapter's catalogue, search by its name.
+                onTap: series.seriesId == null || readOnly
                     ? () {
                         ref.read(searchControllerProvider.notifier).submit(series.name);
                         context.push(AppRoutes.search);
@@ -376,15 +377,20 @@ class _WorkView extends ConsumerWidget {
           OtherVersionNotice(work: work),
         ],
         const SizedBox(height: ChapterSpacing.xl),
-        LibrarySection(
-          work: work,
-          editionId: edition?.id,
-          isbn: isbn,
-          besideAdd: BuyButton(work: work, edition: edition),
-        ),
-        if (entry == null) ...[
-          const SizedBox(height: ChapterSpacing.sm),
-          WishlistSection(work: work, edition: edition),
+        // A book Chapter's catalogue doesn't have can be seen, not added (TD-77).
+        if (readOnly)
+          BuyButton(work: work, edition: edition)
+        else ...[
+          LibrarySection(
+            work: work,
+            editionId: edition?.id,
+            isbn: isbn,
+            besideAdd: BuyButton(work: work, edition: edition),
+          ),
+          if (entry == null) ...[
+            const SizedBox(height: ChapterSpacing.sm),
+            WishlistSection(work: work, edition: edition),
+          ],
         ],
         if (work.description != null) ...[
           _Heading(l10n.bookAbout),

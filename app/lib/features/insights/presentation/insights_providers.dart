@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../goals/domain/goal.dart';
 import '../../library/domain/library_models.dart';
+import '../../library/domain/library_repository.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../notes/domain/note.dart';
 import '../../progress/domain/progress_event.dart';
@@ -14,20 +15,38 @@ final statsEntriesProvider = StreamProvider<List<LibraryEntry>>(
   (ref) => shownList(ref, (r) => r.watchEntriesIncludingRemoved()),
 );
 
+/// [list] without the books Chapter's catalogue doesn't have: they count
+/// nowhere until it has them (TD-77).
+Stream<List<T>> _shown<T>(
+  Ref ref,
+  Stream<List<T>> Function(LibraryRepository) list,
+  String Function(T) workIdOf,
+) => shownEntries(
+  ref,
+  const [],
+  list,
+  (saved, shelf) => shelf.missing.isEmpty
+      ? saved
+      : [
+          for (final x in saved)
+            if (!shelf.hides(workIdOf(x))) x,
+        ],
+);
+
 final allReadThroughsProvider = StreamProvider<List<ReadThrough>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchAllReadThroughs()),
+  (ref) => _shown(ref, (r) => r.watchAllReadThroughs(), (t) => t.workId),
 );
 
 final allEditionsProvider = StreamProvider<List<UserEdition>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchAllEditions()),
+  (ref) => _shown(ref, (r) => r.watchAllEditions(), (e) => e.workId),
 );
 
 final allProgressProvider = StreamProvider<List<ProgressEvent>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchAllProgress()),
+  (ref) => _shown(ref, (r) => r.watchAllProgress(), (e) => e.workId),
 );
 
 final allSessionsProvider = StreamProvider<List<ReadingSession>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchSessions(limit: 1 << 30)),
+  (ref) => _shown(ref, (r) => r.watchSessions(limit: 1 << 30), (x) => x.workId),
 );
 
 final deletedSessionIdsProvider = StreamProvider<Set<String>>(

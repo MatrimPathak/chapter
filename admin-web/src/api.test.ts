@@ -138,10 +138,13 @@ describe("AdminApi calls the functions the server exports, with their inputs", (
         name: "catalogSearch",
         data: { text: "dune", field: "title", page: 2, pageSize: 20 },
       },
-      { name: "catalogGetWork", data: { workId: ID_A } },
+      { name: "catalogGetWork", data: { workId: ID_A, existing: true } },
       {
         name: "catalogGetWork",
-        data: { ref: { provider: "hardcover", externalId: "123" } },
+        data: {
+          ref: { provider: "hardcover", externalId: "123" },
+          existing: true,
+        },
       },
     ]);
   });
