@@ -49,7 +49,7 @@ void main() {
     expect(p.books[5].state, SeriesBookState.notInLibrary);
   });
 
-  test('a book 0 counts only when it is a main book', () {
+  test('a book 0 counts, main book or not', () {
     SeriesProgress of({required bool primary}) => SeriesProgress.from(
       CatalogSeries(
         id: 's',
@@ -63,7 +63,7 @@ void main() {
       [mine('w0', read), mine('w1', read)],
     )!;
     expect((of(primary: true).total, of(primary: true).read), (3, 2));
-    expect((of(primary: false).total, of(primary: false).read), (2, 1));
+    expect((of(primary: false).total, of(primary: false).read), (3, 2));
   });
 
   test('a book 0 left unread can be read any time: no out of order', () {
@@ -127,11 +127,23 @@ void main() {
     expect(SeriesProgress.from(series(3), [mine('other', read)]), isNull);
   });
 
-  test('only main numbered books get a segment', () {
-    final p = SeriesProgress.from(series(3, extra: [book(9, position: 1.5, primary: false)]), [
-      mine('w1', read),
-    ])!;
-    expect(p.books.map((b) => b.position), [1, 2, 3]);
+  test('numbered novellas get a segment and count; unnumbered extras do not', () {
+    const unnumbered = SeriesEntry(
+      work: WorkSummary(
+        id: 'x',
+        ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: 'x'),
+        title: 'The World of the Saga',
+      ),
+    );
+    final p = SeriesProgress.from(
+      series(3, extra: [book(9, position: 1.5, primary: false), unnumbered]),
+      [mine('w1', read), mine('w9', read)],
+    )!;
+    expect(p.books.map((b) => b.position), [1, 1.5, 2, 3]);
+    expect((p.total, p.read), (4, 2));
+    // A novella read out of order is not, like any book.
+    expect(p.kind, SeriesKind.inProgress);
+    expect(p.next?.position, 2);
   });
 
   test('a copy under another id matches by its series position', () {
@@ -214,7 +226,8 @@ void main() {
         [mine('p1', owned, position: 3), mine('p2', owned, position: 3)],
         [mine('w3', owned, position: 3), mine('p1', owned, position: 3)],
       ]) {
-        expect(of(shelf).total, 5);
+        // Five books, and the novella at 3.5.
+        expect(of(shelf).total, 6);
         expect(of(shelf).inLibrary, shelf.isEmpty ? 0 : 1);
       }
     });
@@ -223,7 +236,8 @@ void main() {
       expect(of([mine('w3', read, position: 3)]).read, 3);
       final parts = of([mine('p1', read, position: 3), mine('p2', read, position: 3)]);
       expect(parts.read, 3);
-      expect(parts.upcoming(2026)?.title, 'Book 4');
+      // The novella at 3.5 comes before book 4.
+      expect(parts.upcoming(2026)?.title, 'Book 25');
       // Owning the other version too, or reading it again, changes nothing.
       for (final state in [owned, reading]) {
         final both = of([
@@ -243,7 +257,7 @@ void main() {
       expect((p.next?.position, p.next?.part, p.next?.workKey), (3, 2, 'id:p2'));
       expect(p.upcoming(2026)?.title, 'Part 2');
       expect(p.upcoming(2026)?.state, SeriesBookState.notInLibrary);
-      expect(p.completion, closeTo(2.5 / 5, 1e-9));
+      expect(p.completion, closeTo(2.5 / 6, 1e-9));
     });
 
     test('reading part 1 is half of the book, with part 2 after it', () {
@@ -282,6 +296,123 @@ void main() {
         [mine('p1', read, position: 3)],
       )!;
       expect(continueYourSeries([p], year: 2026).single.$2.title, 'Part 2');
+    });
+  });
+
+  group('parts listed as main books, with no single volume', () {
+    SeriesEntry at(String id, double position, String title, {bool primary = true}) => SeriesEntry(
+      work: WorkSummary(
+        id: id,
+        ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: id),
+        title: title,
+      ),
+      position: position,
+      isPrimary: primary,
+    );
+    // How Chapter's catalogue had A Song of Ice and Fire on 2026-12-12.
+    final saga = CatalogSeries(
+      id: 's',
+      name: 'A Song of Ice and Fire',
+      entries: [
+        at('w1', 1, 'A Game of Thrones'),
+        at('w2', 2, 'A Clash of Kings'),
+        at('p31', 3.1, 'A Storm of Swords: Steel and Snow'),
+        at('p32', 3.2, 'A Storm of Swords: Blood and Gold'),
+        at('w4', 4, 'A Feast for Crows'),
+        at('p51', 5.1, 'A Dance with Dragons, Part 1: Dreams and Dust'),
+        at('p52', 5.2, 'A Dance With Dragons: Part 2 After The Feast'),
+      ],
+    );
+    SeriesProgress of(List<SeriesShelfBook> shelf) => SeriesProgress.from(saga, shelf)!;
+
+    test('count once each: five books', () {
+      final p = of([mine('w1', owned)]);
+      expect(p.total, 5);
+      expect(p.books.map((b) => b.position), [1, 2, 3, 4, 5]);
+    });
+
+    test('every volume on the shelf is every book in the library', () {
+      final all = ['w1', 'w2', 'p31', 'p32', 'w4', 'p51', 'p52'];
+      expect(of([for (final id in all) mine(id, owned)]).inLibrary, 5);
+      // Owning only part 2 is owning the book.
+      expect(of([mine('w1', owned), mine('p32', owned)]).inLibrary, 2);
+    });
+
+    test('read when every part is, under the title they share', () {
+      final p = of([
+        for (final id in ['w1', 'w2', 'p31', 'p32', 'w4', 'p51', 'p52']) mine(id, read),
+      ]);
+      expect((p.read, p.kind), (5, SeriesKind.completed));
+      expect(p.books[2].title, 'A Storm of Swords');
+      expect(p.books[4].title, 'A Dance with Dragons');
+    });
+
+    test('with part 1 read, part 2 is next, numbered as a part', () {
+      final p = of([mine('w1', read), mine('w2', read), mine('p31', read)]);
+      expect(p.read, 2);
+      expect(p.kind, SeriesKind.inProgress);
+      expect((p.next?.position, p.next?.part, p.next?.workKey), (3, 2, 'id:p32'));
+    });
+
+    test('a single volume on the shelf at that number still counts', () {
+      final p = of([mine('w3', read, position: 3)]);
+      expect(p.books[2].state, read);
+    });
+  });
+
+  group('a main book between two others', () {
+    SeriesEntry at(String id, double position, String title) => SeriesEntry(
+      work: WorkSummary(
+        id: id,
+        ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: id),
+        title: title,
+      ),
+      position: position,
+      isPrimary: true,
+    );
+
+    test('keeps its place and never hides the next book', () {
+      final p = SeriesProgress.from(
+        CatalogSeries(
+          id: 's',
+          name: 'Saga',
+          entries: [at('w4', 4, 'Book Four'), at('n', 4.5, 'A Novella'), at('w5', 5, 'Book Five')],
+        ),
+        [mine('n', read)],
+      )!;
+      expect(p.books.map((b) => b.position), [4, 4.5, 5]);
+      expect(p.books[1].state, read);
+    });
+
+    test('a main book wins over an extra at the same whole number', () {
+      final p = SeriesProgress.from(
+        CatalogSeries(
+          id: 's',
+          name: 'Saga',
+          entries: [book(1), book(7, position: 2, primary: false), book(2)],
+        ),
+        [mine('w2', read)],
+      )!;
+      expect(p.books.map((b) => b.workId), ['w1', 'w2']);
+      expect(p.books[1].state, read);
+    });
+
+    test('two unrelated ones at one number are not taken for parts', () {
+      final p = SeriesProgress.from(
+        CatalogSeries(
+          id: 's',
+          name: 'Saga',
+          entries: [
+            at('w3', 3, 'Book Three'),
+            at('a', 3.5, 'The Hedge Knight'),
+            at('b', 3.7, 'The Sworn Sword'),
+            at('w4', 4, 'Book Four'),
+          ],
+        ),
+        [mine('a', read)],
+      )!;
+      expect(p.books.map((b) => b.position), [3, 3.5, 3.7, 4]);
+      expect((p.total, p.read), (4, 1));
     });
   });
 }

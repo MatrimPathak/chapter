@@ -215,6 +215,17 @@ void main() {
     expect(find.text('All series'), findsOneWidget);
     expect(find.byKey(const ValueKey('series-group-completed')), findsOneWidget);
     expect(find.text('Saga'), findsWidgets);
+    // It can be pulled down to refresh.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('All series')) + const Offset(0, 200),
+    );
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+    await gesture.up();
+    await settle(tester);
     await unmountApp(tester);
   });
 }

@@ -247,7 +247,7 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('series screen lists books in reading order, extras after', (tester) async {
+  testWidgets('series screen lists numbered extras in the reading order', (tester) async {
     await openSeries(
       tester,
       CatalogSeries(
@@ -272,16 +272,21 @@ void main() {
             positionLabel: '2',
             isPrimary: true,
           ),
+          SeriesEntry(work: summary('The World of Campus', ext: 'd')),
         ],
       ),
     );
 
     expect(find.text('Reading order'), findsOneWidget);
-    expect(find.text('2 books'), findsWidgets);
-    // Main books in order, then the novellas and extras on their own.
-    expect(top(tester, 'Book 1'), lessThan(top(tester, 'Book 2')));
+    // The numbered novella counts as a book; the unnumbered extra doesn't.
+    expect(find.text('3 books'), findsWidgets);
+    // A novella with a number sits at it, and says it's a novella.
+    const novella = 'Book 1.5 · Novella or extra';
+    expect(top(tester, 'Book 1'), lessThan(top(tester, novella)));
+    expect(top(tester, novella), lessThan(top(tester, 'Book 2')));
+    // Extras without a number stay on their own, after the reading order.
     expect(top(tester, 'Book 2'), lessThan(top(tester, 'Novellas and extras')));
-    expect(top(tester, 'Novellas and extras'), lessThan(top(tester, 'Book 1.5')));
+    expect(top(tester, 'Novellas and extras'), lessThan(top(tester, 'The World of Campus')));
     await unmountApp(tester);
   });
 

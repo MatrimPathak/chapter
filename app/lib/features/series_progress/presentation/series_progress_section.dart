@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/refresh.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
@@ -523,29 +524,31 @@ class SeriesProgressListScreen extends ConsumerWidget {
               ],
             )
           : groups.isEmpty && overview.unavailable == 0
-          ? Center(child: Text(l10n.seriesProgressEmpty))
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(
-                ChapterSpacing.gutter,
-                0,
-                ChapterSpacing.gutter,
-                ChapterSpacing.xxxl,
-              ),
-              children: [
-                if (overview.unavailable > 0) SeriesUnavailableNote(overview: overview),
-                for (final (k, list) in groups) ...[
-                  if (kind == null)
-                    ChapterSectionHeader(
-                      key: ValueKey('series-group-${k.name}'),
-                      title: '${title(k)} (${list.length})',
-                    ),
-                  for (final s in list)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
-                      child: SeriesProgressCard(series: s),
-                    ),
+          ? RefreshEverything.fill(child: Center(child: Text(l10n.seriesProgressEmpty)))
+          : RefreshEverything(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  ChapterSpacing.gutter,
+                  0,
+                  ChapterSpacing.gutter,
+                  ChapterSpacing.xxxl,
+                ),
+                children: [
+                  if (overview.unavailable > 0) SeriesUnavailableNote(overview: overview),
+                  for (final (k, list) in groups) ...[
+                    if (kind == null)
+                      ChapterSectionHeader(
+                        key: ValueKey('series-group-${k.name}'),
+                        title: '${title(k)} (${list.length})',
+                      ),
+                    for (final s in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: ChapterSpacing.md),
+                        child: SeriesProgressCard(series: s),
+                      ),
+                  ],
                 ],
-              ],
+              ),
             ),
     );
   }
