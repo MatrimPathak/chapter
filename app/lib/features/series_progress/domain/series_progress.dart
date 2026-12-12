@@ -35,7 +35,13 @@ class SeriesBook {
     this.partsRead = 0,
     this.upNext,
     this.betweenParts = false,
+    this.pieces = const [],
   });
+
+  /// The parts of a book published in parts, in order, each as far as the
+  /// reader is: drawn as one segment split into them. Empty for a book in one
+  /// volume. With the single volume on the shelf, it fills them in turn.
+  final List<SeriesPiece> pieces;
 
   /// Its number in the series: whole for a main book, or as listed (4.5) for
   /// a main book between two others.
@@ -111,25 +117,26 @@ class SeriesProgress {
       .where((b) => b.state == SeriesBookState.inLibrary || b.state == SeriesBookState.reading)
       .length;
 
-  /// The books in reading order. A book 0 (a prequel) can be read at any
-  /// time: once a numbered book is started, an unstarted book 0 neither puts
-  /// the reader out of order nor becomes the next book. It still counts
-  /// towards the series' total.
+  /// The books in reading order. A book 0 (a prequel) and a book between two
+  /// others (a novella at 0.5 or 4.5) can be read at any time: once a book at
+  /// a whole number above 0 is started, an unstarted one neither puts the
+  /// reader out of order nor becomes the next book, and reading one early
+  /// doesn't either. They still count towards the series' total.
   List<SeriesBook> get _inOrder {
-    final order = _withoutUnreadPrequel;
-    // Every numbered book read: the prequel is what's left to read.
+    final order = _withoutUnreadSkippable;
+    // Every other book read: what was skipped is what's left to read.
     return order.every((b) => b.state == SeriesBookState.read) ? books : order;
   }
 
-  List<SeriesBook> get _withoutUnreadPrequel {
-    final numberedStarted = books.any(
-      (b) =>
-          b.position > 0 && (b.state == SeriesBookState.read || b.state == SeriesBookState.reading),
-    );
+  /// A book that can be read whenever: book 0, or one at a fraction.
+  static bool _skippable(SeriesBook b) => b.position == 0 || b.position != b.position.round();
+
+  List<SeriesBook> get _withoutUnreadSkippable {
+    final numberedStarted = books.any((b) => !_skippable(b) && _isStarted(b));
     if (!numberedStarted) return books;
     return [
       for (final b in books)
-        if (!(b.position == 0 && !_isStarted(b))) b,
+        if (!(_skippable(b) && !_isStarted(b))) b,
     ];
   }
 
@@ -196,13 +203,12 @@ class SeriesProgress {
     if (!started) return SeriesKind.notStarted;
     // In order: everything before the first unread book is read, and nothing
     // after it has been started.
-    final order = _withoutUnreadPrequel;
+    // A book that can be read whenever, read early, doesn't count as later.
+    final order = _withoutUnreadSkippable;
     final first = order.where((b) => b.state != SeriesBookState.read).firstOrNull;
     if (first == null) return SeriesKind.inProgress;
     final f = order.indexOf(first);
-    final later = order
-        .skip(f + 1)
-        .any((b) => b.state == SeriesBookState.read || b.state == SeriesBookState.reading);
+    final later = order.skip(f + 1).any((b) => !_skippable(b) && _isStarted(b));
     return later ? SeriesKind.outOfOrder : SeriesKind.inProgress;
   }
 
@@ -262,7 +268,10 @@ class SeriesProgress {
       final name = partsOnly ? _stem(e.work.title, keepCase: true) : null;
       books.add(
         _inParts(t, position, mineHere, byWork, partsOnly: partsOnly) ??
-            _bookOf(e, position, mineHere, releaseYear: t.firstPublishedYear, title: name),
+            _withPieces(
+              _bookOf(e, position, mineHere, releaseYear: t.firstPublishedYear, title: name),
+              t.parts.length,
+            ),
       );
     }
     if (!books.any((b) => b.state != SeriesBookState.notInLibrary)) return null;
@@ -419,6 +428,38 @@ class SeriesProgress {
       partsRead: done ? 0 : read,
       upNext: next,
       betweenParts: !done && read > 0 && reading == null,
+      pieces: [for (final p in parts) SeriesPiece(p.state, progress: p.progress)],
+    );
+  }
+
+  /// [book] in one volume, drawn as [count] parts when it's also published in
+  /// parts: read, all read; being read, filled in turn as far as it's read.
+  static SeriesBook _withPieces(SeriesBook book, int count) {
+    if (count < 2) return book;
+    SeriesPiece piece(int i) {
+      if (book.state != SeriesBookState.reading) return SeriesPiece(book.state);
+      final fill = ((book.progress ?? 0) * count - i).clamp(0.0, 1.0);
+      return fill >= 1
+          ? const SeriesPiece(SeriesBookState.read)
+          : fill > 0
+          ? SeriesPiece(SeriesBookState.reading, progress: fill)
+          : const SeriesPiece(SeriesBookState.inLibrary);
+    }
+
+    return SeriesBook(
+      position: book.position,
+      part: book.part,
+      title: book.title,
+      workId: book.workId,
+      state: book.state,
+      progress: book.progress,
+      coverUrl: book.coverUrl,
+      workKey: book.workKey,
+      releaseYear: book.releaseYear,
+      partsRead: book.partsRead,
+      upNext: book.upNext,
+      betweenParts: book.betweenParts,
+      pieces: [for (var i = 0; i < count; i++) piece(i)],
     );
   }
 
@@ -426,6 +467,17 @@ class SeriesProgress {
     final had = map[key];
     if (had == null || b.state.index < had.state.index) map[key] = b;
   }
+}
+
+/// One part of a book published in parts, as far as the reader is.
+@immutable
+class SeriesPiece {
+  const SeriesPiece(this.state, {this.progress});
+
+  final SeriesBookState state;
+
+  /// 0-1 of this part, when it's being read.
+  final double? progress;
 }
 
 /// A library book as series progress sees it.

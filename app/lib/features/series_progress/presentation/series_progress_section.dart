@@ -413,11 +413,45 @@ class _Segment extends StatelessWidget {
                 border: Border.all(color: scheme.outlineVariant),
               ),
             )
-          : _byState(height, radius, accent),
+          : book.pieces.isEmpty
+          ? _byState(book.state, book.progress, height, radius, accent)
+          // A book in parts: one segment, split into them.
+          : Row(
+              children: [
+                for (final (i, p) in book.pieces.indexed) ...[
+                  if (i > 0) const SizedBox(width: 1.5),
+                  Expanded(
+                    child: KeyedSubtree(
+                      key: ValueKey('segment-${book.position}-part${i + 1}-${p.state.name}'),
+                      child: _byState(
+                        p.state,
+                        p.progress,
+                        height,
+                        _pieceRadius(i, book.pieces.length, height / 2),
+                        accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 
-  Widget _byState(double height, BorderRadius radius, Color accent) => switch (book.state) {
+  /// Rounded only on the segment's outer ends.
+  static BorderRadius _pieceRadius(int i, int count, double r) =>
+      BorderRadiusDirectional.horizontal(
+        start: Radius.circular(i == 0 ? r : 2),
+        end: Radius.circular(i == count - 1 ? r : 2),
+      ).resolve(TextDirection.ltr);
+
+  Widget _byState(
+    SeriesBookState state,
+    double? progress,
+    double height,
+    BorderRadius radius,
+    Color accent,
+  ) => switch (state) {
     SeriesBookState.read => Container(
       height: height,
       decoration: BoxDecoration(color: scheme.primary, borderRadius: radius),
@@ -429,7 +463,7 @@ class _Segment extends StatelessWidget {
         color: accent.withValues(alpha: 0.3),
         alignment: AlignmentDirectional.centerStart,
         child: FractionallySizedBox(
-          widthFactor: (book.progress ?? 0).clamp(0.08, 1.0),
+          widthFactor: (progress ?? 0).clamp(0.08, 1.0),
           child: Container(color: accent),
         ),
       ),
@@ -486,6 +520,14 @@ class SeriesProgressListScreen extends ConsumerWidget {
 
   final SeriesKind? kind;
 
+  /// Did not start and Completed are listed by name; the others keep the
+  /// overview's order (furthest through, most recently touched).
+  @visibleForTesting
+  static List<SeriesProgress> listOrder(SeriesKind kind, List<SeriesProgress> list) =>
+      kind == SeriesKind.notStarted || kind == SeriesKind.completed
+      ? ([...list]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())))
+      : list;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -506,7 +548,7 @@ class SeriesProgressListScreen extends ConsumerWidget {
                   SeriesKind.outOfOrder,
                 ]
               : [kind!])
-        if (overview.of(k).isNotEmpty) (k, overview.of(k)),
+        if (overview.of(k).isNotEmpty) (k, listOrder(k, overview.of(k))),
     ];
     return Scaffold(
       appBar: AppBar(title: Text(kind == null ? l10n.seriesProgressAllTitle : title(kind!))),

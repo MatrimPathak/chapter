@@ -236,8 +236,8 @@ void main() {
       expect(of([mine('w3', read, position: 3)]).read, 3);
       final parts = of([mine('p1', read, position: 3), mine('p2', read, position: 3)]);
       expect(parts.read, 3);
-      // The novella at 3.5 comes before book 4.
-      expect(parts.upcoming(2026)?.title, 'Book 25');
+      // The novella at 3.5 can be read whenever, so book 4 is next.
+      expect(parts.upcoming(2026)?.title, 'Book 4');
       // Owning the other version too, or reading it again, changes nothing.
       for (final state in [owned, reading]) {
         final both = of([
@@ -413,6 +413,124 @@ void main() {
       )!;
       expect(p.books.map((b) => b.position), [3, 3.5, 3.7, 4]);
       expect((p.total, p.read), (4, 1));
+    });
+  });
+
+  group('books that can be read whenever', () {
+    CatalogSeries saga(List<SeriesEntry> extra) =>
+        CatalogSeries(id: 's', name: 'Saga', entries: [book(1), book(2), book(3), ...extra]);
+
+    test('an unread novella before book 1 is skipped like a book 0', () {
+      final novella = book(9, position: 0.5, primary: false);
+      final p = SeriesProgress.from(saga([novella]), [mine('w1', reading)])!;
+      expect(p.kind, SeriesKind.inProgress);
+      expect(p.total, 4);
+      expect(p.current?.position, 1);
+      // With nothing started, it is where the series starts.
+      final fresh = SeriesProgress.from(saga([novella]), [mine('w1', owned)])!;
+      expect(fresh.next?.position, 0.5);
+    });
+
+    test('skipping a novella and reading on is in order; it is left to read last', () {
+      final p = SeriesProgress.from(saga([book(9, position: 1.5, primary: false)]), [
+        mine('w1', read),
+        mine('w2', read),
+      ])!;
+      expect(p.kind, SeriesKind.inProgress);
+      expect(p.next?.position, 3);
+      final rest = SeriesProgress.from(saga([book(9, position: 1.5, primary: false)]), [
+        for (final id in ['w1', 'w2', 'w3']) mine(id, read),
+      ])!;
+      expect((rest.read, rest.total, rest.kind), (3, 4, SeriesKind.inProgress));
+      expect(rest.next?.position, 1.5);
+    });
+
+    test('reading a novella early is not out of order', () {
+      final p = SeriesProgress.from(saga([book(9, position: 2.5, primary: false)]), [
+        mine('w1', read),
+        mine('w9', read),
+      ])!;
+      expect(p.kind, SeriesKind.inProgress);
+      expect(p.next?.position, 2);
+    });
+
+    test('a whole-numbered book read early still is', () {
+      final p = SeriesProgress.from(saga(const []), [mine('w1', read), mine('w3', read)])!;
+      expect(p.kind, SeriesKind.outOfOrder);
+    });
+  });
+
+  group('a book in parts is one segment split into them', () {
+    SeriesEntry part(int n) => SeriesEntry(
+      work: WorkSummary(
+        id: 'p$n',
+        ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: 'p$n'),
+        title: 'Part $n',
+      ),
+      position: 3,
+      chapterId: 'cp$n',
+      partOf: 'c3',
+      partNumber: n,
+    );
+    final saga = CatalogSeries(
+      id: 's',
+      name: 'Saga',
+      entries: [
+        book(1),
+        book(2),
+        book(3).copyWith(chapterId: 'c3'),
+        part(1),
+        part(2),
+        book(4),
+      ],
+    );
+    List<(SeriesBookState, double?)> piecesOf(List<SeriesShelfBook> shelf) => [
+      for (final p in SeriesProgress.from(saga, [mine('w1', read), ...shelf])!.books[2].pieces)
+        (p.state, p.progress),
+    ];
+    const none = SeriesBookState.notInLibrary;
+
+    test('each part as far as the reader is', () {
+      expect(piecesOf([mine('p1', read, position: 3)]), [(read, null), (none, null)]);
+      expect(piecesOf([mine('p1', read, position: 3), mine('p2', reading, progress: 0.4)]), [
+        (read, null),
+        (reading, 0.4),
+      ]);
+      // A book in one volume has none.
+      expect(SeriesProgress.from(saga, [mine('w1', read)])!.books.first.pieces, isEmpty);
+    });
+
+    test('always split, even with the single volume on the shelf', () {
+      expect(piecesOf([]), [(none, null), (none, null)]);
+      expect(piecesOf([mine('w3', owned, position: 3)]), [(owned, null), (owned, null)]);
+      expect(piecesOf([mine('w3', read, position: 3)]), [(read, null), (read, null)]);
+      // Three quarters through the single volume: part 1 full, part 2 half.
+      final p = piecesOf([mine('w3', reading, position: 3, progress: 0.75)]);
+      expect(p.first, (read, null));
+      expect(p.last.$1, reading);
+      expect(p.last.$2, closeTo(0.5, 1e-9));
+    });
+
+    test('parts entered as main books are split the same way', () {
+      SeriesEntry at(String id, double position, String title) => SeriesEntry(
+        work: WorkSummary(
+          id: id,
+          ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: id),
+          title: title,
+        ),
+        position: position,
+        isPrimary: true,
+      );
+      final p = SeriesProgress.from(
+        CatalogSeries(
+          id: 's',
+          name: 'Saga',
+          entries: [at('a', 3.1, 'Storm: Steel'), at('b', 3.2, 'Storm: Blood')],
+        ),
+        [mine('a', read)],
+      )!;
+      expect(p.total, 1);
+      expect([for (final x in p.books.single.pieces) x.state], [read, none]);
     });
   });
 }
