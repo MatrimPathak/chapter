@@ -30,7 +30,7 @@ SeriesEntry book(String id, int n) => SeriesEntry(
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  Future<void> launch(
+  Future<FakeCatalogRepository> launch(
     WidgetTester tester,
     Map<String, ReadingStatus> books, {
     int total = 4,
@@ -66,13 +66,14 @@ void main() {
         status: status,
       );
     }
+    final catalog = FakeCatalogRepository();
     await pumpChapterApp(
       tester,
       auth: FakeAuthRepository(initialUser: FakeAuthRepository.testUser),
       extraOverrides: [
         seriesRetryDelaysProvider.overrideWithValue(const [Duration.zero, Duration.zero]),
       ],
-      catalog: FakeCatalogRepository()
+      catalog: catalog
         ..seriesFailures = seriesFailures
         ..seriesGate = seriesGate
         ..series = CatalogSeries(
@@ -89,6 +90,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Start reading'));
     await settle(tester);
+    return catalog;
   }
 
   testWidgets('Home shows a series read in order, with what\'s next', (tester) async {
@@ -226,6 +228,51 @@ void main() {
     expect(find.byType(RefreshProgressIndicator), findsOneWidget);
     await gesture.up();
     await settle(tester);
+    await unmountApp(tester);
+  });
+
+  testWidgets('pulling All series keeps each series till its new copy comes, and waits for it', (
+    tester,
+  ) async {
+    final catalog = await launch(tester, {
+      'b1': ReadingStatus.read,
+      'b2': ReadingStatus.wantToRead,
+    });
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('series-progress')),
+        matching: find.text('View all'),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Saga'), findsWidgets);
+
+    // The series is renamed; its new copy is slow to come.
+    final gate = Completer<void>();
+    catalog
+      ..seriesGate = gate
+      ..series = catalog.series!.copyWith(name: 'Saga renamed');
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('All series')) + const Offset(0, 200),
+    );
+    // Far enough to set it off, on this tall screen.
+    for (var i = 0; i < 30; i++) {
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Still the old copy, not a blank page, and the spinner waits.
+    expect(find.text('Saga'), findsWidgets);
+    expect(find.text('Saga renamed'), findsNothing);
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+
+    gate.complete();
+    await settle(tester);
+    expect(find.text('Saga renamed'), findsWidgets);
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
     await unmountApp(tester);
   });
 }
