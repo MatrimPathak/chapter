@@ -4,6 +4,7 @@ import type { FetchJson } from "../catalog/http";
 import {
   SpotifyApi,
   SpotifyError,
+  type SkipDirection,
   type SpotifyCredentials,
   type SpotifyNowPlaying,
   type SpotifyPlaylist,
@@ -155,6 +156,14 @@ export class SpotifyService {
 
   pause(uid: string): Promise<void> {
     return this.withToken(uid, (api, token) => api.pause(token));
+  }
+
+  skip(uid: string, direction: SkipDirection): Promise<void> {
+    return this.withToken(uid, (api, token) => api.skip(token, direction));
+  }
+
+  seek(uid: string, positionMs: number): Promise<void> {
+    return this.withToken(uid, (api, token) => api.seek(token, positionMs));
   }
 
   private linkFrom(

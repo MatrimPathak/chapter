@@ -23,6 +23,9 @@ final class SpotifyStatus {
   final String? displayName;
 }
 
+/// Songs skip; podcast episodes and audiobook chapters jump back and forward.
+enum SpotifyItemKind { track, episode, chapter }
+
 /// Shown while it plays. Never stored: Spotify's policy rules out keeping
 /// listening data or building statistics from it.
 @immutable
@@ -33,6 +36,9 @@ final class SpotifyTrack {
     required this.isPlaying,
     this.imageUrl,
     this.url,
+    this.position,
+    this.length,
+    this.kind = SpotifyItemKind.track,
   });
 
   factory SpotifyTrack.fromJson(Map<String, dynamic> json) => SpotifyTrack(
@@ -41,7 +47,19 @@ final class SpotifyTrack {
     isPlaying: json['isPlaying'] == true,
     imageUrl: json['imageUrl'] as String?,
     url: json['url'] as String?,
+    // Both missing from servers older than the app.
+    position: _millis(json['progressMs']),
+    length: _millis(json['durationMs']),
+    // Missing from servers older than the app: those are songs to the app.
+    kind: switch (json['kind']) {
+      'episode' => SpotifyItemKind.episode,
+      'chapter' => SpotifyItemKind.chapter,
+      _ => SpotifyItemKind.track,
+    },
   );
+
+  static Duration? _millis(Object? value) =>
+      value is num && value >= 0 ? Duration(milliseconds: value.round()) : null;
 
   final String title;
   final List<String> artists;
@@ -49,12 +67,31 @@ final class SpotifyTrack {
   final String? imageUrl;
   final String? url;
 
+  /// How far in it was when Spotify was asked.
+  final Duration? position;
+
+  /// How long it is. Without it, or a [position], there is no progress to show.
+  final Duration? length;
+
+  final SpotifyItemKind kind;
+
+  /// How much of it had played, from 0 to 1, when Spotify was asked.
+  double? get progress {
+    final at = position;
+    final of = length;
+    if (at == null || of == null || of <= Duration.zero) return null;
+    return (at.inMilliseconds / of.inMilliseconds).clamp(0.0, 1.0);
+  }
+
   SpotifyTrack withPlaying(bool playing) => SpotifyTrack(
     title: title,
     artists: artists,
     isPlaying: playing,
     imageUrl: imageUrl,
     url: url,
+    position: position,
+    length: length,
+    kind: kind,
   );
 }
 

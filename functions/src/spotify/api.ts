@@ -20,6 +20,8 @@ const TIMEOUT_MS = 8000;
 const PLAYLIST_PAGE = 50;
 const PLAYLIST_MAX_PAGES = 10; // 500 playlists is plenty for a picker
 
+export type SkipDirection = "next" | "previous";
+
 export type SpotifyReason =
   | "not-configured"
   | "not-linked"
@@ -58,7 +60,15 @@ export interface SpotifyTrack {
   imageUrl: string | null;
   url: string | null;
   isPlaying: boolean;
+  /** Songs skip; podcast episodes and audiobook chapters jump 15 seconds. */
+  kind: SpotifyItemKind;
+  /** How far in it was when Spotify was asked. */
+  progressMs: number | null;
+  /** How long it is. */
+  durationMs: number | null;
 }
+
+export type SpotifyItemKind = "track" | "episode" | "chapter";
 
 export interface SpotifyNowPlaying {
   /** A track, podcast episode or audiobook chapter. Null for silence, and ads. */
@@ -88,6 +98,10 @@ function https(value: unknown): string | null {
 
 function errorReason(json: unknown): string | undefined {
   return asString(asRecord(asRecord(json)?.error)?.reason);
+}
+
+function itemKind(type: unknown): SpotifyItemKind {
+  return type === "episode" || type === "chapter" ? type : "track";
 }
 
 function failureFor(status: number, json: unknown): SpotifyError {
@@ -203,6 +217,9 @@ export class SpotifyApi {
           largestImage(show?.images),
         url: link?.startsWith("https://open.spotify.com/") ? link : null,
         isPlaying,
+        kind: itemKind(item.type),
+        progressMs: asNumber(body?.progress_ms) ?? null,
+        durationMs: asNumber(item.duration_ms) ?? null,
       },
       isPlaying,
     };
@@ -257,9 +274,31 @@ export class SpotifyApi {
     throw failureFor(status, json);
   }
 
+  /** Goes to the next item, or back to the previous one. */
+  async skip(accessToken: string, direction: SkipDirection): Promise<void> {
+    const { status, json } = await this.call(
+      accessToken,
+      "POST",
+      `/me/player/${direction}`,
+    );
+    if (status >= 200 && status < 300) return;
+    throw failureFor(status, json);
+  }
+
+  /** Moves to [positionMs] in what's playing. */
+  async seek(accessToken: string, positionMs: number): Promise<void> {
+    const { status, json } = await this.call(
+      accessToken,
+      "PUT",
+      `/me/player/seek?position_ms=${Math.max(0, Math.round(positionMs))}`,
+    );
+    if (status >= 200 && status < 300) return;
+    throw failureFor(status, json);
+  }
+
   private call(
     accessToken: string,
-    method: "GET" | "PUT",
+    method: "GET" | "PUT" | "POST",
     path: string,
     body?: string,
   ): Promise<{ status: number; json: unknown }> {

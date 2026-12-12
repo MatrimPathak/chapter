@@ -49,5 +49,7 @@ export {
   spotifyOAuthCallback,
   spotifyPause,
   spotifyPlay,
+  spotifySeek,
+  spotifySkip,
   spotifyStatus,
 } from "./spotify/callables";

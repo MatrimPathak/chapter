@@ -121,6 +121,9 @@ class _SpotifyLinkRowState extends ConsumerState<SpotifyLinkRow> {
 /// What's playing, on the reading timer, for linked users only. Polls only
 /// while this is on screen and the app is visible. If Spotify fails, this
 /// simply isn't there; the timer never depends on it.
+///
+/// The card fills from left to right as the track plays. Between polls the
+/// fill moves on by itself, from the position Spotify last gave.
 class SpotifyNowPlayingCard extends ConsumerStatefulWidget {
   const SpotifyNowPlayingCard({super.key});
 
@@ -128,14 +131,36 @@ class SpotifyNowPlayingCard extends ConsumerStatefulWidget {
   static const retryInterval = Duration(seconds: 60);
   static const afterCommand = Duration(milliseconds: 1500);
 
+  /// How long after Play or Pause the card keeps showing what was tapped:
+  /// Spotify can go on reporting the old state for a few seconds.
+  static const holdAfterCommand = Duration(seconds: 5);
+
+  /// How long after a track should have ended to look for the next one.
+  static const afterTrackEnds = Duration(seconds: 1);
+
+  /// How far Back and Forward go in a podcast episode or audiobook chapter.
+  static const jumpBy = Duration(seconds: 15);
+
   @override
   ConsumerState<SpotifyNowPlayingCard> createState() => _SpotifyNowPlayingCardState();
 }
 
-class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
+class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard>
+    with SingleTickerProviderStateMixin {
   late final AppLifecycleListener _lifecycle;
+  late final AnimationController _progress = AnimationController(vsync: this);
   Timer? _timer;
   SpotifyTrack? _track;
+
+  /// Play (true) or Pause (false) as last tapped, while Spotify is being told
+  /// or [_hold] runs. Polls show this instead of what Spotify says.
+  bool? _wantPlaying;
+  bool _sending = false;
+  Timer? _hold;
+
+  /// While it runs, after Back or Forward, polls leave the fill where it was
+  /// put: Spotify can report the old position for a moment.
+  Timer? _seekHold;
   bool _otherPlaying = false;
   bool _linked = false;
   bool _visible = true;
@@ -171,8 +196,40 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
   @override
   void dispose() {
     _timer?.cancel();
+    _hold?.cancel();
+    _seekHold?.cancel();
+    _progress.dispose();
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// Puts the fill where [track] is, and runs it on from there while it plays.
+  void _followProgress(SpotifyTrack? track) {
+    final progress = track?.progress;
+    final length = track?.length;
+    if (track == null || progress == null || length == null) {
+      _progress.value = 0;
+      return;
+    }
+    _progress.value = progress;
+    if (track.isPlaying) _playOn(length);
+  }
+
+  /// Runs the fill on from where it is to the end of a track [length] long.
+  void _playOn(Duration length) {
+    final left = length * (1 - _progress.value);
+    if (left > Duration.zero) unawaited(_progress.animateTo(1, duration: left));
+  }
+
+  /// When to look again: sooner when the track ends before the next poll.
+  static Duration _nextPoll(SpotifyTrack? track) {
+    final progress = track?.progress;
+    final length = track?.length;
+    if (track == null || !track.isPlaying || progress == null || length == null) {
+      return SpotifyNowPlayingCard.pollInterval;
+    }
+    final ends = length * (1 - progress) + SpotifyNowPlayingCard.afterTrackEnds;
+    return ends < SpotifyNowPlayingCard.pollInterval ? ends : SpotifyNowPlayingCard.pollInterval;
   }
 
   void _schedule(Duration delay) {
@@ -188,12 +245,19 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     try {
       final now = await ref.read(spotifyRemoteProvider).nowPlaying();
       if (mounted) {
+        // Just after a tap Spotify may not have caught up: keep the tap.
+        final want = _wantPlaying;
+        final track = want == null ? now.track : now.track?.withPlaying(want);
         setState(() {
-          _track = now.track;
+          _track = track;
           _otherPlaying = now.track == null && now.isPlaying;
           _loaded = true;
           _failed = false;
         });
+        if (_seekHold == null) {
+          _followProgress(track);
+          next = _nextPoll(track);
+        }
       }
     } on SpotifyException catch (e) {
       if (!mounted) return;
@@ -217,9 +281,9 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
   static bool _endsLink(SpotifyFailure failure) =>
       failure == SpotifyFailure.reconnect || failure == SpotifyFailure.notLinked;
 
-  /// Runs a playback command, then shows the result once Spotify has caught up.
-  /// With no device to play on, offers [fallback] in Spotify: opening its app
-  /// is what makes the phone available again.
+  /// Runs a playback command, explaining any failure. With no device to play
+  /// on, offers [fallback] in Spotify: opening its app is what makes the phone
+  /// available again.
   Future<bool> _command(Future<void> Function() run, {Uri? fallback}) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -251,16 +315,105 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
       );
       return false;
     }
-    _schedule(SpotifyNowPlayingCard.afterCommand);
     return true;
   }
 
   void _open(Uri uri) => unawaited(openExternal(context, ref, uri));
 
-  Future<void> _toggle(SpotifyTrack track) async {
+  /// Shows [playing] at once, fill included: Spotify takes a moment to answer
+  /// and the card shouldn't wait for it.
+  void _show(bool playing) {
+    final track = _track;
+    if (track == null) return;
+    setState(() => _track = track.withPlaying(playing));
+    final length = track.length;
+    if (!playing) {
+      _progress.stop();
+    } else if (track.progress != null && length != null) {
+      _playOn(length);
+    }
+  }
+
+  /// Play or Pause changes the button straight away. Taps made while Spotify
+  /// is still being told are kept, and Spotify ends up doing the last one.
+  void _toggle() {
+    final track = _track;
+    if (track == null) return;
+    _hold?.cancel();
+    _hold = null;
+    final want = !track.isPlaying;
+    _wantPlaying = want;
+    _show(want);
+    if (!_sending) unawaited(_send(was: track.isPlaying));
+  }
+
+  /// Tells Spotify until it is doing what was last tapped. [was] is what it
+  /// was doing before the first tap.
+  Future<void> _send({required bool was}) async {
+    _sending = true;
+    bool? told;
+    var ok = true;
+    while (mounted && _wantPlaying != null && _wantPlaying != told) {
+      final want = _wantPlaying!;
+      final remote = ref.read(spotifyRemoteProvider);
+      ok = await _command(want ? remote.play : remote.pause);
+      if (!ok) break;
+      told = want;
+    }
+    _sending = false;
+    if (!mounted) return;
+    if (!ok) {
+      // Back to what Spotify is really doing.
+      _wantPlaying = null;
+      _show(told ?? was);
+      return;
+    }
+    _hold = Timer(SpotifyNowPlayingCard.holdAfterCommand, () {
+      _hold = null;
+      _wantPlaying = null;
+    });
+    _schedule(SpotifyNowPlayingCard.afterCommand);
+  }
+
+  /// Previous or Next. The fill starts again at once; the new track shows
+  /// once Spotify has caught up.
+  Future<void> _skip({required bool next}) async {
+    _seekHold?.cancel();
+    _seekHold = null;
+    _progress.value = 0;
+    final track = _track;
+    final length = track?.length;
+    if (track != null && track.isPlaying && length != null) _playOn(length);
     final remote = ref.read(spotifyRemoteProvider);
-    final done = await _command(track.isPlaying ? remote.pause : remote.play);
-    if (done && mounted) setState(() => _track = track.withPlaying(!track.isPlaying));
+    if (await _command(next ? remote.next : remote.previous)) {
+      _schedule(SpotifyNowPlayingCard.afterCommand);
+    }
+  }
+
+  /// Back or forward [by], never outside the track. The fill moves at once,
+  /// and keeps where it was put until Spotify has caught up.
+  Future<void> _jump(Duration by) async {
+    final track = _track;
+    final length = track?.length;
+    if (track == null || length == null || length <= Duration.zero) return;
+    final now = length * _progress.value;
+    var to = now + by;
+    if (to < Duration.zero) to = Duration.zero;
+    if (to > length) to = length;
+    _progress.value = to.inMilliseconds / length.inMilliseconds;
+    if (track.isPlaying) _playOn(length);
+    _seekHold?.cancel();
+    _seekHold = Timer(SpotifyNowPlayingCard.holdAfterCommand, () => _seekHold = null);
+    final ok = await _command(() => ref.read(spotifyRemoteProvider).seek(to));
+    if (!mounted) return;
+    if (ok) {
+      _schedule(SpotifyNowPlayingCard.afterCommand);
+    } else {
+      // Back to where Spotify really is.
+      _seekHold?.cancel();
+      _seekHold = null;
+      unawaited(_poll());
+    }
   }
 
   Future<void> _choosePlaylist() async {
@@ -271,10 +424,12 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     );
     if (playlist == null || !mounted) return;
     final remote = ref.read(spotifyRemoteProvider);
-    await _command(
+    final done = await _command(
       () => remote.play(playlistId: playlist.id),
       fallback: ExternalLinks.spotifyPlaylist(playlist.id),
     );
+    // Shows what the playlist started once Spotify has caught up.
+    if (done) _schedule(SpotifyNowPlayingCard.afterCommand);
   }
 
   @override
@@ -285,69 +440,229 @@ class _SpotifyNowPlayingCardState extends ConsumerState<SpotifyNowPlayingCard> {
     }
     final l10n = AppLocalizations.of(context);
     final track = _track;
-    final choose = IconButton(
+    final choose = TextButton.icon(
       key: const Key('spotify-choose-playlist'),
-      icon: const Icon(Icons.queue_music_rounded),
-      tooltip: l10n.spotifyChoosePlaylist,
+      icon: const Icon(Icons.queue_music_rounded, size: 18),
+      label: Text(l10n.spotifyChoosePlaylist),
+      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
       onPressed: () => unawaited(_choosePlaylist()),
     );
-    return Padding(
-      padding: const EdgeInsets.only(top: ChapterSpacing.md),
-      child: CoverThemed(
-        // In the artwork's colours; with none, those of the page around it.
-        coverUrl: track?.imageUrl,
-        tinted: true,
-        child: ChapterCard(
-          key: const Key('spotify-card'),
-          child: track == null
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+    final content = track == null
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.music_note_outlined),
+                  const SizedBox(width: ChapterSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.music_note_outlined),
-                        const SizedBox(width: ChapterSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _otherPlaying
-                                    ? l10n.spotifyOtherPlaying
-                                    : l10n.spotifyNothingPlaying,
-                              ),
-                              if (!_otherPlaying)
-                                Text(
-                                  l10n.spotifyNothingPlayingHint,
-                                  style: context.textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
-                        ),
-                        choose,
+                        Text(_otherPlaying ? l10n.spotifyOtherPlaying : l10n.spotifyNothingPlaying),
+                        if (!_otherPlaying)
+                          Text(l10n.spotifyNothingPlayingHint, style: context.textTheme.bodySmall),
                       ],
                     ),
-                    TextButton.icon(
-                      key: const Key('spotify-open'),
-                      icon: const Icon(Icons.open_in_new, size: 18),
-                      label: Text(l10n.musicOpenSpotify),
-                      onPressed: () => _open(ExternalLinks.spotifyHome),
-                    ),
-                  ],
-                )
-              : Row(
+                  ),
+                ],
+              ),
+              TextButton.icon(
+                key: const Key('spotify-open'),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: Text(l10n.musicOpenSpotify),
+                onPressed: () => _open(ExternalLinks.spotifyHome),
+              ),
+            ],
+          )
+        // Everything on one row, so the card is no taller than the artwork.
+        : Row(
+            children: [
+              Expanded(child: _TrackDetails(track: track)),
+              const SizedBox(width: ChapterSpacing.xs),
+              _Controls(
+                track: track,
+                onToggle: _toggle,
+                onPrevious: () => unawaited(_skip(next: false)),
+                onNext: () => unawaited(_skip(next: true)),
+                onBack: () => unawaited(_jump(-SpotifyNowPlayingCard.jumpBy)),
+                onForward: () => unawaited(_jump(SpotifyNowPlayingCard.jumpBy)),
+              ),
+            ],
+          );
+    return Padding(
+      padding: const EdgeInsets.only(top: ChapterSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CoverThemed(
+            // In the artwork's colours; with none, those of the page around it.
+            coverUrl: track?.imageUrl,
+            tinted: true,
+            child: CoverBackdrop(
+              // The artwork, blurred, behind the card.
+              backdropKey: const Key('spotify-backdrop'),
+              coverUrl: track?.imageUrl,
+              builder: (context, {required backdrop}) => ChapterCard(
+                key: const Key('spotify-card'),
+                color: backdrop ? Colors.transparent : null,
+                // The fill runs edge to edge, so the padding goes inside it.
+                padding: EdgeInsets.zero,
+                child: Stack(
                   children: [
-                    Expanded(child: _TrackDetails(track: track)),
-                    choose,
-                    IconButton.filled(
-                      key: const Key('spotify-toggle'),
-                      icon: Icon(track.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                      tooltip: track.isPlaying ? l10n.spotifyPause : l10n.spotifyPlay,
-                      onPressed: () => unawaited(_toggle(track)),
-                    ),
+                    if (track?.progress != null)
+                      Positioned.fill(child: _ProgressFill(progress: _progress)),
+                    Padding(padding: const EdgeInsets.all(ChapterSpacing.sm), child: content),
                   ],
                 ),
+              ),
+            ),
+          ),
+          // Below the card, so the card stays small.
+          Center(child: choose),
+        ],
+      ),
+    );
+  }
+}
+
+/// Play/Pause, a rounded square, between Previous and Next for songs, or Back
+/// and Forward 15 seconds for podcast episodes and audiobook chapters.
+class _Controls extends StatelessWidget {
+  const _Controls({
+    required this.track,
+    required this.onToggle,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onBack,
+    required this.onForward,
+  });
+
+  final SpotifyTrack track;
+  final VoidCallback onToggle;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onBack;
+  final VoidCallback onForward;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    // Jumping needs to know how long it is; without that, skip instead.
+    final jumps = track.kind != SpotifyItemKind.track && track.length != null;
+    // Compact, to leave the titles room on the row.
+    const side = 28.0;
+    const dense = VisualDensity.compact;
+    final back = jumps
+        ? IconButton(
+            key: const Key('spotify-back'),
+            iconSize: side,
+            visualDensity: dense,
+            icon: const _JumpIcon(forward: false),
+            tooltip: l10n.spotifyBack15,
+            onPressed: onBack,
+          )
+        : IconButton(
+            key: const Key('spotify-previous'),
+            iconSize: side,
+            visualDensity: dense,
+            icon: const Icon(Icons.skip_previous_rounded),
+            tooltip: l10n.spotifyPrevious,
+            onPressed: onPrevious,
+          );
+    final forward = jumps
+        ? IconButton(
+            key: const Key('spotify-forward'),
+            iconSize: side,
+            visualDensity: dense,
+            icon: const _JumpIcon(forward: true),
+            tooltip: l10n.spotifyForward15,
+            onPressed: onForward,
+          )
+        : IconButton(
+            key: const Key('spotify-next'),
+            iconSize: side,
+            visualDensity: dense,
+            icon: const Icon(Icons.skip_next_rounded),
+            tooltip: l10n.spotifyNext,
+            onPressed: onNext,
+          );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        back,
+        IconButton.filled(
+          key: const Key('spotify-toggle'),
+          iconSize: side,
+          style: IconButton.styleFrom(
+            minimumSize: const Size.square(48),
+            fixedSize: const Size.square(48),
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ChapterRadius.md)),
+          ),
+          icon: Icon(track.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+          tooltip: track.isPlaying ? l10n.spotifyPause : l10n.spotifyPlay,
+          onPressed: onToggle,
         ),
+        forward,
+      ],
+    );
+  }
+}
+
+/// A round arrow with 15 in it, as players show a 15-second jump. Material has
+/// no such icon.
+class _JumpIcon extends StatelessWidget {
+  const _JumpIcon({required this.forward});
+
+  final bool forward;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = IconTheme.of(context).size ?? 24;
+    final arrow = Icon(Icons.replay_rounded, size: size);
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (forward) Transform.flip(flipX: true, child: arrow) else arrow,
+          Padding(
+            padding: EdgeInsets.only(top: size * 0.08),
+            child: Text(
+              '15',
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                fontSize: size * 0.3,
+                fontWeight: FontWeight.w700,
+                color: IconTheme.of(context).color,
+                height: 1,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How much of the track has played, as the card filling up from the start.
+class _ProgressFill extends StatelessWidget {
+  const _ProgressFill({required this.progress});
+
+  final Animation<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    // A deeper wash of the artwork's colour over the card's own.
+    final color = context.chapterColors.accent.withValues(alpha: 0.16);
+    return AnimatedBuilder(
+      animation: progress,
+      builder: (context, _) => FractionallySizedBox(
+        key: const Key('spotify-progress'),
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: progress.value,
+        child: ColoredBox(color: color),
       ),
     );
   }
@@ -373,7 +688,7 @@ class _TrackDetails extends ConsumerWidget {
         child: Row(
           children: [
             _Artwork(url: track.imageUrl),
-            const SizedBox(width: ChapterSpacing.md),
+            const SizedBox(width: ChapterSpacing.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

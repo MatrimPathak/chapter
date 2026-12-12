@@ -320,7 +320,7 @@ class ContinueReadingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => blurredBackdrop
-      ? _CoverBackdrop(
+      ? CoverBackdrop(
           backdropKey: const Key('continue-reading-backdrop'),
           coverUrl: data.coverUrl,
           builder: _card,
@@ -419,7 +419,7 @@ class ReadingNowCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => _CoverBackdrop(
+  Widget build(BuildContext context) => CoverBackdrop(
     backdropKey: const Key('reading-now-backdrop'),
     coverUrl: data.coverUrl,
     builder: (context, {required backdrop}) => ChapterCard(
@@ -459,10 +459,16 @@ class ReadingNowCard extends StatelessWidget {
   );
 }
 
-/// Puts a book's own cover, blurred and washed with the card colour, behind
-/// the card from [builder]. With no cover there is no backdrop.
-class _CoverBackdrop extends StatelessWidget {
-  const _CoverBackdrop({required this.coverUrl, required this.builder, required this.backdropKey});
+/// Puts a cover (a book's, or a track's artwork), blurred and washed with the
+/// card colour, behind the card from [builder]. With no cover there is no
+/// backdrop.
+class CoverBackdrop extends StatelessWidget {
+  const CoverBackdrop({
+    required this.coverUrl,
+    required this.builder,
+    required this.backdropKey,
+    super.key,
+  });
 
   final String? coverUrl;
 
