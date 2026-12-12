@@ -61,6 +61,11 @@ export interface ShelfItem {
 /** Chapter's details for a book on the reader's shelves, by its id there. */
 export interface ShelfBook {
   workId: string;
+  /**
+   * The book's id in Chapter's catalogue, which its series list it by; may
+   * differ from [workId].
+   */
+  chapterId: string;
   title: string;
   subtitle: string | null;
   authors: string[];
@@ -175,11 +180,17 @@ export class AdminReaderCatalog implements ReaderCatalog {
     const books = await Promise.all(
       items.map(async ({ workId, editionId }) => {
         const own = index.byId.get(workId);
-        if (own) return shelfBookOf(workOf(own), editionId, placeOf(own));
+        if (own)
+          return shelfBookOf(workOf(own), own.id, editionId, placeOf(own));
         const saved = await this.saved.getWork(workId);
         const match = saved && index.match(saved);
         return match
-          ? shelfBookOf(shownAs(saved, match).work, editionId, placeOf(match))
+          ? shelfBookOf(
+              shownAs(saved, match).work,
+              match.id,
+              editionId,
+              placeOf(match),
+            )
           : null;
       }),
     );
@@ -751,6 +762,7 @@ function mainSeriesOf(
 /** With the cover of the edition the reader has, when Chapter has that one. */
 function shelfBookOf(
   work: CatalogWork,
+  chapterId: string,
   editionId: string | null | undefined,
   place: PartPlace,
 ): ShelfBook {
@@ -763,6 +775,7 @@ function shelfBookOf(
   const { title, subtitle } = edition?.text ?? work;
   return {
     workId: work.id,
+    chapterId,
     title,
     subtitle,
     authors,

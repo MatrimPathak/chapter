@@ -68,4 +68,18 @@ void main() {
     expect(entry.under({'whole', 'c-whole'}).work.id, 'whole');
     expect(entry.under({}).work.id, 'whole');
   });
+
+  test("a book of Chapter's series takes the shelf's id from the existing catalogue", () {
+    // Chapter's series list the book by Chapter's id alone; the shelf has it
+    // under the existing catalogue's.
+    final entry = _entry('c1').copyWith(chapterId: 'c1');
+    const aliases = {'c1': 'existing-1'};
+    final shown = entry.under({'existing-1'}, aliases: aliases);
+    expect(shown.work.id, 'existing-1');
+    expect(shown.isOn({'existing-1'}), isTrue);
+    expect(entry.under({}, aliases: aliases).work.id, 'c1');
+    expect(entry.under({'c1', 'existing-1'}, aliases: aliases).work.id, 'c1');
+    final titles = seriesTitles([entry], shelf: {'existing-1'}, aliases: aliases);
+    expect(titles.single.single.work.id, 'existing-1');
+  });
 }

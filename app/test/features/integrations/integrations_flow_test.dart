@@ -319,17 +319,14 @@ void main() {
     await tester.tap(find.byKey(const Key('edition-save')));
     await settle(tester);
     await switchToAudio(tester, '11:20:00');
-    expect(find.textContaining('can’t read your Audible progress'), findsOneWidget);
+    // No Audible note or link on the book page.
+    expect(find.textContaining('can’t read your Audible progress'), findsNothing);
+    expect(find.text('Find on Audible'), findsNothing);
     expect(
       find.text('≈ approximate').evaluate().isNotEmpty ||
           find.textContaining('50%').evaluate().isNotEmpty,
       isTrue,
     );
-
-    await tester.tap(find.byKey(const Key('open-audible')));
-    await settle(tester);
-    expect(opener.opened.single.host, 'www.audible.com');
-    expect(opener.opened.single.queryParameters['keywords'], theDeal.title);
 
     // The book page's button; Home's card underneath has one too.
     await tester.tap(find.text('Update progress').last);
@@ -455,15 +452,6 @@ void main() {
     final entry = (await tester.runAsync(() => repo.watchEntry(theDeal.id).first))!;
     expect(entry.activeEditionId, audio.single.editionId);
     await unmountApp(tester);
-  });
-
-  test('W58: Audible links go to the local store, falling back to the US', () {
-    expect(ExternalLinks.audibleSearch('Dune', country: 'IN').host, 'www.audible.in');
-    expect(ExternalLinks.audibleSearch('Dune', country: 'gb').host, 'www.audible.co.uk');
-    expect(ExternalLinks.audibleSearch('Dune', country: 'US').host, 'www.audible.com');
-    expect(ExternalLinks.audibleSearch('Dune', country: 'ZZ').host, 'www.audible.com');
-    expect(ExternalLinks.audibleSearch('Dune').host, 'www.audible.com');
-    expect(ExternalLinks.audibleSearch('Dune', country: 'DE').queryParameters['keywords'], 'Dune');
   });
 
   testWidgets('the book page shows each edition’s progress when tapped', (tester) async {

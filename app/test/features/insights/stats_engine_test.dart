@@ -256,6 +256,34 @@ void main() {
       expect(s.day('2026-11-03').pages, 40);
     });
 
+    test('pages in one edition count while another is further along', () {
+      // The audiobook is at 80%; the paperback moves from 20% to 35% today.
+      final s = engine(
+        StatsInput(
+          entries: [entry('w')],
+          editions: const [
+            UserEdition(editionId: 'au', workId: 'w', format: 'audiobook'),
+            UserEdition(editionId: 'pb', workId: 'w', format: 'paperback', pageCount: 400),
+          ],
+          events: [
+            event('a', 'r', d1, 0.8, edition: 'au'),
+            event('b', 'r', d1, 0.2, edition: 'pb'),
+            event('c', 'r', d2, 0.35, edition: 'pb'),
+          ],
+        ),
+      );
+      expect(s.day('2026-11-02').pages, 60);
+      const goal = Goal(
+        id: 'g',
+        period: GoalPeriod.daily,
+        metric: GoalMetric.pages,
+        target: 50,
+        start: '2026-11-01',
+        end: '2026-12-31',
+      );
+      expect(s.goalProgress(goal, today: '2026-11-02').isMet, isTrue);
+    });
+
     test('a reread counts again, as its own read-through', () {
       final s = engine(
         StatsInput(

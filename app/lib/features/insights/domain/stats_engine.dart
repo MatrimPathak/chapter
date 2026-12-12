@@ -112,9 +112,9 @@ class GoalProgress {
 ///   again; a book marked as read without a date doesn't count.
 /// - **Time:** active session time, on the session's stored local date (so a
 ///   later time-zone change doesn't move it).
-/// - **Pages:** forward movement in the progress log, per read-through, from
-///   its high-water mark, times the page count of the edition read. Going
-///   back and re-reading isn't counted twice. Audio and books of unknown
+/// - **Pages:** forward movement in the progress log, per read-through and
+///   edition, from that edition's high-water mark, times its page count.
+///   Going back and re-reading isn't counted twice. Audio and books of unknown
 ///   length contribute no pages.
 class StatsEngine {
   StatsEngine(this.input, {DateTime Function(DateTime)? toLocal})
@@ -180,12 +180,14 @@ class StatsEngine {
     }
     for (final events in byThrough.values) {
       events.sort(ProgressEvent.compare);
-      var high = 0.0;
+      // Each edition from its own furthest point (TD-75): pages read in one
+      // edition count even while another of the same book is further along.
+      final high = <String?, double>{};
       for (final e in events) {
         final fraction = e.fraction.clamp(0.0, 1.0);
-        final gained = fraction - high;
+        final gained = fraction - (high[e.editionId] ?? 0);
         if (gained <= 0) continue;
-        high = fraction;
+        high[e.editionId] = fraction;
         // A deleted session's movement stays spent: the book really is at that
         // page, so later progress must not count those pages again.
         if (e.sessionId != null && input.deletedSessionIds.contains(e.sessionId)) continue;

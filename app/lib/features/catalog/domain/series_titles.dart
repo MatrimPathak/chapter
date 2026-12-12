@@ -54,26 +54,35 @@ extension ShelfSeriesEntry on SeriesEntry {
   bool isOn(Set<String> shelf) => ids.any(shelf.contains);
 
   /// This entry under the id the [shelf] has it by, so its status, cover and
-  /// page are the reader's.
-  SeriesEntry under(Set<String> shelf) {
-    final id = chapterId;
-    if (id == null || shelf.contains(work.id) || !shelf.contains(id)) return this;
-    return copyWith(work: work.copyWith(id: id));
+  /// page are the reader's. [aliases]: the shelf's id for a book by its id
+  /// in Chapter's catalogue, when the shelf has it under another.
+  SeriesEntry under(Set<String> shelf, {Map<String, String> aliases = const {}}) {
+    if (shelf.contains(work.id)) return this;
+    final id = [
+      ?chapterId,
+      ?aliases[work.id],
+      ?aliases[chapterId],
+    ].where(shelf.contains).firstOrNull;
+    return id == null ? this : copyWith(work: work.copyWith(id: id));
   }
 }
 
 /// [entries] with each part under the book it's a part of. A part whose
 /// single volume isn't listed stands on its own.
-List<SeriesTitle> seriesTitles(List<SeriesEntry> entries, {Set<String> shelf = const {}}) {
+List<SeriesTitle> seriesTitles(
+  List<SeriesEntry> entries, {
+  Set<String> shelf = const {},
+  Map<String, String> aliases = const {},
+}) {
   final listed = {for (final e in entries) ?e.chapterId};
   final parts = <String, List<SeriesEntry>>{};
   final singles = <SeriesEntry>[];
   for (final e in entries) {
     final whole = e.partOf;
     if (whole != null && listed.contains(whole)) {
-      (parts[whole] ??= []).add(e.under(shelf));
+      (parts[whole] ??= []).add(e.under(shelf, aliases: aliases));
     } else {
-      singles.add(e.under(shelf));
+      singles.add(e.under(shelf, aliases: aliases));
     }
   }
   for (final list in parts.values) {

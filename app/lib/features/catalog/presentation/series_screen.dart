@@ -42,6 +42,7 @@ class SeriesScreen extends ConsumerWidget {
         s,
         year: ref.watch(clockProvider).now().year,
         shelf: shelf,
+        aliases: ref.watch(shelfAliasesProvider),
       ).main.firstOrNull?.shown(shelf).first,
       null => null,
     };
@@ -76,6 +77,7 @@ class SeriesScreen extends ConsumerWidget {
 class SeriesFacts {
   SeriesFacts._({
     required this.main,
+    required this.order,
     required this.extras,
     required this.count,
     this.author,
@@ -85,9 +87,15 @@ class SeriesFacts {
     this.rating,
   });
 
-  /// [shelf]: the ids of the reader's books.
-  factory SeriesFacts.of(CatalogSeries series, {required int year, Set<String> shelf = const {}}) {
-    final titles = seriesTitles(series.entries, shelf: shelf);
+  /// [shelf]: the ids of the reader's books; [aliases]: the shelf's id for
+  /// a book it has under another than Chapter's.
+  factory SeriesFacts.of(
+    CatalogSeries series, {
+    required int year,
+    Set<String> shelf = const {},
+    Map<String, String> aliases = const {},
+  }) {
+    final titles = seriesTitles(series.entries, shelf: shelf, aliases: aliases);
     final main = titles.where((t) => t.single.isPrimary).toList();
     final extras = titles.where((t) => !t.single.isPrimary).toList();
     final books = main.isEmpty ? titles : main;
@@ -116,10 +124,24 @@ class SeriesFacts {
       weighted += r * w;
       votes += w;
     }
+    // Novellas and extras with a number go in the reading order at it: a 4.5
+    // between 4 and 5. Sorted stably, so books at one number keep their order.
+    final numbered = main.isEmpty ? const <SeriesTitle>[] : extras.where(_numbered).toList();
+    final order = [...books, ...numbered];
+    if (numbered.isNotEmpty) {
+      final at = {for (final (i, t) in order.indexed) t: i};
+      order.sort((a, b) {
+        final pa = a.single.position, pb = b.single.position;
+        final c = pa != null && pb != null ? pa.compareTo(pb) : 0;
+        return c != 0 ? c : at[a]!.compareTo(at[b]!);
+      });
+    }
     return SeriesFacts._(
       main: books,
-      extras: main.isEmpty ? const [] : extras,
-      count: series.primaryCount > 0 ? series.primaryCount : books.length,
+      order: order,
+      extras: main.isEmpty ? const [] : extras.where((t) => !_numbered(t)).toList(),
+      // Novellas and extras with a number count as books of the series.
+      count: (series.primaryCount > 0 ? series.primaryCount : books.length) + numbered.length,
       author: author,
       firstYear: years.firstOrNull,
       lastYear: years.lastOrNull,
@@ -132,7 +154,13 @@ class SeriesFacts {
   /// each with its parts.
   final List<SeriesTitle> main;
 
-  /// Novellas, short stories and other extras.
+  /// The reading order: [main] with the novellas and extras that have a
+  /// number, each at its place.
+  final List<SeriesTitle> order;
+
+  static bool _numbered(SeriesTitle t) => (t.single.position ?? -1) >= 0;
+
+  /// Novellas, short stories and other extras without a number.
   final List<SeriesTitle> extras;
   final int count;
   final String? author;
@@ -167,7 +195,12 @@ class _SeriesViewState extends ConsumerState<_SeriesView> {
     final covers = watchLibraryCovers(ref);
     final year = ref.watch(clockProvider).now().year;
     final shelf = watchShelfIds(ref);
-    final facts = SeriesFacts.of(series, year: year, shelf: shelf);
+    final facts = SeriesFacts.of(
+      series,
+      year: year,
+      shelf: shelf,
+      aliases: ref.watch(shelfAliasesProvider),
+    );
     final items = watchShelf(ref).value ?? const <ShelfItem>[];
     final progress = SeriesProgress.from(series, [
       for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction),
@@ -228,7 +261,7 @@ class _SeriesViewState extends ConsumerState<_SeriesView> {
             subtitle: l10n.seriesBooks(facts.count),
           ),
         ),
-        for (final title in facts.main) ...books(title),
+        for (final title in facts.order) ...books(title),
         if (facts.extras.isNotEmpty) ...[
           section(ChapterSectionHeader(title: l10n.seriesExtras)),
           for (final title in facts.extras) ...books(title),
@@ -545,7 +578,10 @@ class _SeriesBookCard extends StatelessWidget {
               children: [
                 if (label != null)
                   Text(
-                    l10n.seriesBookNumber(label),
+                    // A novella in the reading order says so beside its number.
+                    entry.isPrimary || entry.partNumber != null
+                        ? l10n.seriesBookNumber(label)
+                        : '${l10n.seriesBookNumber(label)} · ${l10n.seriesNovella}',
                     style: context.textTheme.labelMedium?.copyWith(color: colors.highlight),
                   ),
                 Text(

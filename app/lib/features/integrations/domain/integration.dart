@@ -45,27 +45,6 @@ const defaultIntegrations = <Integration>[
 /// Links that open in the other service's app or website. Public web addresses
 /// only: no accounts, API keys or private endpoints.
 abstract final class ExternalLinks {
-  /// Audible's stores by country. From elsewhere, audible.com redirects to the
-  /// local home page and loses the search, so go to the local store directly.
-  static const _audibleStores = {
-    'AU': 'www.audible.com.au',
-    'BR': 'www.audible.com.br',
-    'CA': 'www.audible.ca',
-    'DE': 'www.audible.de',
-    'ES': 'www.audible.es',
-    'FR': 'www.audible.fr',
-    'GB': 'www.audible.co.uk',
-    'IN': 'www.audible.in',
-    'IT': 'www.audible.it',
-    'JP': 'www.audible.co.jp',
-  };
-
-  static Uri audibleSearch(String title, {String? country}) => Uri.https(
-    _audibleStores[country?.toUpperCase()] ?? 'www.audible.com',
-    '/search',
-    {'keywords': title},
-  );
-
   static Uri spotifySearch(String query) =>
       Uri.parse('https://open.spotify.com/search/${Uri.encodeComponent(query)}/playlists');
 

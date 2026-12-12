@@ -26,7 +26,13 @@ String workKeyOf(WorkSummary summary) => summary.id != null
     : 'ref:${summary.ref.provider.name}:${summary.ref.externalId}';
 
 final workDetailProvider = FutureProvider.autoDispose.family<CatalogWork, String>((ref, key) async {
-  final target = workTargetFromKey(key);
+  var target = workTargetFromKey(key);
+  // Chapter's id for a book the shelves have under another: open the
+  // shelf's, so the page is the reader's copy, as from the library.
+  if (target case WorkById(:final workId)) {
+    final shelfId = ref.watch(shelfAliasesProvider.select((a) => a[workId]));
+    if (shelfId != null) target = WorkById(shelfId);
+  }
   // Added by hand: no catalog has it, so the library is the record.
   if (target case WorkById(:final workId) when isManualWork(workId)) {
     final entry = await ref.watch(libraryEntryProvider(workId).future);
