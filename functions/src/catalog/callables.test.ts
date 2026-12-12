@@ -22,6 +22,33 @@ describe("catalog callable input validation", () => {
     });
   });
 
+  it("takes a Chapter-only ISBN lookup, for imports", () => {
+    expect(
+      parseInput(schemas.IsbnInput, {
+        isbn: "9780306406157",
+        chapterOnly: true,
+      }),
+    ).toEqual({ isbn: "9780306406157", chapterOnly: true });
+  });
+
+  it("takes a Chapter-only search, for imports", () => {
+    expect(
+      parseInput(schemas.SearchInput, { text: "the deal", chapterOnly: true })
+        .chapterOnly,
+    ).toBe(true);
+    expect(
+      reject(schemas.SearchInput, { text: "the deal", chapterOnly: "yes" })
+        ?.code,
+    ).toBe("invalid-argument");
+  });
+
+  it("still accepts older apps' `chapter` flag and the admin's `existing` one", () => {
+    const workId = "01a1a6b8-e8a9-70f9-a0f6-1f80859af715";
+    expect(
+      parseInput(schemas.WorkInput, { workId, chapter: true, existing: true }),
+    ).toEqual({ workId, chapter: true, existing: true });
+  });
+
   it("rejects short, oversized or malformed search requests", () => {
     expect(reject(schemas.SearchInput, { text: "a" })?.code).toBe(
       "invalid-argument",

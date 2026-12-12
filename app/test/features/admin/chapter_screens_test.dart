@@ -10,7 +10,6 @@ import 'package:chapter/features/admin/presentation/admin_providers.dart';
 import 'package:chapter/features/admin/presentation/admin_screens.dart';
 import 'package:chapter/features/admin/presentation/chapter_book_screens.dart';
 import 'package:chapter/features/admin/presentation/chapter_people_screens.dart';
-import 'package:chapter/features/catalog/data/catalog_remote.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -133,55 +132,11 @@ void main() {
     };
   });
 
-  testWidgets('Admin switches your app between the catalogues', (tester) async {
-    var source = 'existing';
-    var failing = false;
-    remote.handlers['adminCatalogSource'] = (data) {
-      if (failing) throw const CatalogRemoteException('unavailable');
-      source = data['source'] as String? ?? source;
-      return {'source': source};
-    };
+  testWidgets('Admin has no catalogue switch: every reader uses Chapter\'s', (tester) async {
     await pumpAdmin(tester, remote, AppRoutes.admin);
-    final toggle = find.byKey(const Key('admin-use-chapter'));
-    bool on() => tester.widget<SwitchListTile>(toggle).value;
-    expect(on(), isFalse);
-
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(source, 'chapter');
-    expect(on(), isTrue);
-
-    // A failed save leaves it as it was.
-    failing = true;
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(on(), isTrue);
-    expect(find.byType(SnackBar), findsOneWidget);
-  });
-
-  testWidgets('a setting that will not load says why, and trying again shows the result', (
-    tester,
-  ) async {
-    var code = 'not-found';
-    remote.handlers['adminCatalogSource'] = (_) =>
-        code.isEmpty ? {'source': 'chapter'} : throw CatalogRemoteException(code);
-    await pumpAdmin(tester, remote, AppRoutes.admin);
-    expect(find.textContaining('Deploy the latest functions'), findsOneWidget);
-
-    code = 'unavailable';
-    final retry = find.descendant(
-      of: find.byKey(const Key('admin-use-chapter-error')),
-      matching: find.byType(TextButton),
-    );
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(find.text('Couldn’t load this setting.'), findsOneWidget);
-    expect(find.text('Still couldn’t load this setting.'), findsOneWidget);
-
-    code = '';
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(find.byKey(const Key('admin-use-chapter'))).value, isTrue);
+    expect(find.byKey(const Key('admin-use-chapter')), findsNothing);
+    expect(find.byKey(const Key('admin-your-books')), findsOneWidget);
+    expect(remote.calls.map((c) => c.$1), isNot(contains('adminCatalogSource')));
   });
 
   testWidgets('Admin shows your books, authors and series with their counts', (tester) async {

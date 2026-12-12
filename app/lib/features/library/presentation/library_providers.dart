@@ -9,7 +9,6 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../progress/domain/progress_event.dart';
 import '../../reading/domain/reading_session.dart';
-import '../domain/isbn_editions.dart';
 import '../domain/library_models.dart';
 import '../domain/library_repository.dart';
 import 'progress_format.dart';
@@ -23,27 +22,35 @@ Stream<T> userScoped<T>(Ref ref, T empty, Stream<T> Function(LibraryRepository) 
   return build(ref.read(libraryRepositoryProvider));
 }
 
-/// Chapter's details for the books on the shelves, by work id, when an admin
-/// uses that catalogue; empty for everyone else. Asked for again only when a
-/// book or its edition changes.
-final shelfDetailsProvider = StreamProvider<Map<String, ShelfDetails>>(
-  (ref) => userScoped(ref, const {}, (library) async* {
+/// What Chapter's catalogue says about the books on the shelves (TD-77):
+/// its details, and which books it hasn't (hidden). The answer saved on the
+/// device comes first, so hidden books never flash in; then the server's.
+/// Asked for again only when a book or its edition changes.
+final shelfDetailsProvider = StreamProvider<ShelfCatalog>(
+  (ref) => userScoped(ref, ShelfCatalog.unknown, (library) async* {
     final catalog = ref.read(catalogRepositoryProvider);
-    if (!await ref.read(authRepositoryProvider).isAdmin()) return;
     Map<String, String?>? asked;
+    var first = true;
     await for (final entries in library.watchEntriesIncludingRemoved()) {
-      final books = {
-        for (final e in entries)
-          if (!isManualWork(e.workId)) e.workId: e.activeEditionId,
-      };
+      final books = {for (final e in entries) e.workId: e.activeEditionId};
       if (mapEquals(books, asked)) continue;
+      if (first) {
+        first = false;
+        yield await catalog.savedShelf().catchError((Object _) => null) ?? ShelfCatalog.unknown;
+      }
       final found = (await catalog.shelfDetails(books)).valueOrNull;
-      // Offline with nothing saved: what the library has, until the next change.
+      // Offline: what was saved (or nothing hidden), until the next change.
       if (found == null) continue;
       asked = books;
       yield found;
     }
   }),
+);
+
+/// The ids of the shelf books Chapter's catalogue doesn't have: hidden
+/// everywhere, with their sessions and progress (TD-77).
+final hiddenWorkIdsProvider = Provider<Set<String>>(
+  (ref) => ref.watch(shelfDetailsProvider.select((s) => s.value?.missing ?? const <String>{})),
 );
 
 /// Each edition's page count and listening time in [work], by edition id
@@ -64,7 +71,6 @@ final editionLengthRefreshProvider = FutureProvider.autoDispose.family<void, Str
   ref,
   workId,
 ) async {
-  if (isManualWork(workId)) return;
   final library = ref.read(libraryRepositoryProvider);
   final result = await ref
       .read(catalogRepositoryProvider)
@@ -74,25 +80,31 @@ final editionLengthRefreshProvider = FutureProvider.autoDispose.family<void, Str
   await library.refreshEditionLengths(workId, editionLengths(work));
 });
 
-/// [userScoped] entries showing Chapter's details where there are any. Joined
-/// in the stream, so new details never put the shelf back to loading.
+/// [userScoped] entries showing Chapter's details, without the books it
+/// doesn't have (TD-77). Joined in the stream, so new details never put the
+/// shelf back to loading; nothing is shown before the first shelf answer
+/// (the saved one, at once), so hidden books never flash in.
 Stream<T> shownEntries<T>(
   Ref ref,
   T empty,
   Stream<T> Function(LibraryRepository) build,
-  T Function(T saved, Map<String, ShelfDetails> details) show,
+  T Function(T saved, ShelfCatalog shelf) show,
 ) => userScoped(ref, empty, (library) {
   final out = StreamController<T>();
-  var details = const <String, ShelfDetails>{};
+  ShelfCatalog? shelf;
   ({T value})? saved;
   void emit() {
-    if (saved case (:final value) when !out.isClosed) out.add(show(value, details));
+    if ((saved, shelf) case ((:final value), final s?) when !out.isClosed) out.add(show(value, s));
   }
 
   ref.listen(shelfDetailsProvider, fireImmediately: true, (_, next) {
-    final now = next.value ?? const <String, ShelfDetails>{};
-    if (mapEquals(now, details)) return;
-    details = now;
+    final now = switch (next) {
+      AsyncData(:final value) => value,
+      AsyncError() => shelf ?? ShelfCatalog.unknown,
+      _ => null,
+    };
+    if (now == null || now == shelf) return;
+    shelf = now;
     emit();
   });
   final sub = build(library).listen((value) {
@@ -110,7 +122,15 @@ Stream<T> shownEntries<T>(
 Stream<List<LibraryEntry>> shownList(
   Ref ref,
   Stream<List<LibraryEntry>> Function(LibraryRepository) build,
-) => shownEntries(ref, const [], build, (saved, d) => [for (final e in saved) e.shownWith(d)]);
+) => shownEntries(
+  ref,
+  const [],
+  build,
+  (saved, s) => [
+    for (final e in saved)
+      if (!s.hides(e.workId)) e.shownWith(s.details),
+  ],
+);
 
 /// Safe to watch while signed out: emits nothing-in-library.
 final libraryEntriesProvider = StreamProvider<List<LibraryEntry>>(
@@ -118,8 +138,12 @@ final libraryEntriesProvider = StreamProvider<List<LibraryEntry>>(
 );
 
 final libraryEntryProvider = StreamProvider.family<LibraryEntry?, String>(
-  (ref, workId) =>
-      shownEntries(ref, null, (r) => r.watchEntry(workId), (saved, d) => saved?.shownWith(d)),
+  (ref, workId) => shownEntries(
+    ref,
+    null,
+    (r) => r.watchEntry(workId),
+    (saved, s) => saved == null || s.hides(saved.workId) ? null : saved.shownWith(s.details),
+  ),
 );
 
 final readThroughsProvider = StreamProvider.family<List<ReadThrough>, String>(
@@ -145,10 +169,17 @@ final progressLogProvider = StreamProvider.family<List<ProgressEvent>, String>(
   (ref, readThroughId) => userScoped(ref, const [], (r) => r.watchProgress(readThroughId)),
 );
 
-/// Recent sessions across all books, newest first.
-final recentSessionsProvider = StreamProvider<List<ReadingSession>>(
-  (ref) => userScoped(ref, const [], (r) => r.watchSessions(limit: 20)),
-);
+/// Recent sessions across all books, newest first; none of a hidden book's.
+final recentSessionsProvider = StreamProvider<List<ReadingSession>>((ref) {
+  final hidden = ref.watch(hiddenWorkIdsProvider);
+  return userScoped(
+    ref,
+    const [],
+    (r) => r
+        .watchSessions(limit: 20 + hidden.length)
+        .map((all) => [...all.where((s) => !hidden.contains(s.workId)).take(20)]),
+  );
+});
 
 /// Sessions of one book, newest first.
 final bookSessionsProvider = StreamProvider.family<List<ReadingSession>, String>(
@@ -266,22 +297,35 @@ BookMark? bookMarkOf(ReadingStatus? status) => switch (status) {
 
 /// The cover the reader has for each book in their library (the one they
 /// chose, or the one their edition came with), by work id. Call from `build`.
-Map<String, String> watchLibraryCovers(WidgetRef ref) => {
+Map<String, String> watchLibraryCovers(WidgetRef ref) => _withChapterIds(ref, {
   for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
     if (e.book.coverUrl case final url? when url.isNotEmpty) e.workId: url,
-};
+});
 
-/// The ids of the books in the library. Call from `build`.
-Set<String> watchShelfIds(WidgetRef ref) => {
-  for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[]) e.workId,
-};
+/// The ids of the books in the library, and Chapter's ids for those it has
+/// under another. Call from `build`.
+Set<String> watchShelfIds(WidgetRef ref) => _withChapterIds(ref, {
+  for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[]) e.workId: true,
+}).keys.toSet();
+
+/// [byShelfId] also keyed by Chapter's id of each book the shelf has under
+/// another: search and Discover list Chapter's books by Chapter's id (TD-77).
+Map<String, V> _withChapterIds<V>(WidgetRef ref, Map<String, V> byShelfId) {
+  final aliases = ref.watch(shelfAliasesProvider);
+  if (aliases.isEmpty) return byShelfId;
+  return {
+    ...byShelfId,
+    for (final MapEntry(key: chapterId, value: shelfId) in aliases.entries)
+      chapterId: ?byShelfId[shelfId],
+  };
+}
 
 /// The shelf's id for each book it has under another id than Chapter's
 /// catalogue does, by Chapter's id: Chapter's series list a book saved from
 /// the existing catalogue by Chapter's id alone.
 final shelfAliasesProvider = Provider<Map<String, String>>(
   (ref) => shelfAliases(
-    ref.watch(shelfDetailsProvider).value?.values ?? const [],
+    ref.watch(shelfDetailsProvider).value?.details.values ?? const [],
     active: {
       for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[]) e.workId,
     },
@@ -304,7 +348,8 @@ String? coverOf(WorkSummary work, Map<String, String> covers) =>
 
 /// Badges for catalog books (search, series, authors), by work id, from
 /// what's in the library. Call from `build`.
-Map<String, (BookMark, String)> watchLibraryMarks(WidgetRef ref, AppLocalizations l10n) => {
-  for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
-    if (bookMarkOf(e.status) case final mark?) e.workId: (mark, statusLabel(l10n, e.status)),
-};
+Map<String, (BookMark, String)> watchLibraryMarks(WidgetRef ref, AppLocalizations l10n) =>
+    _withChapterIds(ref, {
+      for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
+        if (bookMarkOf(e.status) case final mark?) e.workId: (mark, statusLabel(l10n, e.status)),
+    });

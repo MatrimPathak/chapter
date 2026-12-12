@@ -70,21 +70,55 @@ void main() {
   });
 
   test("the shelf's details come from the server, else the saved copy", () async {
+    const w1 = '01a1a6b8-e8a9-70f9-a0f6-1f80859af711';
+    const w2 = '01a1a6b8-e8a9-70f9-a0f6-1f80859af712';
     remote.handlers['catalogShelf'] = (_) => {
       'books': [
-        {'workId': 'w1', 'title': 'The Deal', 'seriesPosition': 1},
+        {'workId': w1, 'title': 'The Deal', 'seriesPosition': 1},
       ],
+      'missing': [w2],
     };
-    const books = {'w1': 'e1', 'w2': null};
-    expect((await repo.shelfDetails(books)).valueOrNull?['w1']?.title, 'The Deal');
+    // A book once added by hand isn't sent: Chapter can't have it.
+    const books = {w1: 'e1', w2: null, 'manual-9780000000002': null};
+    final shelf = (await repo.shelfDetails(books)).valueOrNull!;
+    expect(shelf.details[w1]?.title, 'The Deal');
+    expect(shelf.missing, {w2, 'manual-9780000000002'});
     expect(remote.calls.single.$2, {
       'books': [
-        {'workId': 'w1', 'editionId': 'e1'},
-        {'workId': 'w2', 'editionId': null},
+        {'workId': w1, 'editionId': 'e1'},
+        {'workId': w2, 'editionId': null},
       ],
     });
     remote.handlers['catalogShelf'] = (_) => throw const CatalogRemoteException('unavailable');
-    expect((await repo.shelfDetails(books)).valueOrNull?.keys, ['w1']);
+    final offline = (await repo.shelfDetails(books)).valueOrNull!;
+    expect(offline.details.keys, [w1]);
+    expect(offline.missing, contains(w2));
+    // Kept on the device for the next start, before any server call.
+    final saved = await repo.savedShelf();
+    expect(saved!.details.keys, [w1]);
+    expect(saved.missing, {w2});
+  });
+
+  test('an older server, which never says what is missing, hides nothing', () async {
+    const w1 = '01a1a6b8-e8a9-70f9-a0f6-1f80859af711';
+    remote.handlers['catalogShelf'] = (_) => {'books': <Object?>[]};
+    final shelf = (await repo.shelfDetails({w1: null, 'manual-1': null})).valueOrNull!;
+    expect(shelf.missing, isEmpty);
+    expect(
+      await CatalogRepositoryImpl(remote: remote, db: db, clock: clock).savedShelf(),
+      isNotNull,
+    );
+  });
+
+  test('imports search Chapter only, and admin forms get the existing record unsaved', () async {
+    remote.handlers['catalogSearch'] = (_) => const SearchPage().toJson();
+    await repo.search('the deal', chapterOnly: true);
+    expect(remote.calls.last.$2, containsPair('chapterOnly', true));
+    remote.handlers['catalogGetWork'] = (_) => {'work': theDeal.toJson()};
+    await repo.getWork(WorkById(theDeal.id), existing: true);
+    expect(remote.calls.last.$2, {'workId': theDeal.id, 'existing': true});
+    remote.handlers['catalogGetWork'] = (_) => throw const CatalogRemoteException('unavailable');
+    expect((await repo.getWork(WorkById(theDeal.id))).isOk, isFalse);
   });
 
   test('forgetting lists makes a saved series be asked for again', () async {

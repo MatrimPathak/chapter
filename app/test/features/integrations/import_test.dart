@@ -55,9 +55,12 @@ class CatalogFake extends FakeCatalogRepository {
   int lookups = 0;
   final worksByIsbn = <String, CatalogWork>{};
 
+  final isbnChapterOnly = <bool>[];
+
   @override
-  Future<Result<WorkLookup>> lookupIsbn(String isbn) async {
+  Future<Result<WorkLookup>> lookupIsbn(String isbn, {bool chapterOnly = false}) async {
     lookups++;
+    isbnChapterOnly.add(chapterOnly);
     final f = failWith;
     if (f != null) return Result.err(f);
     final w = worksByIsbn[isbn];
@@ -65,11 +68,14 @@ class CatalogFake extends FakeCatalogRepository {
   }
 
   @override
-  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay = false}) async =>
-      switch (target) {
-        WorkById(:final workId) => Result.ok(workFor(workId, title: 'Found By Title')),
-        WorkByRef() => Result.ok(workFor('from-ref', title: 'Found By Title')),
-      };
+  Future<Result<CatalogWork>> getWork(
+    WorkTarget target, {
+    bool forDisplay = false,
+    bool existing = false,
+  }) async => switch (target) {
+    WorkById(:final workId) => Result.ok(workFor(workId, title: 'Found By Title')),
+    WorkByRef() => Result.ok(workFor('from-ref', title: 'Found By Title')),
+  };
 }
 
 class Device {
@@ -201,6 +207,37 @@ void main() {
       await runner(phone).run();
       expect(await phone.library.watchEntry('w-title').first, isNotNull);
       expect(await phone.library.watchEntry('w-near').first, isNull);
+    });
+
+    test("only Chapter's catalogue is asked, and a book it lacks is listed as not found", () async {
+      catalog.worksByIsbn['9780349440842'] = workFor('w1').copyWith(chapter: ChapterMatch.missing);
+      catalog.onSearch = (q, _, _) => const Result.ok(SearchPage());
+      await phone.queue.enqueue([book('k')]);
+      await runner(phone).run();
+      expect(await phone.library.watchEntry('w1').first, isNull);
+      expect(catalog.chapterOnlyCalls, everyElement(isTrue));
+      expect(catalog.isbnChapterOnly, everyElement(isTrue));
+      final p = await phone.queue.watchProgress().first;
+      expect(p.unmatched, hasLength(1));
+    });
+
+    test("adds to the reader's copy saved under another id", () async {
+      await phone.library.add(
+        workId: 'w-old',
+        book: const BookSummary(title: 'Old'),
+      );
+      await phone.queue.enqueue([book('k', status: ReadingStatus.reading)]);
+      await ImportRunner(
+        queue: phone.queue,
+        catalog: catalog,
+        library: phone.library,
+        wait: (_) async {},
+        shelfIdOf: (id) => id == 'w1' ? 'w-old' : id,
+      ).run();
+      expect(await phone.library.watchEntry('w1').first, isNull);
+      // Already there: nothing added twice.
+      expect(await phone.library.watchEntry('w-old').first, isNotNull);
+      expect(await phone.library.watchEntries().first, hasLength(1));
     });
 
     test('anything less is reported as unmatched, not added or dropped', () async {
@@ -476,5 +513,6 @@ void main() {
 
 class _ThrowingCatalog extends FakeCatalogRepository {
   @override
-  Future<Result<WorkLookup>> lookupIsbn(String isbn) => throw StateError('boom');
+  Future<Result<WorkLookup>> lookupIsbn(String isbn, {bool chapterOnly = false}) =>
+      throw StateError('boom');
 }

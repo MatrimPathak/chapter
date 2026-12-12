@@ -38,13 +38,20 @@ class CatalogRepositoryImpl implements CatalogRepository {
     String query, {
     SearchField field = SearchField.all,
     int page = 1,
+    bool chapterOnly = false,
   }) async {
     final text = query.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (text.length < 2) return const Result.err(ValidationFailure('Query too short'));
-    final key = 'search:${field.name}:${text.toLowerCase()}:$page';
+    final key = 'search:${chapterOnly ? 'chapter:' : ''}${field.name}:${text.toLowerCase()}:$page';
     final result = await _fetch(
       'catalogSearch',
-      {'text': text, 'field': field.name, 'page': page, 'pageSize': pageSize},
+      {
+        'text': text,
+        'field': field.name,
+        'page': page,
+        'pageSize': pageSize,
+        if (chapterOnly) 'chapterOnly': true,
+      },
       SearchPage.fromJson,
       cacheKey: key,
     );
@@ -75,15 +82,22 @@ class CatalogRepositoryImpl implements CatalogRepository {
   static const similarFreshFor = Duration(days: 2);
 
   @override
-  Future<Result<WorkLookup>> lookupIsbn(String isbn) async {
-    final result = await _fetch('catalogLookupIsbn', {'isbn': isbn}, WorkLookup.fromJson);
+  Future<Result<WorkLookup>> lookupIsbn(String isbn, {bool chapterOnly = false}) async {
+    final result = await _fetch('catalogLookupIsbn', {
+      'isbn': isbn,
+      if (chapterOnly) 'chapterOnly': true,
+    }, WorkLookup.fromJson);
     final lookup = result.valueOrNull;
     if (lookup != null) await _putWork(lookup.work);
     return result;
   }
 
   @override
-  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay = false}) async {
+  Future<Result<CatalogWork>> getWork(
+    WorkTarget target, {
+    bool forDisplay = false,
+    bool existing = false,
+  }) async {
     final (Map<String, Object?> data, String? refKey) = switch (target) {
       WorkById(:final workId) => ({'workId': workId}, null),
       WorkByRef(:final ref) => (
@@ -96,8 +110,11 @@ class CatalogRepositoryImpl implements CatalogRepository {
     final result = await _fetch('catalogGetWork', {
       ...data,
       if (forDisplay) 'chapter': true,
+      if (existing) 'existing': true,
     }, WorkLookup.fromJson);
     final lookup = result.valueOrNull;
+    // The existing record isn't what readers see, so it isn't kept.
+    if (existing) return result.map((l) => l.work);
     if (lookup != null) {
       await _putWork(lookup.work);
       if (refKey != null) await _put(refKey, {'id': lookup.work.id});
@@ -166,10 +183,23 @@ class CatalogRepositoryImpl implements CatalogRepository {
   /// The most books `catalogShelf` takes in one call.
   static const shelfChunk = 300;
 
+  /// A work id the server takes: Chapter's and the existing catalogue's are
+  /// UUIDs. Others (books once added by hand) Chapter can't have.
+  static final _catalogId = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
   @override
-  Future<Result<Map<String, ShelfDetails>>> shelfDetails(Map<String, String?> books) async {
-    final out = <String, ShelfDetails>{};
-    final all = books.entries.toList();
+  Future<Result<ShelfCatalog>> shelfDetails(Map<String, String?> books) async {
+    final details = <String, ShelfDetails>{};
+    final missing = <String>{};
+    final all = books.entries.where((b) => _catalogId.hasMatch(b.key)).toList();
+    final others = {
+      for (final id in books.keys)
+        if (!_catalogId.hasMatch(id)) id,
+    };
+    // An older server doesn't say which are missing: then nothing is hidden.
+    var says = all.isEmpty;
     for (var i = 0; i < all.length; i += shelfChunk) {
       final result = await _fetch(
         'catalogShelf',
@@ -178,20 +208,45 @@ class CatalogRepositoryImpl implements CatalogRepository {
             for (final b in all.skip(i).take(shelfChunk)) {'workId': b.key, 'editionId': b.value},
           ],
         },
-        (json) => [
-          for (final b in json['books'] as List<Object?>)
-            ShelfDetails.fromJson(b! as Map<String, dynamic>),
-        ],
+        _shelfOf,
         cacheKey: 'shelf:${i ~/ shelfChunk}',
       );
       final found = result.valueOrNull;
       if (found == null) return Result.err(result.failureOrNull!);
-      for (final d in found) {
-        out[d.workId] = d;
-      }
+      details.addAll(found.details);
+      missing.addAll(found.missing);
+      says = says || found.says;
     }
-    return Result.ok(out);
+    return Result.ok(ShelfCatalog(details: details, missing: says ? {...missing, ...others} : {}));
   }
+
+  @override
+  Future<ShelfCatalog?> savedShelf() async {
+    final rows = await (_db.select(
+      _db.catalogCacheEntries,
+    )..where((t) => t.key.like('shelf:%'))).get();
+    if (rows.isEmpty) return null;
+    try {
+      final parts = [for (final r in rows) _shelfOf(jsonDecode(r.json) as Map<String, dynamic>)];
+      return ShelfCatalog(
+        details: {for (final p in parts) ...p.details},
+        missing: {for (final p in parts) ...p.missing},
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  static ({Map<String, ShelfDetails> details, Set<String> missing, bool says}) _shelfOf(
+    Map<String, dynamic> json,
+  ) => (
+    details: {
+      for (final b in json['books'] as List<Object?>)
+        if (ShelfDetails.fromJson(b! as Map<String, dynamic>) case final d) d.workId: d,
+    },
+    missing: {for (final id in json['missing'] as List<Object?>? ?? const []) id! as String},
+    says: json.containsKey('missing'),
+  );
 
   @override
   Future<void> forgetLists() =>
@@ -311,7 +366,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
         ),
       );
 
-  /// "Missing" depends on the admin's setting at the time, so it isn't kept.
+  /// "Missing" changes when an admin adds the book, so it isn't kept.
   Future<void> _putWork(CatalogWork work) => _put(
     'work:${work.id}',
     (work.chapter == ChapterMatch.missing ? work.copyWith(chapter: null) : work).toJson(),

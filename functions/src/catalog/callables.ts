@@ -11,11 +11,7 @@ import { z } from "zod";
 
 import { bumpStat } from "../admin/firestoreStore";
 import { FirestoreChapterStore } from "../chapterCatalog/firestoreStore";
-import {
-  AdminReaderCatalog,
-  type ReaderCatalog,
-} from "../chapterCatalog/reader";
-import { getCatalogSource } from "../chapterCatalog/source";
+import { ChapterReaderCatalog } from "../chapterCatalog/reader";
 import { requireUid } from "../shared/auth";
 import { FirestoreCatalogStore } from "./firestoreStore";
 import { nodeFetchJson } from "./http";
@@ -91,21 +87,24 @@ function catalog(): CatalogService {
 }
 
 /**
- * The catalogue that answers [request]: for an admin, the one they chose in
- * Admin; for every other reader, always the existing one.
+ * How long an instance reuses its index of Chapter's books, which every
+ * reader's shelf is matched against: a book an admin adds shows within this.
  */
-async function catalogFor(
-  request: CallableRequest,
-  uid: string,
-): Promise<ReaderCatalog> {
-  if (request.auth?.token.admin !== true) return catalog();
-  const db = getFirestore();
-  return new AdminReaderCatalog(
-    catalog(),
-    new FirestoreChapterStore(db),
-    await getCatalogSource(db, uid),
-    new FirestoreCatalogStore(db),
-  );
+const INDEX_TTL_MS = 2 * 60 * 1000;
+
+let reader: ChapterReaderCatalog | undefined;
+/** Every reader's catalogue: Chapter's own (TD-77). */
+function readerCatalog(): ChapterReaderCatalog {
+  if (!reader) {
+    const db = getFirestore();
+    reader = new ChapterReaderCatalog(
+      catalog(),
+      new FirestoreChapterStore(db),
+      new FirestoreCatalogStore(db),
+      INDEX_TTL_MS,
+    );
+  }
+  return reader;
 }
 
 // ─── Input schemas ───
@@ -127,13 +126,26 @@ const SearchInput = z.object({
     .default("all"),
   page: z.number().int().min(1).max(20).default(1),
   pageSize: z.number().int().min(5).max(40).default(20),
+  /** Chapter's books only, without asking a provider (imports). */
+  chapterOnly: z.boolean().optional(),
 });
-const IsbnInput = z.object({ isbn: z.string().trim().min(10).max(20) });
-/** `chapter`: for showing, so an admin may get Chapter's details instead. */
-const chapter = z.boolean().optional();
+const IsbnInput = z.object({
+  isbn: z.string().trim().min(10).max(20),
+  /** Chapter's catalogue only, without asking a provider (imports). */
+  chapterOnly: z.boolean().optional(),
+});
+/**
+ * `chapter`: no longer used (every reader gets Chapter's details); accepted
+ * from older apps. `existing`: the existing catalogue's own saved record, for
+ * the admin forms that correct it; admins only.
+ */
+const flags = {
+  chapter: z.boolean().optional(),
+  existing: z.boolean().optional(),
+};
 const WorkInput = z.union([
-  z.object({ workId: internalId, chapter }),
-  z.object({ ref: providerRef, chapter }),
+  z.object({ workId: internalId, ...flags }),
+  z.object({ ref: providerRef, ...flags }),
 ]);
 const AuthorInput = z.union([
   z.object({ authorId: internalId }),
@@ -180,14 +192,14 @@ export function parseInput<T extends z.ZodType>(
 /** Maps domain errors to callable error codes; hides unexpected internals. */
 async function handle<T>(
   request: CallableRequest,
-  run: (uid: string, catalog: ReaderCatalog) => Promise<T>,
+  run: (uid: string, catalog: ChapterReaderCatalog) => Promise<T>,
   stat?: "isbnLookups" | "searches",
 ): Promise<T> {
   const uid = requireUid(request);
   // Counted for the admin stats page; never blocks or fails the request.
   if (stat) void bumpStat(getFirestore(), stat);
   try {
-    const result = await run(uid, await catalogFor(request, uid));
+    const result = await run(uid, readerCatalog());
     // Every provider failed, but the reader still got an (empty) answer.
     if ((result as { degraded?: unknown } | null)?.degraded === true)
       void bumpStat(getFirestore(), "providerFailures");
@@ -215,6 +227,7 @@ export const catalogSearch = onCall(options, (request) =>
         uid,
         { text: input.text, field: input.field },
         { page: input.page, pageSize: input.pageSize },
+        input.chapterOnly === true,
       );
     },
     "searches",
@@ -224,16 +237,26 @@ export const catalogSearch = onCall(options, (request) =>
 export const catalogLookupIsbn = onCall(options, (request) =>
   handle(
     request,
-    (uid, catalog) =>
-      catalog.lookupIsbn(uid, parseInput(IsbnInput, request.data).isbn),
+    (uid, catalog) => {
+      const input = parseInput(IsbnInput, request.data);
+      return catalog.lookupIsbn(uid, input.isbn, input.chapterOnly === true);
+    },
     "isbnLookups",
   ),
 );
 
 export const catalogGetWork = onCall(options, (request) =>
-  handle(request, (uid, catalog) =>
-    catalog.getWork(uid, parseInput(WorkInput, request.data)),
-  ),
+  handle(request, (uid, chapterCatalog) => {
+    const input = parseInput(WorkInput, request.data);
+    const target =
+      "workId" in input ? { workId: input.workId } : { ref: input.ref };
+    if (input.existing) {
+      if (request.auth?.token.admin !== true)
+        throw new HttpsError("permission-denied", "Admins only");
+      return catalog().getWork(uid, target);
+    }
+    return chapterCatalog.getWork(uid, target);
+  }),
 );
 
 export const catalogGetAuthor = onCall(options, (request) =>
@@ -268,15 +291,13 @@ export const catalogSimilar = onCall(options, (request) =>
 );
 
 /**
- * Chapter's details for the books on an admin's shelves, when they use that
- * catalogue; nothing for anyone else.
+ * Chapter's details for the books on the reader's shelves, and which of them
+ * Chapter doesn't have (hidden in the app until it has).
  */
 export const catalogShelf = onCall(options, (request) =>
   handle(request, async (_uid, catalog) => {
     const { books } = parseInput(ShelfInput, request.data);
-    return catalog instanceof AdminReaderCatalog
-      ? catalog.shelf(books)
-      : { books: [] };
+    return catalog.shelf(books);
   }),
 );
 

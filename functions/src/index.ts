@@ -23,7 +23,6 @@ export {
 } from "./catalog/callables";
 export { deleteAccount, sweepDeletedAccounts } from "./account/deleteAccount";
 export {
-  adminCatalogSource,
   adminListReports,
   adminMergeWorks,
   adminResolveReport,

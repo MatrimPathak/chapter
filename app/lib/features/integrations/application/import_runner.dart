@@ -20,25 +20,33 @@ enum _Outcome { done, unmatched, rateLimited, retryLater }
 ///
 /// Matching is strict on purpose: the ISBN, or the exact title and an author in
 /// common. A missed book is listed for the reader; a wrong book would corrupt
-/// their history.
+/// their history. Only Chapter's catalogue is looked in (TD-77): a book it
+/// doesn't have is listed as not found.
 class ImportRunner {
   ImportRunner({
     required ImportQueue queue,
     required CatalogRepository catalog,
     required LibraryRepository library,
     Future<void> Function(Duration)? wait,
+    String Function(String workId)? shelfIdOf,
     this.rateLimitPause = const Duration(seconds: 60),
     this.firstRetryPause = const Duration(seconds: 30),
     this.retryPause = const Duration(minutes: 5),
   }) : _queue = queue,
        _catalog = catalog,
        _library = library,
-       _wait = wait ?? Future<void>.delayed;
+       _wait = wait ?? Future<void>.delayed,
+       _shelfIdOf = shelfIdOf ?? _same;
 
   final ImportQueue _queue;
   final CatalogRepository _catalog;
   final LibraryRepository _library;
   final Future<void> Function(Duration) _wait;
+
+  /// The shelf's id for a book of Chapter's it has under another, so an
+  /// import adds to the reader's copy instead of a second one.
+  final String Function(String workId) _shelfIdOf;
+  static String _same(String id) => id;
   final Duration rateLimitPause;
   final Duration firstRetryPause;
 
@@ -95,10 +103,12 @@ class ImportRunner {
   Future<_Outcome> _resolve(ImportedBook book) async {
     final isbn = book.isbn;
     if (isbn != null) {
-      switch (await _catalog.lookupIsbn(isbn)) {
-        case Ok(:final value):
+      switch (await _catalog.lookupIsbn(isbn, chapterOnly: true)) {
+        case Ok(:final value) when value.work.chapter != ChapterMatch.missing:
           await _add(book, value.work, value.editionId);
           return _Outcome.done;
+        case Ok():
+          break;
         case Err(:final failure):
           // Not known by ISBN: try the title. Anything else is temporary.
           if (failure is! NotFoundFailure && failure is! ValidationFailure) {
@@ -112,7 +122,7 @@ class ImportRunner {
   Future<_Outcome> _resolveByTitle(ImportedBook book) async {
     final author = book.authors.firstOrNull ?? '';
     final SearchPage page;
-    switch (await _catalog.search('${book.title} $author'.trim())) {
+    switch (await _catalog.search('${book.title} $author'.trim(), chapterOnly: true)) {
       case Ok(:final value):
         page = value;
       case Err(:final failure):
@@ -132,6 +142,8 @@ class ImportRunner {
     final id = match.id;
     final target = id != null ? WorkById(id) : WorkByRef(match.ref);
     switch (await _catalog.getWork(target)) {
+      case Ok(:final value) when value.chapter == ChapterMatch.missing:
+        return _Outcome.unmatched;
       case Ok(:final value):
         await _add(book, value, null);
         return _Outcome.done;
@@ -147,7 +159,7 @@ class ImportRunner {
     final summary = bookSummaryOf(work);
     final edition = work.editions.where((e) => e.id == editionId).firstOrNull;
     final outcome = await _library.importBook(
-      workId: work.id,
+      workId: _shelfIdOf(work.id),
       book: BookSummary(
         title: summary.title,
         subtitle: summary.subtitle,

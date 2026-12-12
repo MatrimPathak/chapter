@@ -118,13 +118,6 @@ class AdminRepository {
   Future<void> resolveReport(String id, ReportStatus status) =>
       _remote.call('adminResolveReport', {'id': id, 'status': status.name});
 
-  /// Whether this admin's own app looks in Chapter's catalogue first.
-  Future<bool> usesChapterCatalogue() async =>
-      (await _remote.call('adminCatalogSource', {}))['source'] == 'chapter';
-
-  Future<void> setUsesChapterCatalogue({required bool on}) =>
-      _remote.call('adminCatalogSource', {'source': on ? 'chapter' : 'existing'});
-
   Future<AdminStats> stats() async => AdminStats.fromJson(await _remote.call('adminStats', {}));
 
   /// A reader says something about [workId] is wrong.

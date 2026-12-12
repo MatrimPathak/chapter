@@ -4,7 +4,7 @@ import 'library_models.dart';
 
 /// The ISBN decides which edition a reader has. These helpers keep that rule
 /// in one place: what can be added, how an ISBN is matched, and the ids of
-/// editions and books Hardcover doesn't know.
+/// editions the catalogue doesn't list.
 
 /// Formats sold without an ISBN (Kindle, Audible and the like).
 const digitalFormats = {'ebook', 'kindle', 'epub', 'audiobook', 'audible'};
@@ -23,11 +23,6 @@ CatalogEdition? editionWithIsbn(Iterable<CatalogEdition> editions, String isbn13
 
 /// An edition the reader added by ISBN that the catalog doesn't list.
 String isbnEditionId(String isbn13) => 'isbn-$isbn13';
-
-/// A book the reader added by hand because no catalog knows its ISBN.
-String manualWorkId(String isbn13) => 'manual-$isbn13';
-
-bool isManualWork(String workId) => workId.startsWith('manual-');
 
 /// The edition of [work] with [isbn13], or the reader's own record of one
 /// the catalog doesn't list.
@@ -83,17 +78,3 @@ CatalogEdition editionFromChapter(UserEdition u, CatalogWork work) {
     audioDurationSec: u.audioDurationOverride ?? catalog?.audioDurationSec ?? mine.audioDurationSec,
   );
 }
-
-/// The book page for a book added by hand, built from the library.
-CatalogWork manualWork(LibraryEntry entry, List<UserEdition> editions) => CatalogWork(
-  id: entry.workId,
-  title: entry.book.title,
-  subtitle: entry.book.subtitle,
-  authors: [for (final name in entry.book.authorNames) CatalogAuthorRef(name: name)],
-  firstPublishedDate: entry.book.firstPublishedYear?.toString(),
-  coverUrl: entry.book.coverUrl,
-  pageCount: entry.book.pageCount,
-  defaultEditionId: entry.activeEditionId,
-  editions: [for (final e in editions) editionFromUser(e)],
-  refreshedAt: entry.addedAt.toIso8601String(),
-);

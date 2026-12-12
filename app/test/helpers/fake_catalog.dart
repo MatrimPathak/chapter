@@ -67,6 +67,9 @@ class FakeCatalogRemote implements CatalogRemote {
 /// In-memory [CatalogRepository] for widget tests.
 class FakeCatalogRepository implements CatalogRepository {
   final searchCalls = <(String, SearchField, int)>[];
+
+  /// Whether each search asked for Chapter's books only.
+  final chapterOnlyCalls = <bool>[];
   Result<SearchPage> Function(String query, SearchField field, int page)? onSearch;
   Result<WorkLookup> Function(String isbn)? onLookup;
   Duration searchDelay = Duration.zero;
@@ -82,8 +85,10 @@ class FakeCatalogRepository implements CatalogRepository {
     String query, {
     SearchField field = SearchField.all,
     int page = 1,
+    bool chapterOnly = false,
   }) async {
     searchCalls.add((query, field, page));
+    chapterOnlyCalls.add(chapterOnly);
     if (searchDelay > Duration.zero) await Future<void>.delayed(searchDelay);
     return onSearch?.call(query, field, page) ?? const Result.ok(SearchPage());
   }
@@ -104,23 +109,50 @@ class FakeCatalogRepository implements CatalogRepository {
   }
 
   @override
-  Future<Result<WorkLookup>> lookupIsbn(String isbn) async =>
+  Future<Result<WorkLookup>> lookupIsbn(String isbn, {bool chapterOnly = false}) async =>
       onLookup?.call(isbn) ?? Result.ok(WorkLookup(work: work, editionId: 'e1'));
 
   @override
-  Future<Result<CatalogWork>> getWork(WorkTarget target, {bool forDisplay = false}) async =>
-      Result.ok(work);
+  Future<Result<CatalogWork>> getWork(
+    WorkTarget target, {
+    bool forDisplay = false,
+    bool existing = false,
+  }) async => Result.ok(work);
 
   @override
   Future<Result<CatalogAuthor>> getAuthor({String? authorId, ProviderRef? ref}) async =>
       author == null ? const Result.err(NotFoundFailure('no author')) : Result.ok(author!);
 
-  /// What shelfDetails answers, as if an admin uses Chapter's catalogue.
+  /// What shelfDetails answers: Chapter's details by work id, and the
+  /// shelf books it doesn't have.
   Map<String, ShelfDetails> shelf = const {};
+  Set<String> missing = const {};
+
+  /// What the device has saved from an earlier answer.
+  ShelfCatalog? saved;
+
+  /// When set, shelfDetails fails with it (as if offline).
+  Failure? shelfFailure;
+  int shelfCalls = 0;
 
   @override
-  Future<Result<Map<String, ShelfDetails>>> shelfDetails(Map<String, String?> books) async =>
-      Result.ok({for (final id in books.keys) id: ?shelf[id]});
+  Future<Result<ShelfCatalog>> shelfDetails(Map<String, String?> books) async {
+    shelfCalls++;
+    final f = shelfFailure;
+    if (f != null) return Result.err(f);
+    return Result.ok(
+      ShelfCatalog(
+        details: {for (final id in books.keys) id: ?shelf[id]},
+        missing: {
+          for (final id in books.keys)
+            if (missing.contains(id)) id,
+        },
+      ),
+    );
+  }
+
+  @override
+  Future<ShelfCatalog?> savedShelf() async => saved;
 
   @override
   Future<void> forgetLists() async {}

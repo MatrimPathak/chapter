@@ -31,6 +31,7 @@ import '../features/integrations/data/spotify_remote.dart';
 import '../features/integrations/domain/integration.dart';
 import '../features/library/data/lww_library_repository.dart';
 import '../features/library/domain/library_repository.dart';
+import '../features/library/presentation/library_providers.dart' show shelfAliasesProvider;
 import '../features/notes/data/lww_notes_repository.dart';
 import '../features/profile/data/account_ports.dart';
 import '../features/profile/data/lww_profile_repository.dart';
@@ -321,6 +322,7 @@ final importRunnerProvider = Provider<ImportRunner?>((ref) {
       queue: ref.read(importQueueProvider),
       catalog: ref.read(catalogRepositoryProvider),
       library: ref.read(libraryRepositoryProvider),
+      shelfIdOf: (id) => ref.read(shelfAliasesProvider)[id] ?? id,
     );
   } on Object catch (e) {
     if (kDebugMode) debugPrint('Import unavailable: $e');
