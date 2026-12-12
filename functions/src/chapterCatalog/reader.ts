@@ -57,10 +57,25 @@ export type FindingCatalog = Pick<
   "search" | "trending" | "similar" | "getWork" | "lookupIsbn"
 >;
 
-/** A book on the reader's shelves, and the edition they have. */
+/**
+ * A book on the reader's shelves, and the edition they have. A book once
+ * added by hand (`manual-…`, no saved copy) comes with its [title] and
+ * [authors] from the shelf, so it can be matched to Chapter's.
+ */
 export interface ShelfItem {
   workId: string;
   editionId?: string | null;
+  title?: string | null;
+  authors?: string[] | null;
+}
+
+/** The ISBN-13 in a hand-added book's id or its edition's (`isbn-…`). */
+function handIsbnOf({ workId, editionId }: ShelfItem): string | null {
+  const isbn = (s: string | null | undefined, prefix: string) =>
+    s?.startsWith(prefix) && /^\d{13}$/.test(s.slice(prefix.length))
+      ? s.slice(prefix.length)
+      : null;
+  return isbn(workId, "manual-") ?? isbn(editionId, "isbn-");
 }
 
 /** Chapter's details for a book on the reader's shelves, by its id there. */
@@ -108,6 +123,7 @@ type Index = {
   byId: Map<string, ChapterBook>;
   byKey: Map<string, ChapterBook>;
   match: (work: CatalogWork) => ChapterBook | undefined;
+  matchHand: (item: ShelfItem) => ChapterBook | undefined;
 };
 
 /**
@@ -218,10 +234,22 @@ export class ChapterReaderCatalog implements ReaderCatalog {
       };
     };
     const books = await Promise.all(
-      items.map(async ({ workId, editionId }) => {
+      items.map(async (item) => {
+        const { workId, editionId } = item;
         const own = index.byId.get(workId);
         if (own)
           return shelfBookOf(workOf(own), own.id, editionId, placeOf(own));
+        if (workId.startsWith("manual-")) {
+          const hand = index.matchHand(item);
+          return hand
+            ? shelfBookOf(
+                { ...workOf(hand), id: workId },
+                hand.id,
+                editionId,
+                placeOf(hand),
+              )
+            : null;
+        }
         const saved = await this.savedWork(workId);
         const match = saved && index.match(saved);
         return match
@@ -597,7 +625,17 @@ export class ChapterReaderCatalog implements ReaderCatalog {
       );
       return id ? byId.get(id) : undefined;
     };
-    return { byId, byKey, match };
+    const matchHand = (item: ShelfItem): ChapterBook | undefined => {
+      const titled = item.title
+        ? bookKeys({ title: item.title, authors: item.authors ?? [] }).flatMap(
+            (k) => byKey.get(k) ?? [],
+          )[0]
+        : undefined;
+      if (titled) return titled;
+      const isbn = handIsbnOf(item);
+      return isbn ? byIsbn.get(isbn) : undefined;
+    };
+    return { byId, byKey, match, matchHand };
   }
 
   /** By ISBN-13 or ASIN. */

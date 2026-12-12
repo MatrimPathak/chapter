@@ -184,6 +184,10 @@ enum ChapterMatch { own, missing }
 /// What Chapter's catalogue says about the books on the reader's shelves
 /// (TD-77): its details for those it has, by work id, and the ids of those
 /// it hasn't, which are hidden everywhere until it has them. Their data is
+/// What the shelf knows of a book once added by hand (`manual-…`), sent so
+/// Chapter's catalogue can match it by title and author (TD-77).
+typedef ShelfHand = ({String title, List<String> authors});
+
 /// kept. An answer from before the server said which are missing hides none.
 @immutable
 class ShelfCatalog {

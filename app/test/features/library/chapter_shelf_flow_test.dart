@@ -130,6 +130,43 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('a book once added by hand comes back once Chapter has it', (tester) async {
+    final (container, catalog) = await start(tester);
+    const hand = 'manual-9780000000002';
+    catalog.missing = {hand};
+    await tester.runAsync(
+      () => container
+          .read(libraryRepositoryProvider)
+          .add(
+            workId: hand,
+            book: const BookSummary(title: 'My Dune', authorNames: ['Frank Herbert']),
+            status: ReadingStatus.read,
+          ),
+    );
+    await settle(tester);
+    // Sent with what the shelf knows, so the server can match it.
+    final sent = catalog.shelfByHand[hand]!;
+    expect(sent.title, 'My Dune');
+    expect(sent.authors, ['Frank Herbert']);
+    final entry = container.listen(libraryEntryProvider(hand), (_, _) {});
+    await settle(tester);
+    expect(container.read(hiddenWorkIdsProvider), {hand});
+    expect(entry.read().value, isNull);
+
+    // Chapter's catalogue gets the book: it's back, with Chapter's details.
+    catalog
+      ..missing = const {}
+      ..shelf = {
+        ...catalog.shelf,
+        hand: const ShelfDetails(workId: hand, chapterId: 'c-dune', title: 'Dune'),
+      };
+    container.invalidate(shelfDetailsProvider);
+    await settle(tester);
+    expect(container.read(hiddenWorkIdsProvider), isEmpty);
+    expect(entry.read().value?.book.title, 'Dune');
+    await unmountApp(tester);
+  });
+
   testWidgets("the Library tab's search looks only through the reader's own books", (tester) async {
     final (_, catalog) = await start(tester);
     await tester.tap(find.text('Library').last);

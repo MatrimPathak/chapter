@@ -605,6 +605,24 @@ describe("ChapterReaderCatalog", () => {
     expect(await reader().shelf([])).toEqual({ books: [], missing: [] });
   });
 
+  it("matches a book once added by hand by its title and author, else its ISBN", async () => {
+    const { books, missing } = await reader().shelf([
+      { workId: "manual-a", title: "The deal", authors: ["Elle Kennedy"] },
+      { workId: `manual-${ISBN}` },
+      { workId: "manual-b", editionId: `isbn-${ISBN}`, title: "Renamed" },
+      { workId: "manual-c", title: "The Deal", authors: ["Someone Else"] },
+      { workId: "manual-d" },
+    ]);
+    expect(books.map((b) => [b.workId, b.chapterId, b.title])).toEqual([
+      ["manual-a", deal.id, "The Deal"],
+      [`manual-${ISBN}`, deal.id, "The Deal"],
+      ["manual-b", deal.id, "The Deal"],
+    ]);
+    expect(missing).toEqual(["manual-c", "manual-d"]);
+    // Nothing saved is looked up for them.
+    expect(existing.getWork).not.toHaveBeenCalled();
+  });
+
   it("brings a hidden shelf book back once Chapter has it", async () => {
     found = work({
       title: "Dune",

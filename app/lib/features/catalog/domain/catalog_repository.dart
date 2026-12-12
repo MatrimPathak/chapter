@@ -34,8 +34,12 @@ abstract interface class CatalogRepository {
   Future<Result<CoverList>> getCovers(String workId);
 
   /// Chapter's details for the [books] on the reader's shelves (work id →
-  /// edition id) that it has, and which it hasn't (TD-77).
-  Future<Result<ShelfCatalog>> shelfDetails(Map<String, String?> books);
+  /// edition id) that it has, and which it hasn't (TD-77). Books once added
+  /// by hand come [byHand] with their title and authors.
+  Future<Result<ShelfCatalog>> shelfDetails(
+    Map<String, String?> books, {
+    Map<String, ShelfHand> byHand = const {},
+  });
 
   /// The last [shelfDetails] answer saved on the device, without asking the
   /// server, so books Chapter lacks stay hidden from the first frame.

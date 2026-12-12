@@ -78,15 +78,28 @@ void main() {
       ],
       'missing': [w2],
     };
-    // A book once added by hand isn't sent: Chapter can't have it.
-    const books = {w1: 'e1', w2: null, 'manual-9780000000002': null};
-    final shelf = (await repo.shelfDetails(books)).valueOrNull!;
+    // A book once added by hand is sent with its title and authors, so the
+    // server can match it; any other id Chapter can't have.
+    const hand = 'manual-9780000000002';
+    const books = {w1: 'e1', w2: null, hand: 'isbn-9780000000002', 'odd id': null};
+    final shelf = (await repo.shelfDetails(
+      books,
+      byHand: {
+        hand: (title: 'Dune', authors: ['Frank Herbert']),
+      },
+    )).valueOrNull!;
     expect(shelf.details[w1]?.title, 'The Deal');
-    expect(shelf.missing, {w2, 'manual-9780000000002'});
+    expect(shelf.missing, {w2, 'odd id'});
     expect(remote.calls.single.$2, {
       'books': [
         {'workId': w1, 'editionId': 'e1'},
         {'workId': w2, 'editionId': null},
+        {
+          'workId': hand,
+          'editionId': 'isbn-9780000000002',
+          'title': 'Dune',
+          'authors': ['Frank Herbert'],
+        },
       ],
     });
     remote.handlers['catalogShelf'] = (_) => throw const CatalogRemoteException('unavailable');

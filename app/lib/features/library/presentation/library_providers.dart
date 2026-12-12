@@ -38,7 +38,12 @@ final shelfDetailsProvider = StreamProvider<ShelfCatalog>(
         first = false;
         yield await catalog.savedShelf().catchError((Object _) => null) ?? ShelfCatalog.unknown;
       }
-      final found = (await catalog.shelfDetails(books)).valueOrNull;
+      final byHand = <String, ShelfHand>{
+        for (final e in entries)
+          if (e.workId.startsWith('manual-'))
+            e.workId: (title: e.book.title, authors: e.book.authorNames),
+      };
+      final found = (await catalog.shelfDetails(books, byHand: byHand)).valueOrNull;
       // Offline: what was saved (or nothing hidden), until the next change.
       if (found == null) continue;
       asked = books;

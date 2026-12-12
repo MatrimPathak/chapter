@@ -134,10 +134,15 @@ class FakeCatalogRepository implements CatalogRepository {
   /// When set, shelfDetails fails with it (as if offline).
   Failure? shelfFailure;
   int shelfCalls = 0;
+  Map<String, ShelfHand> shelfByHand = const {};
 
   @override
-  Future<Result<ShelfCatalog>> shelfDetails(Map<String, String?> books) async {
+  Future<Result<ShelfCatalog>> shelfDetails(
+    Map<String, String?> books, {
+    Map<String, ShelfHand> byHand = const {},
+  }) async {
     shelfCalls++;
+    shelfByHand = byHand;
     final f = shelfFailure;
     if (f != null) return Result.err(f);
     return Result.ok(

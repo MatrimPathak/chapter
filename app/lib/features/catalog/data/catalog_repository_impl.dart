@@ -184,19 +184,26 @@ class CatalogRepositoryImpl implements CatalogRepository {
   static const shelfChunk = 300;
 
   /// A work id the server takes: Chapter's and the existing catalogue's are
-  /// UUIDs. Others (books once added by hand) Chapter can't have.
+  /// UUIDs; a book once added by hand is `manual-…`, sent with its title and
+  /// authors so the server can match it to Chapter's. Others Chapter can't
+  /// have.
   static final _catalogId = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   );
+  static final _handId = RegExp(r'^manual-[A-Za-z0-9-]{1,64}$');
 
   @override
-  Future<Result<ShelfCatalog>> shelfDetails(Map<String, String?> books) async {
+  Future<Result<ShelfCatalog>> shelfDetails(
+    Map<String, String?> books, {
+    Map<String, ShelfHand> byHand = const {},
+  }) async {
     final details = <String, ShelfDetails>{};
     final missing = <String>{};
-    final all = books.entries.where((b) => _catalogId.hasMatch(b.key)).toList();
+    bool sent(String id) => _catalogId.hasMatch(id) || _handId.hasMatch(id);
+    final all = books.entries.where((b) => sent(b.key)).toList();
     final others = {
       for (final id in books.keys)
-        if (!_catalogId.hasMatch(id)) id,
+        if (!sent(id)) id,
     };
     // An older server doesn't say which are missing: then nothing is hidden.
     var says = all.isEmpty;
@@ -205,7 +212,15 @@ class CatalogRepositoryImpl implements CatalogRepository {
         'catalogShelf',
         {
           'books': [
-            for (final b in all.skip(i).take(shelfChunk)) {'workId': b.key, 'editionId': b.value},
+            for (final b in all.skip(i).take(shelfChunk))
+              {
+                'workId': b.key,
+                'editionId': b.value,
+                if (byHand[b.key] case (:final title, :final authors)) ...{
+                  'title': title,
+                  'authors': authors,
+                },
+              },
           ],
         },
         _shelfOf,

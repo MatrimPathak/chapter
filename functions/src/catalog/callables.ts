@@ -164,8 +164,15 @@ const ShelfInput = z.object({
   books: z
     .array(
       z.object({
-        workId: internalId,
+        // Chapter's or the existing catalogue's id, or a book once added by
+        // hand (`manual-<ISBN or id>`), which comes with its title and authors.
+        workId: z.union([
+          internalId,
+          z.string().regex(/^manual-[A-Za-z0-9-]{1,64}$/),
+        ]),
         editionId: z.string().max(128).nullish(),
+        title: z.string().max(500).nullish(),
+        authors: z.array(z.string().max(200)).max(20).nullish(),
       }),
     )
     .max(300),
