@@ -8,6 +8,8 @@ import {
   spotifyNowPlaying,
   spotifyOAuthCallback,
   spotifyPlay,
+  spotifySeek,
+  spotifySkip,
 } from "./callables";
 import { SpotifyService, type LinkOutcome } from "./service";
 import type { SpotifyLink, SpotifyLinkState, SpotifyStore } from "./store";
@@ -363,8 +365,10 @@ describe("now playing", () => {
         status: 200,
         json: {
           is_playing: false,
+          progress_ms: 61000,
           item: {
             name: "Song",
+            duration_ms: 200000,
             artists: [{ name: "A" }, { name: "B" }],
             album: {
               name: "Album",
@@ -386,6 +390,9 @@ describe("now playing", () => {
         imageUrl: "https://i.test/large",
         url: "https://open.spotify.com/track/1",
         isPlaying: false,
+        kind: "track",
+        progressMs: 61000,
+        durationMs: 200000,
       },
       isPlaying: false,
     });
@@ -400,6 +407,7 @@ describe("now playing", () => {
           currently_playing_type: "episode",
           item: {
             name: "Episode 1",
+            type: "episode",
             show: { name: "A Show" },
             images: [{ url: "https://i.test/episode", width: 640 }],
             external_urls: { spotify: "https://open.spotify.com/episode/1" },
@@ -416,6 +424,10 @@ describe("now playing", () => {
       imageUrl: "https://i.test/episode",
       url: "https://open.spotify.com/episode/1",
       isPlaying: true,
+      kind: "episode",
+      // Without them, there is no progress to show.
+      progressMs: null,
+      durationMs: null,
     });
   });
 
@@ -442,6 +454,7 @@ describe("now playing", () => {
       artists: ["Dracula"],
       imageUrl: "https://i.test/book",
       isPlaying: true,
+      kind: "chapter",
     });
   });
 
@@ -527,6 +540,36 @@ describe("playback", () => {
     await expect(service.pause("u1")).resolves.toBeUndefined();
   });
 
+  it.each(["next", "previous"] as const)("skips to the %s item", async (d) => {
+    responses = [{ status: 204, json: null }];
+    await service.skip("u1", d);
+    expect(sent[0]?.method).toBe("POST");
+    expect(sent[0]?.url).toBe(`https://api.spotify.com/v1/me/player/${d}`);
+  });
+
+  it("seeks to a whole, non-negative position", async () => {
+    responses = [
+      { status: 204, json: null },
+      { status: 204, json: null },
+    ];
+    await service.seek("u1", 61500.4);
+    await service.seek("u1", -20);
+    expect(sent[0]?.method).toBe("PUT");
+    expect(sent[0]?.url).toBe(
+      "https://api.spotify.com/v1/me/player/seek?position_ms=61500",
+    );
+    expect(sent[1]?.url).toContain("position_ms=0");
+  });
+
+  it("explains a skip with no device to play on", async () => {
+    responses = [
+      { status: 404, json: { error: { reason: "NO_ACTIVE_DEVICE" } } },
+    ];
+    await expect(service.skip("u1", "next")).rejects.toMatchObject({
+      reason: "no-device",
+    });
+  });
+
   it("follows Spotify's pages until there are no more", async () => {
     responses = [
       {
@@ -595,6 +638,21 @@ describe("callables", () => {
       data: { playlistId: "../../me" },
     } as unknown as PlayRequest;
     await expect(spotifyPlay.run(request)).rejects.toMatchObject({
+      code: "invalid-argument",
+    });
+  });
+
+  it.each([
+    ["skip", { direction: "sideways" }],
+    ["seek", { positionMs: -1 }],
+    ["seek", { positionMs: 1.5 }],
+    ["seek", {}],
+  ])("rejects a %s with %j before doing anything", async (name, data) => {
+    const callable = name === "skip" ? spotifySkip : spotifySeek;
+    const request = { auth: { uid: "u1" }, data } as unknown as Parameters<
+      typeof callable.run
+    >[0];
+    await expect(callable.run(request)).rejects.toMatchObject({
       code: "invalid-argument",
     });
   });

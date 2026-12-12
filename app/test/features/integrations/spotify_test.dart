@@ -13,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/test_app.dart' show blankPng;
+
 const _track = SpotifyTrack(
   title: 'Gymnopédie No.1',
   artists: ['Erik Satie'],
@@ -38,6 +40,10 @@ class _FakeRemote implements SpotifyRemote {
   final played = <String?>[];
 
   Duration statusDelay = Duration.zero;
+
+  /// How long Play and Pause take to answer, as the callable and Spotify do.
+  Duration commandDelay = Duration.zero;
+  final commands = <String>[];
 
   @override
   Future<SpotifyStatus> status() async {
@@ -73,21 +79,37 @@ class _FakeRemote implements SpotifyRemote {
   @override
   Future<List<SpotifyPlaylist>> playlists() async => lists;
 
-  void _command() {
+  Future<void> _command(String name) async {
+    commands.add(name);
+    if (commandDelay > Duration.zero) await Future<void>.delayed(commandDelay);
     final failure = commandFailure;
     if (failure != null) throw SpotifyException(failure);
   }
 
   @override
   Future<void> play({String? playlistId}) async {
-    _command();
+    await _command('play');
     played.add(playlistId);
   }
 
   @override
   Future<void> pause() async {
-    _command();
+    await _command('pause');
     pauseCalls++;
+  }
+
+  @override
+  Future<void> next() => _command('next');
+
+  @override
+  Future<void> previous() => _command('previous');
+
+  final seeks = <Duration>[];
+
+  @override
+  Future<void> seek(Duration position) async {
+    await _command('seek');
+    seeks.add(position);
   }
 }
 
@@ -127,18 +149,22 @@ Future<void> _pump(
   CoverSchemeLoader? artworkLoader,
 }) async {
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        spotifyRemoteProvider.overrideWithValue(remote),
-        linkOpenerProvider.overrideWithValue(opener ?? _FakeOpener()),
-        currentUserIdProvider.overrideWithValue(uid),
-        coverSchemeLoaderProvider.overrideWithValue(artworkLoader ?? (_, _) async => null),
-      ],
-      child: MaterialApp(
-        theme: ChapterTheme.light(),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: Center(child: child)),
+    // No network in tests: artwork is a blank picture.
+    ChapterImages(
+      imageFor: (_) => MemoryImage(blankPng),
+      child: ProviderScope(
+        overrides: [
+          spotifyRemoteProvider.overrideWithValue(remote),
+          linkOpenerProvider.overrideWithValue(opener ?? _FakeOpener()),
+          currentUserIdProvider.overrideWithValue(uid),
+          coverSchemeLoaderProvider.overrideWithValue(artworkLoader ?? (_, _) async => null),
+        ],
+        child: MaterialApp(
+          theme: ChapterTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: Center(child: child)),
+        ),
       ),
     ),
   );
@@ -609,6 +635,411 @@ void main() {
       await _finish(tester);
     });
 
+    group('progress', () {
+      const quarter = SpotifyTrack(
+        title: 'Song',
+        artists: ['A'],
+        isPlaying: true,
+        position: Duration(seconds: 50),
+        length: Duration(seconds: 200),
+      );
+      double fill(WidgetTester tester) => tester
+          .widget<FractionallySizedBox>(find.byKey(const Key('spotify-progress')))
+          .widthFactor!;
+
+      testWidgets('fills the whole card, from the start, to where the track is', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = quarter;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(fill(tester), closeTo(0.25, 0.001));
+        final card = tester.getRect(find.byKey(const Key('spotify-card')));
+        final full = tester.getRect(
+          find.ancestor(
+            of: find.byKey(const Key('spotify-progress')),
+            matching: find.byType(Positioned),
+          ),
+        );
+        expect(full.height, closeTo(card.height, 2));
+        expect(full.width, closeTo(card.width, 2));
+        await _finish(tester);
+      });
+
+      testWidgets('moves on while playing, and stops when paused', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = quarter;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.pump(); // The fill starts on its first frame.
+        await tester.pump(const Duration(seconds: 10));
+        expect(fill(tester), closeTo(0.30, 0.001));
+        await tester.tap(find.byKey(const Key('spotify-toggle')));
+        await tester.pump();
+        // Spotify, asked again after the pause, says where it stopped.
+        remote.track = const SpotifyTrack(
+          title: 'Song',
+          artists: ['A'],
+          isPlaying: false,
+          position: Duration(seconds: 60),
+          length: Duration(seconds: 200),
+        );
+        await tester.pump(const Duration(seconds: 4));
+        expect(remote.nowPlayingCalls, 2);
+        expect(fill(tester), closeTo(0.30, 0.001));
+        await tester.pump(const Duration(seconds: 4));
+        expect(fill(tester), closeTo(0.30, 0.001));
+        await _finish(tester);
+      });
+
+      testWidgets('stays put for a paused track', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = quarter.withPlaying(false);
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.pump(const Duration(seconds: 10));
+        expect(fill(tester), closeTo(0.25, 0.001));
+        await _finish(tester);
+      });
+
+      testWidgets('has no fill without a position or length', (tester) async {
+        final remote = _FakeRemote()..current = linked; // _track has neither
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(find.text('Gymnopédie No.1'), findsOneWidget);
+        expect(find.byKey(const Key('spotify-progress')), findsNothing);
+        await _finish(tester);
+      });
+
+      testWidgets('looks for the next track soon after this one ends', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = const SpotifyTrack(
+            title: 'Song',
+            artists: ['A'],
+            isPlaying: true,
+            position: Duration(seconds: 195),
+            length: Duration(seconds: 200),
+          );
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(remote.nowPlayingCalls, 1);
+        await tester.pump(const Duration(seconds: 6));
+        expect(remote.nowPlayingCalls, 2);
+        await _finish(tester);
+      });
+    });
+
+    group('play and pause', () {
+      testWidgets('changes the button before Spotify answers', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..commandDelay = const Duration(seconds: 2);
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.tap(find.byKey(const Key('spotify-toggle')));
+        await tester.pump();
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        expect(remote.pauseCalls, 0);
+        await tester.pump(const Duration(seconds: 2));
+        expect(remote.pauseCalls, 1);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        await _finish(tester);
+      });
+
+      testWidgets('Spotify ends up doing the last tap', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..commandDelay = const Duration(seconds: 2);
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        for (var i = 0; i < 3; i++) {
+          await tester.tap(find.byKey(const Key('spotify-toggle')));
+          await tester.pump();
+        }
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 2));
+        // Pause is sent at once. The Play and Pause tapped while it was on its
+        // way cancel out, so nothing more is sent.
+        expect(remote.commands, ['pause']);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        await _finish(tester);
+      });
+
+      testWidgets('a tap during the send is sent after it', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..commandDelay = const Duration(seconds: 2);
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.tap(find.byKey(const Key('spotify-toggle')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('spotify-toggle')));
+        await tester.pump();
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 2));
+        expect(remote.commands, ['pause', 'play']);
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        await _finish(tester);
+      });
+
+      testWidgets("a poll that hasn't caught up doesn't undo the tap", (tester) async {
+        // Spotify keeps saying it's playing after the pause.
+        final remote = _FakeRemote()..current = linked;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.tap(find.byKey(const Key('spotify-toggle')));
+        await tester.pump();
+        await tester.pump(SpotifyNowPlayingCard.afterCommand);
+        await tester.pump();
+        expect(remote.nowPlayingCalls, 2);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        // Once the hold is over, what Spotify says is shown again.
+        await tester.pump(SpotifyNowPlayingCard.pollInterval);
+        await tester.pump();
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        await _finish(tester);
+      });
+
+      testWidgets('a failure puts the button back after a slow answer', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..commandDelay = const Duration(seconds: 2)
+          ..commandFailure = SpotifyFailure.other;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.tap(find.byKey(const Key('spotify-toggle')));
+        await tester.pump();
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        expect(find.text('Spotify couldn’t do that. Try again.'), findsOneWidget);
+        await _finish(tester);
+      });
+    });
+
+    group('layout and controls', () {
+      const episode = SpotifyTrack(
+        title: 'Episode 1',
+        artists: ['A Show'],
+        isPlaying: true,
+        kind: SpotifyItemKind.episode,
+        imageUrl: 'https://i.test/episode',
+        position: Duration(seconds: 100),
+        length: Duration(seconds: 1000),
+      );
+      double fill(WidgetTester tester) => tester
+          .widget<FractionallySizedBox>(find.byKey(const Key('spotify-progress')))
+          .widthFactor!;
+
+      testWidgets('the artwork, blurred, sits behind the card', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = episode;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(find.byKey(const Key('spotify-backdrop')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('spotify-backdrop')),
+            matching: find.byType(ImageFiltered),
+          ),
+          findsOneWidget,
+        );
+        await _finish(tester);
+      });
+
+      testWidgets('no artwork, no backdrop', (tester) async {
+        final remote = _FakeRemote()..current = linked; // _track has no artwork
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(find.byKey(const Key('spotify-backdrop')), findsNothing);
+        expect(find.byKey(const Key('spotify-card')), findsOneWidget);
+        await _finish(tester);
+      });
+
+      testWidgets('Play/Pause is a rounded square', (tester) async {
+        final remote = _FakeRemote()..current = linked;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        final button = tester.widget<IconButton>(find.byKey(const Key('spotify-toggle')));
+        final shape = button.style!.shape!.resolve({})! as RoundedRectangleBorder;
+        expect(shape.borderRadius, BorderRadius.circular(ChapterRadius.md));
+        final size = tester.getSize(find.byKey(const Key('spotify-toggle')));
+        expect(size.width, size.height);
+        await _finish(tester);
+      });
+
+      testWidgets('Choose a playlist sits below the card, outside it', (tester) async {
+        final remote = _FakeRemote()..current = linked;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        final card = tester.getRect(find.byKey(const Key('spotify-card')));
+        final choose = tester.getRect(find.byKey(const Key('spotify-choose-playlist')));
+        expect(choose.top, greaterThanOrEqualTo(card.bottom));
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('spotify-card')),
+            matching: find.byKey(const Key('spotify-choose-playlist')),
+          ),
+          findsNothing,
+        );
+        expect(find.text('Choose a playlist'), findsOneWidget);
+        await _finish(tester);
+      });
+
+      testWidgets('the controls share the row with the artwork and titles', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = episode;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        final track = tester.getRect(find.byKey(const Key('spotify-track')));
+        final card = tester.getRect(find.byKey(const Key('spotify-card')));
+        for (final key in ['spotify-back', 'spotify-toggle', 'spotify-forward']) {
+          final button = tester.getRect(find.byKey(Key(key)));
+          expect(button.left, greaterThanOrEqualTo(track.right), reason: key);
+          expect(button.center.dy, closeTo(track.center.dy, 1), reason: key);
+        }
+        // No taller than its one row and the padding.
+        expect(card.height, lessThanOrEqualTo(track.height + 2 * ChapterSpacing.sm + 2));
+        await _finish(tester);
+      });
+
+      testWidgets('a song has Previous and Next', (tester) async {
+        final remote = _FakeRemote()..current = linked;
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(find.byKey(const Key('spotify-back')), findsNothing);
+        await tester.tap(find.byKey(const Key('spotify-next')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('spotify-previous')));
+        await tester.pump();
+        expect(remote.commands, ['next', 'previous']);
+        // The new track shows once Spotify has caught up.
+        await tester.pump(SpotifyNowPlayingCard.afterCommand);
+        expect(remote.nowPlayingCalls, 2);
+        await _finish(tester);
+      });
+
+      testWidgets('Next starts the fill again at once', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = episode.withPlaying(false);
+        // A song with a length, so there is a fill.
+        remote.track = const SpotifyTrack(
+          title: 'Song',
+          artists: ['A'],
+          isPlaying: false,
+          position: Duration(seconds: 100),
+          length: Duration(seconds: 200),
+        );
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(fill(tester), closeTo(0.5, 0.001));
+        await tester.tap(find.byKey(const Key('spotify-next')));
+        await tester.pump();
+        expect(fill(tester), 0);
+        await _finish(tester);
+      });
+
+      for (final kind in [SpotifyItemKind.episode, SpotifyItemKind.chapter]) {
+        testWidgets('a $kind jumps 15 seconds, and the fill moves at once', (tester) async {
+          final remote = _FakeRemote()
+            ..current = linked
+            ..track = SpotifyTrack(
+              title: 'Part',
+              artists: const ['A'],
+              isPlaying: false,
+              kind: kind,
+              position: const Duration(seconds: 100),
+              length: const Duration(seconds: 1000),
+            );
+          await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+          expect(find.byKey(const Key('spotify-next')), findsNothing);
+          await tester.tap(find.byKey(const Key('spotify-forward')));
+          await tester.pump();
+          expect(fill(tester), closeTo(0.115, 0.001));
+          expect(remote.seeks.last, const Duration(seconds: 115));
+          await tester.tap(find.byKey(const Key('spotify-back')));
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('spotify-back')));
+          await tester.pump();
+          expect(remote.seeks, const [
+            Duration(seconds: 115),
+            Duration(seconds: 100),
+            Duration(seconds: 85),
+          ]);
+          // Spotify, asked again too soon, still says 100 s: the fill stays put.
+          await tester.pump(SpotifyNowPlayingCard.afterCommand);
+          await tester.pump();
+          expect(remote.nowPlayingCalls, 2);
+          expect(fill(tester), closeTo(0.085, 0.001));
+          await _finish(tester);
+        });
+      }
+
+      testWidgets('Back stops at the start, Forward at the end', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = const SpotifyTrack(
+            title: 'Part',
+            artists: ['A'],
+            isPlaying: false,
+            kind: SpotifyItemKind.episode,
+            position: Duration(seconds: 5),
+            length: Duration(seconds: 20),
+          );
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        await tester.tap(find.byKey(const Key('spotify-back')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('spotify-forward')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('spotify-forward')));
+        await tester.pump();
+        expect(remote.seeks, const [Duration.zero, Duration(seconds: 15), Duration(seconds: 20)]);
+        await _finish(tester);
+      });
+
+      testWidgets('a failed jump goes back to where Spotify is', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = episode.withPlaying(false);
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        remote.commandFailure = SpotifyFailure.other;
+        await tester.tap(find.byKey(const Key('spotify-forward')));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Spotify couldn’t do that. Try again.'), findsOneWidget);
+        expect(fill(tester), closeTo(0.1, 0.001));
+        await _finish(tester);
+      });
+
+      testWidgets('an episode without a length skips instead', (tester) async {
+        final remote = _FakeRemote()
+          ..current = linked
+          ..track = const SpotifyTrack(
+            title: 'Part',
+            artists: ['A'],
+            isPlaying: true,
+            kind: SpotifyItemKind.episode,
+          );
+        await _pump(tester, const SpotifyNowPlayingCard(), remote: remote);
+        expect(find.byKey(const Key('spotify-next')), findsOneWidget);
+        expect(find.byKey(const Key('spotify-forward')), findsNothing);
+        await _finish(tester);
+      });
+
+      for (final track in [_track, episode]) {
+        testWidgets('${track.kind} fits a narrow phone at 2x text', (tester) async {
+          tester.view
+            ..physicalSize = const Size(320, 640)
+            ..devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final remote = _FakeRemote()
+            ..current = linked
+            ..track = track.withPlaying(false);
+          await _pump(
+            tester,
+            const SingleChildScrollView(child: SpotifyNowPlayingCard()),
+            remote: remote,
+          );
+          expect(tester.takeException(), isNull);
+          await _finish(tester);
+        });
+      }
+    });
+
     testWidgets('the empty card fits a narrow phone at 2x text', (tester) async {
       tester.view
         ..physicalSize = const Size(320, 640)
@@ -676,7 +1107,37 @@ void main() {
           'url': null,
         },
       };
-      expect((await remote.nowPlaying()).track?.title, 'Song');
+      final song = (await remote.nowPlaying()).track!;
+      expect(song.title, 'Song');
+      // A server older than the app sends no position or length.
+      expect(song.progress, isNull);
+      fake.response = {
+        'track': {
+          'title': 'Song',
+          'artists': <Object?>['A'],
+          'isPlaying': true,
+          'progressMs': 30000,
+          'durationMs': 120000,
+        },
+      };
+      final timed = (await remote.nowPlaying()).track!;
+      expect(timed.position, const Duration(seconds: 30));
+      expect(timed.length, const Duration(minutes: 2));
+      expect(timed.progress, 0.25);
+      expect(timed.withPlaying(false).progress, 0.25);
+      // A server older than the app says nothing of the kind: a song.
+      expect(timed.kind, SpotifyItemKind.track);
+      fake.response = {
+        'track': {
+          'title': 'Chapter 1',
+          'artists': <Object?>['Dracula'],
+          'isPlaying': true,
+          'kind': 'chapter',
+        },
+      };
+      final chapter = (await remote.nowPlaying()).track!;
+      expect(chapter.kind, SpotifyItemKind.chapter);
+      expect(chapter.withPlaying(false).kind, SpotifyItemKind.chapter);
       // A server older than the app sends only the track.
       fake.response = {'track': null};
       final nothing = await remote.nowPlaying();
@@ -684,6 +1145,19 @@ void main() {
       expect(nothing.isPlaying, isFalse);
       fake.response = {'track': null, 'isPlaying': true};
       expect((await remote.nowPlaying()).isPlaying, isTrue);
+    });
+
+    test('skips and seeks', () async {
+      fake.response = {'ok': true};
+      await remote.next();
+      expect(fake.name, 'spotifySkip');
+      expect(fake.data, {'direction': 'next'});
+      await remote.previous();
+      expect(fake.name, 'spotifySkip');
+      expect(fake.data, {'direction': 'previous'});
+      await remote.seek(const Duration(seconds: 75));
+      expect(fake.name, 'spotifySeek');
+      expect(fake.data, {'positionMs': 75000});
     });
 
     test('omits the playlist when resuming', () async {

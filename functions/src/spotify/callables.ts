@@ -106,6 +106,17 @@ const PlayInput = z.object({
     .optional(),
 });
 
+const SkipInput = z.object({ direction: z.enum(["next", "previous"]) });
+
+/** Up to a day in: longer than any podcast or audiobook chapter. */
+const SeekInput = z.object({
+  positionMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60 * 60 * 1000),
+});
+
 export const spotifyStatus = onCall(options, (request) =>
   handle(request, (uid) => spotify().status(uid)),
 );
@@ -142,6 +153,22 @@ export const spotifyPlay = onCall(options, (request) =>
 export const spotifyPause = onCall(options, (request) =>
   handle(request, async (uid) => {
     await spotify().pause(uid);
+    return { ok: true };
+  }),
+);
+
+export const spotifySkip = onCall(options, (request) =>
+  handle(request, async (uid) => {
+    const { direction } = parseInput(SkipInput, request.data);
+    await spotify().skip(uid, direction);
+    return { ok: true };
+  }),
+);
+
+export const spotifySeek = onCall(options, (request) =>
+  handle(request, async (uid) => {
+    const { positionMs } = parseInput(SeekInput, request.data);
+    await spotify().seek(uid, positionMs);
     return { ok: true };
   }),
 );

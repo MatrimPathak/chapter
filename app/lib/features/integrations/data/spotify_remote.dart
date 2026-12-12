@@ -14,6 +14,11 @@ abstract interface class SpotifyRemote {
   /// Starts [playlistId], or resumes what was playing when it is `null`.
   Future<void> play({String? playlistId});
   Future<void> pause();
+  Future<void> next();
+  Future<void> previous();
+
+  /// Moves to [position] in what's playing.
+  Future<void> seek(Duration position);
 }
 
 class CallableSpotifyRemote implements SpotifyRemote {
@@ -62,4 +67,14 @@ class CallableSpotifyRemote implements SpotifyRemote {
 
   @override
   Future<void> pause() => _call('spotifyPause');
+
+  @override
+  Future<void> next() => _call('spotifySkip', {'direction': 'next'});
+
+  @override
+  Future<void> previous() => _call('spotifySkip', {'direction': 'previous'});
+
+  @override
+  Future<void> seek(Duration position) =>
+      _call('spotifySeek', {'positionMs': position.inMilliseconds});
 }

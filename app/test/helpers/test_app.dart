@@ -40,7 +40,7 @@ Future<FakeAuthRepository> pumpChapterApp(
   await tester.pumpWidget(
     // No network or disk cache in tests: covers and photos are a blank picture.
     ChapterImages(
-      imageFor: (_) => MemoryImage(_blankPng),
+      imageFor: (_) => MemoryImage(blankPng),
       child: ProviderScope(
         retry: (retryCount, error) => null,
         overrides: [
@@ -90,8 +90,8 @@ Future<void> unmountApp(WidgetTester tester) async {
   await settle(tester);
 }
 
-/// A 1×1 transparent PNG.
-final _blankPng = Uint8List.fromList(const [
+/// A 1×1 transparent PNG, for covers and artwork in tests without the network.
+final blankPng = Uint8List.fromList(const [
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, //
   0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
   0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
