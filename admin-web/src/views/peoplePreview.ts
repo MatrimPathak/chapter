@@ -44,6 +44,10 @@ export interface AuthorPreviewData {
 export interface SeriesPreviewEntry extends PreviewBook {
   /** "1", "2.5" or a label such as "0.5"; empty for none. */
   label: string;
+  /** Its number in the series, for the reading order; null for none. */
+  position?: number | null;
+  /** On a part: which. */
+  partNumber?: number | null;
   isPrimary: boolean;
   /** When it's also published in parts: those, in order. */
   parts?: SeriesPreviewEntry[];
@@ -51,6 +55,8 @@ export interface SeriesPreviewEntry extends PreviewBook {
   inParts?: boolean;
   /** Either version can be had. */
   both?: boolean;
+  /** The titles of the books that hold this one, for "In Find Me". */
+  collectedIn?: string[];
 }
 
 /** The book's pages, else its parts' when all are known. */
@@ -183,10 +189,26 @@ export function seriesFacts(d: SeriesPreviewData, year: number) {
     .sort((a, b) => a - b);
   const pages = books.map(pagesIn);
   const allPages = pages.length > 0 && pages.every((p) => p !== null);
+  // As in the app: novellas and extras with a number go in the reading
+  // order at it (a 1.5 between 1 and 2) and count as books of the series.
+  const numbered = (e: SeriesPreviewEntry) => (e.position ?? -1) >= 0;
+  const extras = main.length > 0 ? d.entries.filter((e) => !e.isPrimary) : [];
+  const placed = extras.filter(numbered);
+  const order = [...books, ...placed];
+  if (placed.length > 0) {
+    const at = new Map(order.map((e, i) => [e, i]));
+    order.sort((a, b) => {
+      const pa = a.position ?? null;
+      const pb = b.position ?? null;
+      const c = pa !== null && pb !== null ? pa - pb : 0;
+      return c !== 0 ? c : at.get(a)! - at.get(b)!;
+    });
+  }
   return {
     main: books,
-    extras: main.length > 0 ? d.entries.filter((e) => !e.isPrimary) : [],
-    count: d.primaryCount > 0 ? d.primaryCount : books.length,
+    order,
+    extras: extras.filter((e) => !numbered(e)),
+    count: (d.primaryCount > 0 ? d.primaryCount : books.length) + placed.length,
     author,
     years: yearSpan(years),
     totalPages: allPages
@@ -263,7 +285,7 @@ function seriesPage(
         h("h2", { class: "pp-heading pp-heading-flush" }, "Reading order"),
         h("p", { class: "pp-small" }, booksLabel),
       ),
-      f.main.flatMap((e) => versions(e, year)),
+      f.order.flatMap((e) => versions(e, year)),
       f.extras.length > 0 && [
         h(
           "h2",
@@ -320,6 +342,11 @@ function versions(e: SeriesPreviewEntry, year: number): HTMLElement[] {
   ];
 }
 
+/** "In Find Me", for a book another holds; null for none. */
+export function inLine(titles: string[] | undefined): string | null {
+  return titles && titles.length > 0 ? `In ${titles.join(", ")}` : null;
+}
+
 function seriesBook(e: SeriesPreviewEntry, year: number): HTMLElement {
   const coming = e.year !== null && e.year > year;
   const facts = [
@@ -333,9 +360,19 @@ function seriesBook(e: SeriesPreviewEntry, year: number): HTMLElement {
     h(
       "div",
       { class: "pp-tile-text" },
-      e.label && h("span", { class: "pp-book-number" }, `Book ${e.label}`),
+      e.label &&
+        h(
+          "span",
+          { class: "pp-book-number" },
+          // A novella says so beside its number, as in the app.
+          e.isPrimary || e.partNumber
+            ? `Book ${e.label}`
+            : `Book ${e.label} · Novella or extra`,
+        ),
       h("span", { class: "pp-tile-title pp-tile-title-sans" }, e.title),
       facts.length > 0 && h("span", { class: "pp-small" }, facts.join(" · ")),
+      inLine(e.collectedIn) &&
+        h("span", { class: "pp-small" }, inLine(e.collectedIn)),
       coming &&
         h(
           "div",

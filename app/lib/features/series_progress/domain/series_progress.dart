@@ -214,17 +214,27 @@ class SeriesProgress {
 
   /// Matches the reader's books to [series]' main books, by catalog id and
   /// then by series position. A book and its parts are one: read when the
-  /// single volume or every part is. `null` when the series has no numbered books or
-  /// none of them are in the library.
+  /// single volume or every part is. A book that collects others (Find Me,
+  /// holding 4.5 and 5.5) stands for each of them in its own place, and isn't
+  /// a book of its own on the bar. [aliases]: the shelf's id for a book by
+  /// its id in Chapter's catalogue, when the shelf has it under another.
+  /// `null` when the series has no numbered books or none of them are in the
+  /// library.
   static SeriesProgress? from(
     CatalogSeries series,
     Iterable<SeriesShelfBook> mine, {
     int? asOfYear,
+    Map<String, String> aliases = const {},
   }) {
+    final collections = {for (final e in series.entries) ...e.collectedIn};
     // A prequel numbered 0 counts when the catalog calls it a main book.
     final main = seriesTitles(series.entries, shelf: {for (final b in mine) b.workId})
         .where(
-          (t) => t.single.position != null && t.single.position! >= 0 && t.single.partOf == null,
+          (t) =>
+              t.single.position != null &&
+              t.single.position! >= 0 &&
+              t.single.partOf == null &&
+              !t.single.ids.any(collections.contains),
         )
         .toList();
     // In reading order; books at one number keep the catalog's order.
@@ -252,15 +262,26 @@ class SeriesProgress {
         _keepBest(byPosition, p.round(), b);
       }
     }
+    // Each collection's books in this series, in reading order.
+    final collected = <String, List<num>>{};
+    for (final (:position, :title, partsOnly: _) in grouped) {
+      for (final c in title.single.collectedIn) {
+        (collected[c] ??= []).add(position);
+      }
+    }
     final books = <SeriesBook>[];
     for (final (:position, title: t, :partsOnly) in grouped) {
       final e = t.single;
       // Both a copy with this exact id and one at this position may exist:
       // the further along wins. Parts listed as main books have no single
       // volume in the catalog, but the reader may have one at that number.
+      // A copy of a book that collects this one counts too.
       final candidates = [
         if (!partsOnly) ?byWork[e.work.id],
         if (position is int) ?byPosition[position],
+        for (final c in e.collectedIn)
+          if (byWork[aliases[c] ?? c] ?? byWork[c] case final copy?)
+            _throughCollection(copy, e, collected[c]!.indexOf(position), collected[c]!.length),
       ];
       final mineHere = candidates.isEmpty
           ? null
@@ -337,6 +358,39 @@ class SeriesProgress {
       ));
     }
     return out;
+  }
+
+  /// The reader's [copy] of a book that collects [e], as a copy of [e]: the
+  /// [index]th of the [count] books it collects in this series. Read or in
+  /// the library as the copy is; being read, its books fill in turn by its
+  /// progress (the first, when its progress isn't known).
+  static SeriesShelfBook _throughCollection(
+    SeriesShelfBook copy,
+    SeriesEntry e,
+    int index,
+    int count,
+  ) {
+    var state = copy.state;
+    double? progress;
+    final p = copy.progress;
+    if (state == SeriesBookState.reading) {
+      final fill = p == null ? (index == 0 ? 0.5 : 0.0) : p * count - index;
+      if (fill >= 1) {
+        state = SeriesBookState.read;
+      } else if (fill > 0) {
+        progress = p == null ? null : fill;
+      } else {
+        state = SeriesBookState.inLibrary;
+      }
+    }
+    return SeriesShelfBook(
+      workId: e.work.id ?? copy.workId,
+      seriesId: copy.seriesId,
+      position: e.position,
+      state: state,
+      progress: progress,
+      releaseYear: copy.releaseYear,
+    );
   }
 
   /// [title] before its colon, without a trailing "Part 2": what the parts of

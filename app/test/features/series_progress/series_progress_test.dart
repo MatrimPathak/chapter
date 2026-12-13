@@ -533,4 +533,89 @@ void main() {
       expect([for (final x in p.books.single.pieces) x.state], [read, none]);
     });
   });
+
+  group('a book that collects others (Find Me holds 4.5 and 5.5)', () {
+    SeriesEntry novella(String id, double at, {List<String> collectedIn = const ['find']}) =>
+        SeriesEntry(
+          work: WorkSummary(
+            id: id,
+            ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: id),
+            title: id,
+          ),
+          position: at,
+          chapterId: id,
+          collectedIn: collectedIn,
+        );
+    CatalogSeries shatter({double? findAt}) => CatalogSeries(
+      id: 's',
+      name: 'Shatter Me',
+      entries: [
+        for (var n = 4; n <= 6; n++) book(n),
+        novella('shadow', 4.5),
+        novella('reveal', 5.5),
+        SeriesEntry(
+          work: const WorkSummary(
+            id: 'find',
+            ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: 'find'),
+            title: 'Find Me',
+          ),
+          position: findAt,
+          chapterId: 'find',
+        ),
+      ],
+    );
+    SeriesBook at(SeriesProgress p, num position) =>
+        p.books.firstWhere((b) => b.position == position);
+
+    test('read: fills each of its books in its own place', () {
+      final p = SeriesProgress.from(shatter(), [mine('w4', read), mine('find', read)])!;
+      expect(p.books.map((b) => b.position), [4, 4.5, 5, 5.5, 6]);
+      expect(at(p, 4.5).state, read);
+      expect(at(p, 5.5).state, read);
+      expect(at(p, 4.5).workKey, 'id:shadow');
+      expect(at(p, 5).state, SeriesBookState.notInLibrary);
+    });
+
+    test('on the shelf: each of its books is in the library', () {
+      final p = SeriesProgress.from(shatter(), [mine('find', owned)])!;
+      expect(at(p, 4.5).state, owned);
+      expect(at(p, 5.5).state, owned);
+    });
+
+    test('being read: its books fill in turn by its progress', () {
+      final p = SeriesProgress.from(shatter(), [mine('find', reading, progress: 0.75)])!;
+      expect(at(p, 4.5).state, read);
+      expect(at(p, 5.5).state, reading);
+      expect(at(p, 5.5).progress, closeTo(0.5, 1e-9));
+      final early = SeriesProgress.from(shatter(), [mine('find', reading, progress: 0.2)])!;
+      expect(early.books.where((b) => b.state == reading).map((b) => b.position), [4.5]);
+      expect(at(early, 5.5).state, owned);
+      final unknown = SeriesProgress.from(shatter(), [mine('find', reading)])!;
+      expect(at(unknown, 4.5).state, reading);
+      expect(at(unknown, 5.5).state, owned);
+    });
+
+    test('a copy of the book itself wins when it is further along', () {
+      final p = SeriesProgress.from(shatter(), [mine('find', owned), mine('reveal', read)])!;
+      expect(at(p, 4.5).state, owned);
+      expect(at(p, 5.5).state, read);
+    });
+
+    test('numbered in the series itself, it is not a book of its own', () {
+      final p = SeriesProgress.from(shatter(findAt: 5.7), [mine('find', read)])!;
+      expect(p.books.map((b) => b.position), [4, 4.5, 5, 5.5, 6]);
+      expect(p.total, 5);
+    });
+
+    test('found under the id the shelf has it by', () {
+      final p = SeriesProgress.from(
+        shatter(),
+        [mine('hc-find', read)],
+        aliases: const {'find': 'hc-find'},
+      )!;
+      expect(at(p, 4.5).state, read);
+      expect(at(p, 5.5).state, read);
+      expect(SeriesProgress.from(shatter(), [mine('hc-find', read)]), isNull);
+    });
+  });
 }

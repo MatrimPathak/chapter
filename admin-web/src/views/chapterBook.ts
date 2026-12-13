@@ -139,6 +139,7 @@ export function chapterBookView(ctx: ViewContext, id: string): HTMLElement {
           bookForm(ctx, book, reload, preview),
           editionsSection(ctx, book, reload),
           !book.partOf && partsSection(ctx, book, reload),
+          !book.partOf && containsSection(ctx, book, reload),
           deleteSection(ctx, {
             kind: "books",
             id: book.id,
@@ -1691,6 +1692,186 @@ function linkPartForm(
         picked.id,
       );
       toast("Linked as a part");
+      saved();
+    });
+  });
+  return form;
+}
+
+// ─── Books it collects ───
+
+/** The books this one collects, like Find Me's two novellas, and a way to add one. */
+function containsSection(
+  ctx: ViewContext,
+  book: ChapterBook,
+  reload: () => void,
+): HTMLElement {
+  const contained = book.contained ?? [];
+  const ids = contained.map((b) => b.id);
+  const adding = h("div", {});
+  const add = h(
+    "button",
+    { class: "btn btn-quiet", type: "button" },
+    "Add a book it contains",
+  );
+  add.addEventListener("click", () => {
+    add.hidden = true;
+    replace(
+      adding,
+      addContainedForm(ctx, book, ids, reload, () => {
+        replace(adding);
+        add.hidden = false;
+      }),
+    );
+  });
+  return h(
+    "section",
+    { class: "editions contains" },
+    h(
+      "h2",
+      { class: "section-title" },
+      contained.length > 0 ? `Contains (${contained.length})` : "Contains",
+    ),
+    h(
+      "p",
+      { class: "hint" },
+      "For a book that collects others, like Find Me with Shadow Me and Reveal Me. A reader with this book has each of them: series progress fills each one in its own place.",
+    ),
+    contained.length > 0 &&
+      h(
+        "ul",
+        { class: "result-list" },
+        contained.map((b) => containedRow(ctx, book, ids, b, reload)),
+      ),
+    adding,
+    h("div", { class: "form-actions" }, add),
+  );
+}
+
+function containedRow(
+  ctx: ViewContext,
+  book: ChapterBook,
+  ids: string[],
+  b: ChapterBookSummary,
+  reload: () => void,
+): HTMLElement {
+  const remove = h(
+    "button",
+    {
+      class: "btn btn-small btn-quiet",
+      type: "button",
+      "aria-label": `Remove ${b.title}`,
+    },
+    "Remove",
+  );
+  remove.addEventListener("click", async () => {
+    const yes = await confirmDialog({
+      title: `Remove “${b.title}” from “${book.title}”?`,
+      body: "It stays in your catalogue. Readers with this book no longer have it through this one.",
+      confirm: "Remove",
+    });
+    if (!yes) return;
+    remove.disabled = true;
+    try {
+      await ctx.api.saveChapterBook(
+        { contains: ids.filter((id) => id !== b.id) },
+        book.id,
+      );
+      toast("Removed");
+      reload();
+    } catch {
+      remove.disabled = false;
+      toast("Couldn't remove it. Try again.");
+    }
+  });
+  const n = formatSeriesNumber(b.seriesPosition);
+  const place = b.seriesName
+    ? `${b.seriesName}${n ? ` #${n}` : ""}`
+    : "Not in a series";
+  return h(
+    "li",
+    { class: "result" },
+    cover(b.coverUrl, b.title, "sm"),
+    h(
+      "div",
+      { class: "result-meta" },
+      h("strong", {}, b.title),
+      h("span", { class: "muted small" }, place),
+    ),
+    h(
+      "div",
+      { class: "result-actions" },
+      remove,
+      rowOpener(`Edit ${b.title}`, { name: "book", id: b.id }),
+    ),
+  );
+}
+
+/** Adds a book of the catalogue to those [book] collects. */
+function addContainedForm(
+  ctx: ViewContext,
+  book: ChapterBook,
+  ids: string[],
+  saved: () => void,
+  cancel: () => void,
+): HTMLFormElement {
+  const picker = recordPicker({
+    id: "add-contained",
+    label: "Book",
+    noun: "book",
+    multiple: false,
+    initial: [],
+    placeholder: "Type its title or ISBN",
+    find: async (text) =>
+      (await ctx.api.findChapter("books", text))
+        .filter((b) => b.id !== book.id && !ids.includes(b.id))
+        .map((b) => {
+          const s = b.series[0];
+          const n = formatSeriesNumber(s?.position);
+          const place = n ? ` #${n}` : "";
+          return {
+            id: b.id,
+            name: b.title,
+            detail: s ? s.name + place : null,
+          };
+        }),
+  });
+  const error = formError();
+  const save = h("button", { class: "btn btn-primary", type: "submit" }, "Add");
+  const form = h(
+    "form",
+    { class: "book-form edition-form", novalidate: true },
+    h(
+      "fieldset",
+      {},
+      h("legend", {}, "Add a book it contains"),
+      picker.el,
+      h(
+        "small",
+        { class: "field-hint" },
+        "The book keeps its own number in its series, like 4.5 for a novella.",
+      ),
+    ),
+    error,
+    h(
+      "div",
+      { class: "form-actions" },
+      save,
+      h(
+        "button",
+        { class: "btn btn-quiet", type: "button", onclick: cancel },
+        "Cancel",
+      ),
+    ),
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const picked = picker.read()[0];
+    if (!picked)
+      return showError(error, "Pick a book from the list.", picker.input);
+    await saving(save, error, async () => {
+      await ctx.api.saveChapterBook({ contains: [...ids, picked.id] }, book.id);
+      toast("Added");
       saved();
     });
   });

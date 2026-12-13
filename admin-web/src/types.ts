@@ -163,6 +163,10 @@ export interface ChapterBook
   } | null;
   /** This book's parts, in order; only when the book was opened. */
   parts?: ChapterBookSummary[];
+  /** The ids of the books this one collects (Find Me: Shadow Me, Reveal Me). */
+  contains?: string[];
+  /** Those books, in order; only when the book was opened. */
+  contained?: ChapterBookSummary[];
 }
 
 export interface ChapterAuthor extends Stamped {
@@ -216,6 +220,8 @@ export interface ChapterSeriesPage {
     position: number | null;
     positionLabel: string | null;
     isPrimary: boolean;
+    /** The titles of the books that collect this one (Find Me). */
+    collectedInTitles?: string[];
   }[];
   primaryCount: number;
   author: string | null;
