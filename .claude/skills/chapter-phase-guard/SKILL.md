@@ -149,6 +149,38 @@ Documentation must always represent the actual repository state.
 
 ---
 
+# 3A. Chronicle (Flowboard) Tracking
+
+Chapter's work is also tracked in Chronicle through the Chronicle MCP tools (TD-11 in `PROJECT_STATUS.md`). The repository stays canonical; Chronicle mirrors it. **A phase is not done until Chronicle matches the repository.** Updating `PROJECT_STATUS.md` alone is not enough.
+
+### Where things live
+- Workspace `WKSP-59039244`, project `PRJ-94436488`.
+- Unreleased work goes to fixVersion v1.0.0 `RLS-88037731` unless the user names another release.
+- Assignee: the owner's member id (`yW8oc3hQKYP8GfMSrQsU`).
+- Central docs: 07 Project Status `DOC-70718024`, 15 Issues & Bugs Register `DOC-15970246`, and mirrors of `docs/` files (03 `DOC-64935784`, 04 `DOC-94477985`, 52 staging, 53 admin-website deploy).
+- Report docs are numbered in order. Before creating one, list the docs with `get_docs` to find the next number.
+
+### Ticket rules
+- **Every ticket needs `dueDate`.** STORY and BUG need `epicId`. BUG needs `rca`.
+- Use the completion date as `dueDate` for DONE work. Use a realistic target date for backlog work.
+- One EPIC per piece of work. One STORY per user-visible change. One BUG per warning, defect or review finding, with its root cause, whether it was fixed or not.
+- Only one sprint can be active. Completing a sprint moves its unfinished tickets to the backlog, so leave a comment on any carried-over ticket saying why.
+- `update_ticket` and `add_comment` take `taskId`.
+
+### What Chronicle must contain at the end of a phase
+1. The phase's sprint: created and started in Step 1, completed once the phase's work is merged or closed.
+2. The epic and stories, with their final status.
+3. A BUG ticket for every warning and bug from the phase: DONE if fixed, BACKLOG with what it is waiting on if not.
+4. A report doc in the house style: `# NN — Title`, a "> Summary of ... (canonical)" line, a meta line (date, branch, merge commit, sprint), then Goal or Built, Verification, Production, Warnings → tickets, and Tickets.
+5. Doc 07 and doc 15 updated, plus any `docs/` mirror whose file changed.
+6. Comments on epics that stay open, saying what remains.
+
+If a Chronicle call fails, retry it once with the error fixed. If Chronicle is unreachable, record that in the development report and the tracker as an open item; don't report the phase as fully documented.
+
+Chronicle updates change no repository files, so they need no Git approval. They are still shown in the report.
+
+---
+
 # 4. Mandatory Phase Lifecycle
 
 Every development phase MUST follow the complete lifecycle below.
@@ -169,6 +201,7 @@ Before implementation:
 8. Identify dependencies.
 9. Identify technical risks.
 10. Update the project tracker.
+11. Update Chronicle (§3A): create and start the sprint (or use the active one), create the epic and the planned stories with acceptance criteria, and set them IN_PROGRESS.
 
 Record:
 
@@ -319,6 +352,15 @@ If some criteria remain unmet, use COMPLETED WITH WARNINGS or BLOCKED as appropr
 
 The documentation changes must also remain unstaged.
 
+Then update Chronicle (§3A), in the same step and not later:
+
+1. Set each story's final status, and add any work that wasn't planned as a story.
+2. Create a BUG ticket, with its root cause, for every warning, defect and review finding.
+3. Write the phase's report doc.
+4. Update doc 07, doc 15 and any `docs/` mirror whose file changed.
+5. Comment on what is carried over.
+6. Complete the sprint once the work is merged or closed. If merging waits on the user, complete it after the merge, in post-merge verification.
+
 ## STEP 6: User Review
 
 Prepare a complete development report.
@@ -336,6 +378,9 @@ Actual tests and their results.
 
 ### Documentation
 All project documents updated.
+
+### Chronicle
+Sprint, epic, stories, bugs, report doc and central docs created or updated, with their IDs.
 
 ### Known issues
 Anything incomplete or requiring attention.
@@ -472,6 +517,7 @@ After merging:
 - Verify remote synchronization.
 - Run relevant post-merge tests.
 - Update Chapter's project tracker.
+- Update Chronicle: merge commit in the report doc and doc 07, stories and bugs to their final status, and the sprint completed.
 
 Record:
 - Commit hash.
@@ -677,6 +723,7 @@ At the end of each development phase, provide:
 
 ### 4. Documentation
 - Documents updated.
+- Chronicle: sprint, epic, stories, bugs and docs, with IDs (or why Chronicle couldn't be updated).
 
 ### 5. Git
 - Current branch.
@@ -718,6 +765,7 @@ Until the user explicitly approves the reviewed changes.
 10. Never include unreviewed changes in an approved commit.
 11. Never bypass branch protection or required reviews.
 12. Never treat development authorization as Git publishing authorization.
+13. Never finish a phase without updating Chronicle (§3A) to match the repository.
 
 **The user owns Chapter. You are responsible for building it, documenting it, verifying it, and keeping every change under the user's control.**
 
