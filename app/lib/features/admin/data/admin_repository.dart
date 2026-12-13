@@ -58,10 +58,18 @@ class AdminRepository {
   /// Makes a part a book of its own again.
   Future<void> unlinkPart(String id) => saveChapterBook({'partOf': null}, id: id);
 
-  /// A book with its parts.
+  /// Sets the books [id] collects, in place of those it had.
+  Future<void> setContained(String id, List<String> contains) =>
+      saveChapterBook({'contains': contains}, id: id);
+
+  /// A book with its parts and the books it collects.
   Future<ChapterBook> chapterBook(String id) async {
     final res = await _remote.call('chapterGet', {'kind': 'books', 'id': id});
-    return ChapterBook.fromJson(res['work'] as Map<String, dynamic>, parts: res['parts']);
+    return ChapterBook.fromJson(
+      res['work'] as Map<String, dynamic>,
+      parts: res['parts'],
+      contained: res['contained'],
+    );
   }
 
   Future<ChapterAuthorPage> authorPage(String id) async =>

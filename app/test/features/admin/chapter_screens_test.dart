@@ -505,4 +505,77 @@ void main() {
       expect(find.text('Part 1: Steel'), findsNothing);
     });
   });
+
+  group('Contains', () {
+    final saves = <Map<String, Object?>>[];
+
+    testWidgets('lists the books it collects, adds one and removes one', (tester) async {
+      saves.clear();
+      var contained = [
+        {
+          'id': 'shadow',
+          'title': 'Shadow Me',
+          'authors': ['Tahereh Mafi'],
+        },
+      ];
+      remote.handlers['chapterGet'] = (_) => {
+        'work': {
+          ..._book(),
+          'contains': [for (final c in contained) c['id']],
+        },
+        'parts': <Object?>[],
+        'contained': contained,
+      };
+      remote.handlers['chapterFind'] = (_) => {
+        'results': [
+          _book(),
+          _book(id: 'shadow', title: 'Shadow Me'),
+          _book(id: 'reveal', title: 'Reveal Me'),
+        ],
+      };
+      remote.handlers['chapterUpsertBook'] = (data) {
+        saves.add(data);
+        final ids = ((data['fields']! as Map)['contains']! as List).cast<String>();
+        contained = [
+          for (final id in ids) {'id': id, 'title': id == 'shadow' ? 'Shadow Me' : 'Reveal Me'},
+        ];
+        return {'work': _book()};
+      };
+      await pumpAdmin(tester, remote, AppRoutes.adminChapterBook(_bookId));
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('chapter-add-contained')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Shadow Me'), findsOneWidget);
+      expect(find.text('Tahereh Mafi'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('chapter-add-contained')));
+      await tester.pumpAndSettle();
+      // Not the book itself, nor one it already collects.
+      expect(find.byKey(const Key('pick-$_bookId')), findsNothing);
+      expect(find.byKey(const Key('pick-shadow')), findsNothing);
+      await tester.tap(find.byKey(const Key('pick-reveal')));
+      await tester.pumpAndSettle();
+      expect(saves.single, {
+        'workId': _bookId,
+        'fields': {
+          'contains': ['shadow', 'reveal'],
+        },
+      });
+      expect(find.text('Added'), findsOneWidget);
+
+      saves.clear();
+      await tester.tap(find.byKey(const Key('chapter-remove-contained-shadow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Remove').last);
+      await tester.pumpAndSettle();
+      expect(saves.single, {
+        'workId': _bookId,
+        'fields': {
+          'contains': ['reveal'],
+        },
+      });
+    });
+  });
 }
