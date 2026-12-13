@@ -1641,19 +1641,9 @@ function linkPartForm(
     "linkPartNumber",
     nextPartNumber(book),
   );
-  const error = formError();
-  const save = h(
-    "button",
-    { class: "btn btn-primary", type: "submit" },
-    "Link as a part",
-  );
-  const form = h(
-    "form",
-    { class: "book-form edition-form", novalidate: true },
-    h(
-      "fieldset",
-      {},
-      h("legend", {}, "Link an existing book"),
+  const { form, save, error } = pickBookForm({
+    legend: "Link an existing book",
+    fields: [
       picker.el,
       h(
         "div",
@@ -1661,24 +1651,11 @@ function linkPartForm(
         h("label", { for: "link-part-number" }, "Part number"),
         number,
       ),
-      h(
-        "small",
-        { class: "field-hint" },
-        "It keeps its title, cover, description and editions. Its authors, series number, genres and original language are replaced by this book's.",
-      ),
-    ),
-    error,
-    h(
-      "div",
-      { class: "form-actions" },
-      save,
-      h(
-        "button",
-        { class: "btn btn-quiet", type: "button", onclick: cancel },
-        "Cancel",
-      ),
-    ),
-  );
+    ],
+    hint: "It keeps its title, cover, description and editions. Its authors, series number, genres and original language are replaced by this book's.",
+    saveLabel: "Link as a part",
+    cancel,
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const picked = picker.read()[0];
@@ -1836,34 +1813,13 @@ function addContainedForm(
           };
         }),
   });
-  const error = formError();
-  const save = h("button", { class: "btn btn-primary", type: "submit" }, "Add");
-  const form = h(
-    "form",
-    { class: "book-form edition-form", novalidate: true },
-    h(
-      "fieldset",
-      {},
-      h("legend", {}, "Add a book it contains"),
-      picker.el,
-      h(
-        "small",
-        { class: "field-hint" },
-        "The book keeps its own number in its series, like 4.5 for a novella.",
-      ),
-    ),
-    error,
-    h(
-      "div",
-      { class: "form-actions" },
-      save,
-      h(
-        "button",
-        { class: "btn btn-quiet", type: "button", onclick: cancel },
-        "Cancel",
-      ),
-    ),
-  );
+  const { form, save, error } = pickBookForm({
+    legend: "Add a book it contains",
+    fields: [picker.el],
+    hint: "The book keeps its own number in its series, like 4.5 for a novella.",
+    saveLabel: "Add",
+    cancel,
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const picked = picker.read()[0];
@@ -1876,6 +1832,49 @@ function addContainedForm(
     });
   });
   return form;
+}
+
+/**
+ * A small form for picking another book: its fields and a hint under them,
+ * then the error line, Save and Cancel. Shared by linking a part and adding
+ * a book a collection contains.
+ */
+function pickBookForm(opts: {
+  legend: string;
+  fields: HTMLElement[];
+  hint: string;
+  saveLabel: string;
+  cancel: () => void;
+}): { form: HTMLFormElement; save: HTMLButtonElement; error: HTMLElement } {
+  const error = formError();
+  const save = h(
+    "button",
+    { class: "btn btn-primary", type: "submit" },
+    opts.saveLabel,
+  );
+  const form = h(
+    "form",
+    { class: "book-form edition-form", novalidate: true },
+    h(
+      "fieldset",
+      {},
+      h("legend", {}, opts.legend),
+      ...opts.fields,
+      h("small", { class: "field-hint" }, opts.hint),
+    ),
+    error,
+    h(
+      "div",
+      { class: "form-actions" },
+      save,
+      h(
+        "button",
+        { class: "btn btn-quiet", type: "button", onclick: opts.cancel },
+        "Cancel",
+      ),
+    ),
+  );
+  return { form, save, error };
 }
 
 /** Add ([edition] null) or edit an edition of a saved book. */
