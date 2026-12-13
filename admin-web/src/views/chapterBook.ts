@@ -1762,9 +1762,8 @@ function containedRow(
     }
   });
   const n = formatSeriesNumber(b.seriesPosition);
-  const place = b.seriesName
-    ? `${b.seriesName}${n ? ` #${n}` : ""}`
-    : "Not in a series";
+  const number = n ? ` #${n}` : "";
+  const place = b.seriesName ? b.seriesName + number : "Not in a series";
   return h(
     "li",
     { class: "result" },
