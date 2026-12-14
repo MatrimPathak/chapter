@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Continue reading card: Home's Continue reading, its featured card and "Also reading"
+     under it. Placed at 5x3, where the card fills it on its own (its cover grows); stretched to
+     5x4, Also reading shows under it. No taller: the covers would be huge (docs/10 §3.2).
+     Samsung's launcher places widgets by minWidth/minHeight, not targetCell*: 380x200 is
+     5 columns by 3 rows there (300x290 came out 4x4). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_home_card_description"
+    android:initialLayout="@layout/widget_home_card"
+    android:minWidth="380dp"
+    android:minHeight="200dp"
+    android:minResizeWidth="280dp"
+    android:minResizeHeight="200dp"
+    android:maxResizeHeight="500dp"
+    android:previewImage="@mipmap/ic_launcher"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="5"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

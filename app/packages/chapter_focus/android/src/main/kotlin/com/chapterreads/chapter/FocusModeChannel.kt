@@ -2,6 +2,7 @@ package com.chapterreads.chapter
 
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.view.WindowManager
@@ -19,10 +20,17 @@ import io.flutter.plugin.common.MethodChannel
  * previous filter (returned by `enable`) with the session and passes it back
  * to `restore` on every exit path. [FocusRestore] also restores it natively
  * at the planned end, in case the app is dead by then.
+ *
+ * Registered on every engine by [FocusModePlugin]. The home screen widgets' background engine
+ * has no [activity]: there, Open settings starts the screen as a new task and Keep screen on
+ * does nothing.
  */
-class FocusModeChannel(private val activity: Activity) : MethodChannel.MethodCallHandler {
+class FocusModeChannel(private val context: Context) : MethodChannel.MethodCallHandler {
+    /** The app's activity while one is attached to this engine. */
+    var activity: Activity? = null
+
     private val notifications: NotificationManager =
-        activity.getSystemService(NotificationManager::class.java)
+        context.getSystemService(NotificationManager::class.java)
 
     private fun hasAccess(): Boolean = notifications.isNotificationPolicyAccessGranted
 
@@ -31,7 +39,13 @@ class FocusModeChannel(private val activity: Activity) : MethodChannel.MethodCal
             "access" -> result.success(if (hasAccess()) "granted" else "denied")
 
             "openAccessSettings" -> {
-                activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                val current = activity
+                if (current != null) {
+                    current.startActivity(intent)
+                } else {
+                    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
                 result.success(null)
             }
 
@@ -41,12 +55,12 @@ class FocusModeChannel(private val activity: Activity) : MethodChannel.MethodCal
                     return
                 }
                 val filter = call.argument<Int>("filter") ?: NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                result.success(FocusRestore.enable(activity, filter))
+                result.success(FocusRestore.enable(context, filter))
             }
 
             "restore" -> {
                 val filter = call.argument<Int>("filter") ?: NotificationManager.INTERRUPTION_FILTER_ALL
-                FocusRestore.restore(activity, filter)
+                FocusRestore.restore(context, filter)
                 result.success(null)
             }
 
@@ -57,17 +71,18 @@ class FocusModeChannel(private val activity: Activity) : MethodChannel.MethodCal
                     result.error("BAD_ARGS", "atMillis and filter are required", null)
                     return
                 }
-                FocusRestore.schedule(activity, at, filter)
+                FocusRestore.schedule(context, at, filter)
                 result.success(null)
             }
 
             "keepScreenOn" -> {
                 val on = call.argument<Boolean>("on") ?: false
-                activity.runOnUiThread {
+                val current = activity
+                current?.runOnUiThread {
                     if (on) {
-                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        current.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
-                        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        current.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
                 }
                 result.success(null)

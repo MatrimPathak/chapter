@@ -3,6 +3,12 @@ import 'reading_session.dart';
 /// Persists the singleton live session (`active_session` table).
 abstract interface class ActiveSessionStore {
   Future<ActiveSession?> read();
+
+  /// Stores [session] only if there is no session yet, in one step, and says
+  /// whether it did. The app and a home screen widget can start at the same
+  /// moment (docs/10 AC-T5): only one of them gets the session.
+  Future<bool> create(ActiveSession session);
+
   Future<void> write(ActiveSession session);
   Future<void> clear();
 }

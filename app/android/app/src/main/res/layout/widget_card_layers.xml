@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home's featured card behind its content (ChapterCard + _CoverBackdrop): paper, the
+     cover blurred, the card colour at 72 % over it, and a 50 % outline. Each is a white
+     shape tinted in code with the book's colours; the defaults are the base palette. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <ImageView
+        android:id="@+id/card_paper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_round_16"
+        android:tint="@color/widget_paper" />
+    <ImageView
+        android:id="@+id/card_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+    <ImageView
+        android:id="@+id/card_wash"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_round_16"
+        android:tint="@color/widget_card" />
+    <ImageView
+        android:id="@+id/card_outline"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.5"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_outline_16"
+        android:tint="@color/widget_line" />
+</merge>

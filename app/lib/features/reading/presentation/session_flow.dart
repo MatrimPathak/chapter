@@ -13,20 +13,24 @@ import '../application/session_controller.dart';
 import '../application/session_service.dart';
 
 /// Starts a session for [workId] (or opens the running one) and shows the
-/// timer. [planned] defaults to the last-used duration.
+/// timer. [planned] defaults to the last-used duration. [focus] is the
+/// reader's choice of Do Not Disturb on the Read screen; `null` where they
+/// weren't asked (Home, the book page), which leaves the remembered choice
+/// alone.
 Future<void> startReadingSession(
   BuildContext context,
   WidgetRef ref,
   String workId, {
   Duration? planned,
-  bool focus = false,
+  bool? focus,
 }) async {
   final controller = ref.read(sessionControllerProvider.notifier);
   final active = await ref.read(sessionControllerProvider.future);
   if (active == null) {
     final minutes = ref.read(preferencesProvider).value?.defaultTimerMin ?? 30;
     await controller.start(workId, planned ?? Duration(minutes: minutes));
-    if (focus && context.mounted) await enableFocusFlow(context, ref);
+    if (focus == false) await controller.rememberNoFocus();
+    if ((focus ?? false) && context.mounted) await enableFocusFlow(context, ref);
   }
   if (!context.mounted) return;
   // From the book page opened over the session: go back to it, not to a

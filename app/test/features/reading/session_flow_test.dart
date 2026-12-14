@@ -10,6 +10,7 @@ import 'package:chapter/features/catalog/presentation/cover_palette.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/progress/domain/reading_position.dart';
+import 'package:chapter/features/reading/application/session_controller.dart';
 import 'package:chapter/features/reading/data/drift_active_session_store.dart';
 import 'package:chapter/features/reading/domain/reading_session.dart';
 import 'package:chapter/features/reading/domain/session_clock.dart';
@@ -377,6 +378,11 @@ void main() {
     await settle(tester);
     expect(focus.openedSettings, 1);
     expect(focus.filter, 1, reason: 'nothing changed without access');
+    expect(
+      await tester.runAsync(() => db.hasFlag(lastSessionUsedFocusFlag)),
+      isFalse,
+      reason: "not remembered while it couldn't turn on",
+    );
 
     // Access granted later: turning it on from the timer works and is undone on end.
     focus.accessState = FocusAccess.granted;
@@ -384,6 +390,11 @@ void main() {
     await settle(tester);
     expect(focus.filter, 2);
     expect(find.text('Do Not Disturb is on'), findsOneWidget);
+    expect(
+      await tester.runAsync(() => db.hasFlag(lastSessionUsedFocusFlag)),
+      isTrue,
+      reason: 'a widget start turns it on next time (docs/10 §3.2)',
+    );
     await tester.tap(find.text('End session'));
     await settle(tester);
     await tester.tap(find.text('End session').last);
@@ -391,5 +402,20 @@ void main() {
     expect(focus.filter, 1);
     await unmountApp(tester);
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('starting from the Read screen without Do Not Disturb forgets it', (tester) async {
+    await db.setFlag(lastSessionUsedFocusFlag);
+    await launch(tester);
+    await tester.tap(find.text('Reading').last);
+    await settle(tester);
+    final page = find.byWidgetPredicate((w) => w is Scrollable && w.axis == Axis.vertical).first;
+    await tester.scrollUntilVisible(find.byKey(const Key('read-start')), 200, scrollable: page);
+    await tester.ensureVisible(find.byKey(const Key('read-start')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('read-start')));
+    await settle(tester);
+    expect(await tester.runAsync(() => db.hasFlag(lastSessionUsedFocusFlag)), isFalse);
+    await unmountApp(tester);
   });
 }

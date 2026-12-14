@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widget text (English, like the app; docs/10). -->
+<resources>
+    <string name="widget_continue_name">Continue reading</string>
+    <string name="widget_continue_description">The books you\'re reading, with a button to start each.</string>
+    <string name="widget_home_card_name">Continue reading card</string>
+    <string name="widget_home_card_description">Home\'s Continue reading: the book you\'re reading, with Read and Update, and the others you\'re reading under it.</string>
+    <string name="widget_also_reading">Also reading</string>
+    <string name="widget_read">Read</string>
+    <string name="widget_update">Update</string>
+    <string name="widget_editions">Editions</string>
+    <string name="widget_approximate">≈ Approximate</string>
+    <string name="widget_view_all">View all</string>
+    <string name="widget_view_shelf">View shelf</string>
+    <string name="widget_start_reading">Start reading %1$s</string>
+    <string name="widget_shelf_name">Shelf</string>
+    <string name="widget_shelf_description">The covers on one of your shelves.</string>
+    <string name="widget_pick_title">Pick your next book</string>
+    <string name="widget_pick_body">Books you start reading show here.</string>
+    <string name="widget_open_library">Open Library</string>
+    <string name="widget_signed_out_body">Sign in to Chapter to see your books here.</string>
+    <string name="widget_open_chapter">Open Chapter</string>
+    <string name="widget_shelf_count">%1$d books</string>
+    <string name="widget_shelf_count_one">1 book</string>
+    <string name="widget_shelf_empty">No books on this shelf yet</string>
+    <string name="widget_shelf_removed">This shelf was removed. Tap to choose another.</string>
+    <string name="widget_shelf_choose_title">Choose a shelf</string>
+    <string name="widget_shelf_choose_empty">Open Chapter once, then add this widget again to choose a shelf.</string>
+    <string name="widget_cover_of">Cover of %1$s</string>
+    <string name="widget_reading_now">Reading now</string>
+    <string name="widget_paused_left">Paused · %1$s left</string>
+    <string name="widget_session_ended">Session ended</string>
+    <string name="widget_save_in_chapter">Save it in Chapter</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_resume">Resume</string>
+    <string name="widget_stop">Stop</string>
+    <!-- Goals (HW7, docs/10 §11) -->
+    <string name="widget_goal_name">Reading goal</string>
+    <string name="widget_goal_description">One of your reading goals, as a ring.</string>
+    <string name="widget_goals_name">Reading goals</string>
+    <string name="widget_goals_description">Your reading goals and how far along you are.</string>
+    <string name="widget_goals_view">View goals</string>
+    <string name="widget_goals_empty">Set a reading goal</string>
+    <string name="widget_goal_removed">This goal has ended or was removed. Tap to choose another.</string>
+    <string name="widget_goal_choose_title">Choose a goal</string>
+    <string name="widget_goal_percent">%1$d%%</string>
+</resources>

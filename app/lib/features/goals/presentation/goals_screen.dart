@@ -23,9 +23,16 @@ String goalValueText(AppLocalizations l10n, Goal goal, GoalProgress p) =>
       (_, GoalMetric.minutes) => l10n.goalMinutesOf(p.value, p.target),
     };
 
-String goalPeriodText(BuildContext context, Goal goal, {GoalProgress? progress}) {
-  final l10n = AppLocalizations.of(context);
-  final locale = Localizations.localeOf(context).toString();
+String goalPeriodText(BuildContext context, Goal goal, {GoalProgress? progress}) =>
+    goalPeriodTextIn(
+      AppLocalizations.of(context),
+      Localizations.localeOf(context).toString(),
+      goal,
+      progress: progress,
+    );
+
+/// [goalPeriodText] in [l10n] and [locale], for the home screen widgets.
+String goalPeriodTextIn(AppLocalizations l10n, String locale, Goal goal, {GoalProgress? progress}) {
   final start = DateTime.parse(goal.start);
   final streak = progress?.streak ?? 0;
   return switch (goal.period) {

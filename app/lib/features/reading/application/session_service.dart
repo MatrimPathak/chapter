@@ -46,6 +46,14 @@ class SessionService {
   /// How long a paused session can hold Do Not Disturb past its remaining time.
   static const pausedRestoreLimit = Duration(hours: 1);
 
+  /// Notifications [start] arms after it returns.
+  Future<void> _pending = Future.value();
+
+  /// Completes once the notifications [start] arms in the background are
+  /// shown. A widget action waits for it before closing the database it
+  /// reads the title from (docs/10 §3.2).
+  Future<void> settled() => _pending;
+
   /// Loads the live session at launch and recovers it:
   /// - running past its planned end → ended at the planned end, `recovered`;
   /// - running or paused within time → notifications re-armed;
@@ -99,13 +107,15 @@ class SessionService {
       startPosition: startPosition,
       startFraction: progress?.fraction,
     );
-    await _store.write(session);
-    unawaited(
-      _quietly(() async {
-        await _notifications.ensurePermission();
-        await _arm(session);
-      }),
-    );
+    // Another start may have won while the book was read (the widget's, or
+    // the app's): only one session.
+    if (!await _store.create(session)) throw StateError('A session is already active');
+    final armed = _quietly(() async {
+      await _notifications.ensurePermission();
+      await _arm(session);
+    });
+    _pending = armed;
+    unawaited(armed);
     return session;
   }
 

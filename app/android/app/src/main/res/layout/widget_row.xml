@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One book in Continue reading, as the one-row (5x1) widget shows it: cover, title,
+     progress and a round play button, straight on the card. ContinueReadingService sizes
+     each row so whole rows fill the widget. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row_root"
+    android:layout_width="match_parent"
+    android:layout_height="105dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+    <ImageView
+        android:id="@+id/row_cover"
+        android:layout_width="54dp"
+        android:layout_height="81dp"
+        android:background="@drawable/widget_cover_clip"
+        android:clipToOutline="true"
+        android:scaleType="centerCrop" />
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/row_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="serif"
+            android:maxLines="1"
+            android:textColor="@color/widget_ink"
+            android:textSize="18sp" />
+        <TextView
+            android:id="@+id/row_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="1"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="13sp" />
+        <ProgressBar
+            android:id="@+id/row_progress"
+            style="@android:style/Widget.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginTop="8dp"
+            android:max="1000"
+            android:progressBackgroundTint="@color/widget_muted"
+            android:progressDrawable="@drawable/widget_progress"
+            android:progressTint="@color/widget_accent" />
+    </LinearLayout>
+    <FrameLayout
+        android:id="@+id/row_play"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="14dp">
+        <ImageView
+            android:id="@+id/row_play_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_circle"
+            android:tint="@color/widget_accent" />
+        <ImageView
+            android:id="@+id/row_play_icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_widget_play"
+            android:tint="@color/widget_on_accent" />
+    </FrameLayout>
+</LinearLayout>

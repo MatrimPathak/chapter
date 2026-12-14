@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/design_system/design_system.dart';
+import '../../features/home_widget/presentation/widget_link_listener.dart';
 import '../../features/profile/application/account_actions.dart';
 import '../../features/reading/application/session_controller.dart';
 import '../../features/reading/presentation/active_session_bar.dart';
@@ -50,7 +51,8 @@ class _ScaffoldWithNavState extends ConsumerState<ScaffoldWithNav> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) shell.goBranch(0);
       },
-      child: _scaffold(l10n, shell),
+      // Taps on a home screen widget land here once signed in.
+      child: WidgetLinkListener(shell: shell, child: _scaffold(l10n, shell)),
     );
   }
 
