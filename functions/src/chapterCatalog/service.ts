@@ -103,6 +103,11 @@ export interface BookInput {
    * language it then has ([number] defaults to the next); null: on its own.
    */
   partOf?: { bookId: string; number?: number } | null;
+  /**
+   * The books this one collects (Find Me: Shadow Me and Reveal Me), by id,
+   * in place of those it had; null or empty: none.
+   */
+  contains?: string[] | null;
   /** When adding a book: its editions, the first becoming the default. */
   editions?: EditionInput[];
   /** When adding a book: one edition (what the app sends). */
@@ -163,6 +168,10 @@ export interface SeriesEntry {
   position: number | null;
   positionLabel: string | null;
   isPrimary: boolean;
+  /** The ids of the books that collect this one (Find Me for Shadow Me). */
+  collectedIn: string[];
+  /** Their titles, in the same order: what "In Find Me" names. */
+  collectedInTitles: string[];
 }
 
 export interface SeriesPage {
@@ -176,6 +185,8 @@ export interface SeriesPage {
 
 const MAX_EDITIONS = 50;
 const MAX_PARTS = 20;
+/** The most books one book can collect. */
+const MAX_CONTAINED = 20;
 const MAX_RESULTS = 50;
 /** An author or series with more books than this isn't listed in full. */
 const MAX_LINKED = 500;
@@ -263,6 +274,8 @@ export class ChapterCatalogService {
     );
     if (whole) inheritFrom(book, whole.book, whole.number);
     else if (book.partOf) unlink(book);
+    if (input.contains !== undefined)
+      book.contains = await this.containedFor(book, input.contains ?? []);
     if (id) keepTranslatedText(book, before);
     else await this.addFirstEditions(book, input);
     return this.saveWithParts(book, admin, at);
@@ -384,6 +397,42 @@ export class ChapterCatalogService {
     const taken = others.find((b) => b.partOf!.number === number);
     if (taken) throw refuse(`“${taken.title}” is already part ${number}.`);
     return { book, number };
+  }
+
+  /** The books [book] is to collect, checked: each once, and in the catalogue. */
+  private async containedFor(
+    book: ChapterBook,
+    ids: string[],
+  ): Promise<string[]> {
+    const refuse = (why: string) => new AdminError("failed-precondition", why);
+    const unique = [...new Set(ids)];
+    if (unique.includes(book.id)) throw refuse("A book can't contain itself.");
+    if (unique.length > MAX_CONTAINED)
+      throw refuse(`A book can contain at most ${MAX_CONTAINED} books.`);
+    if (unique.length > 0) {
+      const holder = (await this.store.booksContaining([book.id], 1))[0];
+      if (holder)
+        throw refuse(
+          `“${book.title}” is collected in “${holder.title}”, so it can't collect books itself.`,
+        );
+    }
+    for (const id of unique) {
+      const other = await this.store.get("books", id); // NOSONAR: few, in turn
+      if (!other)
+        throw new AdminError("not-found", "That book isn't in the catalogue.");
+      if (other.contains?.length)
+        throw refuse(`“${other.title}” collects other books itself.`);
+    }
+    return unique;
+  }
+
+  /** The books [id] collects, as summaries, in the order they were added. */
+  async listContained(id: string): Promise<BookSummary[]> {
+    const book = await this.mustGet("books", id);
+    const found = await Promise.all(
+      (book.contains ?? []).map((c) => this.store.get("books", c)),
+    );
+    return found.flatMap((b) => (b ? [summaryOf(b)] : []));
   }
 
   /** Saves [book], and its parts when what they take from it changed. */
@@ -558,6 +607,8 @@ export class ChapterCatalogService {
           position: link.position,
           positionLabel: link.positionLabel,
           isPrimary: link.isPrimary,
+          collectedIn: [] as string[],
+          collectedInTitles: [] as string[],
         };
       })
       .sort(
@@ -570,6 +621,13 @@ export class ChapterCatalogService {
           (a.book.partNumber ?? 0) - (b.book.partNumber ?? 0) ||
           a.book.title.localeCompare(b.book.title),
       );
+    const ids = entries.map((e) => e.book.id);
+    for (const c of await this.store.booksContaining(ids, MAX_LINKED))
+      for (const e of entries)
+        if (c.contains?.includes(e.book.id)) {
+          e.collectedIn.push(c.id);
+          e.collectedInTitles.push(c.title);
+        }
     const counts = new Map<string, number>();
     for (const e of entries)
       if (e.isPrimary)

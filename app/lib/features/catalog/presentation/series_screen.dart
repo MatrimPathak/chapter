@@ -12,6 +12,7 @@ import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../series_progress/domain/series_progress.dart';
+import '../../series_progress/presentation/series_progress_section.dart';
 import '../domain/catalog_models.dart';
 import '../domain/series_titles.dart';
 import 'catalog_detail_providers.dart';
@@ -202,10 +203,26 @@ class _SeriesViewState extends ConsumerState<_SeriesView> {
       aliases: ref.watch(shelfAliasesProvider),
     );
     final items = watchShelf(ref).value ?? const <ShelfItem>[];
-    final progress = SeriesProgress.from(series, [
-      for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction),
-    ], asOfYear: year);
+    final progress = SeriesProgress.from(
+      series,
+      [for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction)],
+      asOfYear: year,
+      aliases: ref.watch(shelfAliasesProvider),
+    );
     final description = _nonEmpty(series.description);
+
+    // A book the reader has only inside a collection (Shadow Me in Find Me)
+    // shows how far the collection has got through it, as the progress does.
+    (BookMark, String)? markOf(SeriesEntry entry) {
+      if (marks[entry.work.id] case final own?) return own;
+      if (entry.collectedIn.isEmpty || progress == null) return null;
+      final state = progress.books.where((b) => b.position == entry.position).firstOrNull?.state;
+      return switch (state) {
+        SeriesBookState.read => (BookMark.read, l10n.statusRead),
+        SeriesBookState.reading => (BookMark.reading, l10n.statusReading),
+        _ => null,
+      };
+    }
 
     Widget section(Widget child) => Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -224,7 +241,7 @@ class _SeriesViewState extends ConsumerState<_SeriesView> {
         yield section(
           _SeriesBookCard(
             entry: entry,
-            mark: marks[entry.work.id],
+            mark: markOf(entry),
             cover: coverOf(entry.work, covers),
             year: year,
           ),
@@ -446,7 +463,9 @@ class _ProgressCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: ChapterSpacing.sm),
-          ChapterProgressBar(fraction: p.completion, semanticLabel: l10n.seriesYourProgress),
+          // A segment per book, as on Home: novellas and books read inside a
+          // collection (Shadow Me in Find Me) show in their own places.
+          SeriesProgressBar(series: p),
           if (note != null) ...[
             const SizedBox(height: ChapterSpacing.md),
             Text(note, style: context.textTheme.bodyMedium),
@@ -595,6 +614,13 @@ class _SeriesBookCard extends StatelessWidget {
                   style: context.textTheme.titleMedium,
                 ),
                 if (facts.isNotEmpty) Text(facts.join(' · '), style: muted),
+                // A novella held in a collection says which (Shadow Me in Find Me).
+                if (entry.collectedInTitles.isNotEmpty)
+                  Text(
+                    l10n.seriesCollectedIn(entry.collectedInTitles.join(', ')),
+                    key: ValueKey('series-collected-${work.id}'),
+                    style: muted,
+                  ),
                 if (_nonEmpty(work.description) case final blurb?) ...[
                   const SizedBox(height: ChapterSpacing.xs),
                   Text(

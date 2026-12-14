@@ -190,33 +190,39 @@ class ChapterBook {
     this.defaultEditionId,
     this.partOf,
     this.parts = const [],
+    this.contains = const [],
+    this.contained = const [],
   });
 
-  /// [parts] is the book's parts, sent beside it when it's opened.
-  factory ChapterBook.fromJson(Map<String, dynamic> j, {Object? parts}) => ChapterBook(
-    id: j['id'] as String,
-    title: j['title'] as String? ?? '',
-    subtitle: _s(j['subtitle']),
-    authors: [
-      for (final a in _maps(j['authors']))
-        if (_s(a['id']) case final id?) PickedRecord(id: id, name: a['name'] as String? ?? ''),
-    ],
-    description: _s(j['description']),
-    language: _s(j['language']),
-    firstPublishedDate: _s(j['firstPublishedDate']),
-    genres: _strings(j['genres']),
-    tropes: _strings(j['tropes']),
-    moods: _strings(j['moods']),
-    series: [for (final s in _maps(j['series'])) ChapterSeriesLink.fromJson(s)],
-    coverUrl: _s(j['coverUrl']),
-    editions: [for (final e in _maps(j['editions'])) ChapterEdition.fromJson(e)],
-    defaultEditionId: _s(j['defaultEditionId']),
-    partOf: switch (j['partOf']) {
-      final Map<String, dynamic> link => ChapterPartLink.fromJson(link),
-      _ => null,
-    },
-    parts: [for (final p in _maps(parts)) ChapterBookSummary.fromJson(p)],
-  );
+  /// [parts] is the book's parts, and [contained] the books it collects,
+  /// sent beside it when it's opened.
+  factory ChapterBook.fromJson(Map<String, dynamic> j, {Object? parts, Object? contained}) =>
+      ChapterBook(
+        id: j['id'] as String,
+        title: j['title'] as String? ?? '',
+        subtitle: _s(j['subtitle']),
+        authors: [
+          for (final a in _maps(j['authors']))
+            if (_s(a['id']) case final id?) PickedRecord(id: id, name: a['name'] as String? ?? ''),
+        ],
+        description: _s(j['description']),
+        language: _s(j['language']),
+        firstPublishedDate: _s(j['firstPublishedDate']),
+        genres: _strings(j['genres']),
+        tropes: _strings(j['tropes']),
+        moods: _strings(j['moods']),
+        series: [for (final s in _maps(j['series'])) ChapterSeriesLink.fromJson(s)],
+        coverUrl: _s(j['coverUrl']),
+        editions: [for (final e in _maps(j['editions'])) ChapterEdition.fromJson(e)],
+        defaultEditionId: _s(j['defaultEditionId']),
+        partOf: switch (j['partOf']) {
+          final Map<String, dynamic> link => ChapterPartLink.fromJson(link),
+          _ => null,
+        },
+        parts: [for (final p in _maps(parts)) ChapterBookSummary.fromJson(p)],
+        contains: _strings(j['contains']),
+        contained: [for (final c in _maps(contained)) ChapterBookSummary.fromJson(c)],
+      );
 
   final String id;
   final String title;
@@ -243,6 +249,12 @@ class ChapterBook {
 
   /// The books this one is also published as, in order; only when opened.
   final List<ChapterBookSummary> parts;
+
+  /// The ids of the books this one collects (Find Me: Shadow Me, Reveal Me).
+  final List<String> contains;
+
+  /// Those books, in order; only when opened.
+  final List<ChapterBookSummary> contained;
 
   /// The number a new part gets.
   int get nextPartNumber =>

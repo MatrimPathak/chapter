@@ -153,11 +153,16 @@ SeriesOverview watchSeriesOverview(WidgetRef ref) {
   final fetch = ref.watch(seriesCatalogProvider(key));
   final catalog = fetch.value?.series ?? const {};
   final mine = [for (final i in items) SeriesShelfBook.of(i.entry, progress: i.progress?.fraction)];
+  // Only a series with a book collected in another (Find Me) needs the
+  // shelf's other ids, so Home watches them only then.
+  final collects = catalog.values.any((s) => s.entries.any((e) => e.collectedIn.isNotEmpty));
+  final aliases = collects ? ref.watch(shelfAliasesProvider) : const <String, String>{};
   // Books not out yet stay on the bars but don't count toward completion.
   final year = ref.watch(clockProvider).now().year;
   final all = [
     for (final id in ids)
-      if (catalog[id] case final series?) ?SeriesProgress.from(series, mine, asOfYear: year),
+      if (catalog[id] case final series?)
+        ?SeriesProgress.from(series, mine, asOfYear: year, aliases: aliases),
   ];
   // Most recently added or touched first, so the series on your mind lead.
   final latest = <String, DateTime>{};

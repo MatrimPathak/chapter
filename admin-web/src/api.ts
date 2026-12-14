@@ -159,13 +159,18 @@ export class AdminApi {
     return res.series;
   }
 
-  /** A book with its parts. */
+  /** A book with its parts and the books it collects. */
   async getChapterBook(id: string): Promise<ChapterBook> {
     const res = (await this.call("chapterGet", { kind: "books", id })) as {
       work: ChapterBook;
       parts?: ChapterBookSummary[];
+      contained?: ChapterBookSummary[];
     };
-    return { ...res.work, parts: res.parts ?? [] };
+    return {
+      ...res.work,
+      parts: res.parts ?? [],
+      contained: res.contained ?? [],
+    };
   }
 
   getAuthorPage(id: string): Promise<ChapterAuthorPage> {

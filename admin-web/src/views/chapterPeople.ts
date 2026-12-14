@@ -38,6 +38,7 @@ import {
 import { coverPreview, richEditor } from "./widgets";
 import {
   authorPreview,
+  inLine,
   seriesPreview,
   type PreviewBook,
   type SeriesPreviewEntry,
@@ -276,6 +277,7 @@ export function seriesView(ctx: ViewContext, id: string): HTMLElement {
                       ? formatSeriesNumber(e.position)
                       : (e.positionLabel ?? formatSeriesNumber(e.position)),
                     e.isPrimary,
+                    e.collectedInTitles,
                   ),
                 ),
               ),
@@ -503,7 +505,10 @@ function seriesEntries(page: ChapterSeriesPage): SeriesPreviewEntry[] {
   const entry = (e: ChapterSeriesPage["entries"][number]) => ({
     ...previewBook(e.book),
     label: e.positionLabel ?? formatSeriesNumber(e.position),
+    position: e.position,
+    partNumber: e.book.partNumber ?? null,
     isPrimary: e.isPrimary,
+    collectedIn: e.collectedInTitles ?? [],
   });
   const ids = new Set(page.entries.map((e) => e.book.id));
   const shown = new Set(shownEntries(page.entries));
@@ -527,6 +532,7 @@ function bookRow(
   b: ChapterBookSummary,
   number?: string,
   isPrimary?: boolean,
+  collectedIn?: string[],
 ): HTMLElement {
   const position =
     b.seriesPosition == null ? "" : ` #${formatSeriesNumber(b.seriesPosition)}`;
@@ -556,6 +562,8 @@ function bookRow(
       b.partOf
         ? h("span", { class: "tag tag-quiet" }, `Part ${b.partNumber}`)
         : isPrimary === false && h("span", { class: "tag tag-quiet" }, "Extra"),
+      inLine(collectedIn) &&
+        h("span", { class: "tag tag-quiet" }, inLine(collectedIn)),
     ),
     h(
       "div",

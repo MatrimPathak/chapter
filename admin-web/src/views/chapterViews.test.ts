@@ -1130,6 +1130,58 @@ describe("Published in parts", () => {
     ]);
   });
 
+  it("lists the books a book collects, adds one and removes one", async () => {
+    const shadow = { ...summary(PART, "Shadow Me", null), seriesPosition: 4.5 };
+    const collection: ChapterBook = {
+      ...book,
+      contains: [PART],
+    };
+    const { ctx, calls } = context((name, data) => {
+      const { kind } = data as { kind?: string };
+      if (name === "chapterFind")
+        return {
+          results: [
+            { ...book, id: PART, title: "Shadow Me" },
+            { ...book, id: PART2, title: "Reveal Me" },
+          ],
+        };
+      if (kind === "authors") return { author, books: [] };
+      if (kind === "series") return seriesPage(1);
+      return { work: collection, parts: [], contained: [shadow] };
+    });
+    const view = chapterBookView(ctx, ID);
+    document.body.replaceChildren(view);
+    await settle();
+    const section = view.querySelector<HTMLElement>(".contains")!;
+    expect(section.querySelector("h2")!.textContent).toBe("Contains (1)");
+    expect(
+      [...section.querySelectorAll(".result-meta")].map((r) => r.textContent),
+    ).toEqual(["Shadow MeOff-Campus #4.5"]);
+    [...section.querySelectorAll("button")]
+      .find((b) => b.textContent === "Add a book it contains")!
+      .click();
+    // A book already collected isn't offered again.
+    const options = await pick(section, "add-contained", "me");
+    expect(options).toEqual(["Reveal Me · Off-Campus #1"]);
+    section.querySelector("form")!.requestSubmit();
+    await settle();
+    expect(saves(calls)).toEqual([
+      { workId: ID, fields: { contains: [PART, PART2] } },
+    ]);
+    section
+      .querySelector<HTMLButtonElement>('[aria-label="Remove Shadow Me"]')!
+      .click();
+    await settle();
+    [...document.querySelectorAll<HTMLButtonElement>("dialog button")]
+      .find((b) => b.textContent === "Remove")!
+      .click();
+    await settle();
+    expect(saves(calls).at(-1)).toEqual({
+      workId: ID,
+      fields: { contains: [] },
+    });
+  });
+
   it("adds a part, asking only for what isn't the main book's", async () => {
     const { ctx, calls, routes } = answers(book);
     const view = chapterAddView(ctx, ID);
@@ -1382,6 +1434,14 @@ describe("Series", () => {
           position: 1.5,
           positionLabel: "1.5",
           isPrimary: false,
+          // Held in a collection, as Shadow Me is in Find Me.
+          collectedInTitles: ["Collected"],
+        },
+        {
+          book: summary("Companion"),
+          position: null,
+          positionLabel: null,
+          isPrimary: false,
         },
       ],
       primaryCount: 1,
@@ -1392,13 +1452,15 @@ describe("Series", () => {
     await settle();
 
     expect(view.querySelector(".work-meta p")!.textContent).toBe(
-      "A. Writer · 1 book of 5 · 1 extra · Ongoing",
+      "A. Writer · 1 book of 5 · 2 extras · Ongoing",
     );
     const rows = [...view.querySelectorAll(".result")];
     expect(
       rows.map((r) => r.querySelector(".series-number")!.textContent),
-    ).toEqual(["1", "1.5"]);
+    ).toEqual(["1", "1.5", "–"]);
     expect(rows[1]!.textContent).toContain("Extra");
+    expect(rows[1]!.textContent).toContain("In Collected");
+    expect(rows[0]!.textContent).not.toContain("In Collected");
     expect(
       view.querySelector<HTMLSelectElement>("[name=isCompleted]")!.value,
     ).toBe("no");
@@ -1414,12 +1476,24 @@ describe("Series", () => {
       [...phone.querySelectorAll(".pp-series-head .pp-pill")].map(
         (p) => p.textContent,
       ),
-    ).toEqual(["1 book", "Ongoing"]);
+      // As in the app, a numbered novella counts as a book of the series.
+    ).toEqual(["2 books", "Ongoing"]);
     expect(phone.textContent).toContain("Start with One");
     expect(
       [...phone.querySelectorAll(".pp-book-number")].map((n) => n.textContent),
-    ).toEqual(["Book 1", "Book 1.5"]);
+    ).toEqual(["Book 1", "Book 1.5 · Novella or extra"]);
+    // ...and goes in the reading order at its number, not with the extras.
+    // An extra without a number still goes with the extras, last.
+    const tiles = [...phone.querySelectorAll(".pp-tile-series")].map(
+      (t) => t.querySelector(".pp-tile-title")!.textContent,
+    );
+    expect(tiles).toEqual(["One", "Novella", "Companion"]);
     expect(phone.textContent).toContain("Novellas and extras");
+    expect(
+      [...phone.querySelectorAll(".pp-tile-series")].map((t) =>
+        t.textContent!.includes("In Collected"),
+      ),
+    ).toEqual([false, true, false]);
 
     const done = view.querySelector<HTMLSelectElement>("[name=isCompleted]")!;
     done.value = "yes";
