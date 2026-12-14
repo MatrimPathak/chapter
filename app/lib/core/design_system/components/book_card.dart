@@ -12,8 +12,9 @@ import 'chapter_images.dart';
 import 'chapter_progress.dart';
 import 'chapter_surfaces.dart';
 
-/// A book read or being read, shown as a badge on its cover.
-enum BookMark { read, reading }
+/// A book read, being read, or otherwise in the reader's library (want to
+/// read, did not finish), shown as a badge on its cover.
+enum BookMark { read, reading, inLibrary }
 
 /// Presentation data for book cards. Feature code maps its models to this so
 /// the design system stays independent of domain types.
@@ -165,7 +166,7 @@ class BookGridCard extends StatelessWidget {
             _coverSlot(
               data,
               coverWidth,
-              _MarkedCover(
+              MarkedCover(
                 data: data,
                 width: coverWidth,
                 cover: BookCover(
@@ -233,7 +234,7 @@ class BookListTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _MarkedCover(
+            MarkedCover(
               data: data,
               width: 52,
               cover: BookCover(
@@ -341,7 +342,7 @@ class ContinueReadingCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _MarkedCover(
+                MarkedCover(
                   data: data,
                   width: coverWidth,
                   cover: BookCover(
@@ -660,9 +661,9 @@ String _semanticLabel(BookCardData d) => [
 ].join(', ');
 
 /// A cover with its [BookMark] badge in the top corner: a tick for read, an
-/// open book for reading.
-class _MarkedCover extends StatelessWidget {
-  const _MarkedCover({required this.data, required this.width, required this.cover});
+/// open book for reading, a bookmark for any other book in the library.
+class MarkedCover extends StatelessWidget {
+  const MarkedCover({required this.data, required this.width, required this.cover, super.key});
 
   final BookCardData data;
   final double width;
@@ -712,6 +713,7 @@ class _MarkedCover extends StatelessWidget {
     final (icon, color) = switch (mark) {
       BookMark.read => (Icons.check_rounded, scheme.primary),
       BookMark.reading => (Icons.auto_stories_rounded, scheme.tertiary),
+      BookMark.inLibrary => (Icons.bookmark_rounded, scheme.secondary),
     };
     return PositionedDirectional(
       top: 4,

@@ -369,6 +369,11 @@ void main() {
     expect(find.text('Recommended for you'), findsOneWidget);
     expect(find.descendant(of: section, matching: find.text('Waiting Book')), findsWidgets);
     expect(find.text('Because you like Ann Author'), findsOneWidget);
+    // It's in the library already, and its cover says so.
+    expect(
+      find.descendant(of: section, matching: find.byKey(const ValueKey('book-mark-inLibrary'))),
+      findsOneWidget,
+    );
     expect(find.text('Not Mine'), findsNothing);
     expect(find.text('Trending Book'), findsNothing);
     expect(catalog.searchCalls, isEmpty);

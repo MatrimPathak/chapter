@@ -127,7 +127,11 @@ class CatalogRepositoryImpl implements CatalogRepository {
     };
     final cached = cachedId == null ? null : await _get('work:$cachedId');
     if (cached != null && _servableFromCache(result.failureOrNull)) {
-      final work = CatalogWork.fromJson(cached);
+      final saved = CatalogWork.fromJson(cached);
+      // The server marks every book Chapter's own or missing (TD-77). A copy
+      // without either was saved before the cache kept "missing", so it may
+      // be a book Chapter lacks: read-only until the server answers again.
+      final work = saved.chapter == null ? saved.copyWith(chapter: ChapterMatch.missing) : saved;
       // A copy with Chapter's details isn't the existing record.
       if (forDisplay || work.chapterId == null || work.chapterId == work.id) return Result.ok(work);
     }
@@ -382,11 +386,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
         ),
       );
 
-  /// "Missing" changes when an admin adds the book, so it isn't kept.
-  Future<void> _putWork(CatalogWork work) => _put(
-    'work:${work.id}',
-    (work.chapter == ChapterMatch.missing ? work.copyWith(chapter: null) : work).toJson(),
-  );
+  /// Kept as the server said, "not in Chapter's catalogue" too: a saved copy
+  /// of a book Chapter lacks stays read-only offline (TD-77). The server's
+  /// next answer replaces it once an admin adds the book.
+  Future<void> _putWork(CatalogWork work) => _put('work:${work.id}', work.toJson());
 
   Future<Map<String, dynamic>?> _get(String key) async {
     final row = await (_db.select(

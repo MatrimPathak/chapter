@@ -584,11 +584,15 @@ class _SeriesBookCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          BookCover(
-            title: work.title,
-            author: work.authors.firstOrNull,
-            imageUrl: cover,
+          MarkedCover(
+            data: BookCardData(title: work.title, mark: mark?.$1),
             width: 76,
+            cover: BookCover(
+              title: work.title,
+              author: work.authors.firstOrNull,
+              imageUrl: cover,
+              width: 76,
+            ),
           ),
           const SizedBox(width: ChapterSpacing.md),
           Expanded(
