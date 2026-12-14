@@ -381,11 +381,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
         ),
       );
 
-  /// "Missing" changes when an admin adds the book, so it isn't kept.
-  Future<void> _putWork(CatalogWork work) => _put(
-    'work:${work.id}',
-    (work.chapter == ChapterMatch.missing ? work.copyWith(chapter: null) : work).toJson(),
-  );
+  /// Kept as the server said, "not in Chapter's catalogue" too: a saved copy
+  /// of a book Chapter lacks stays read-only offline (TD-77). The server's
+  /// next answer replaces it once an admin adds the book.
+  Future<void> _putWork(CatalogWork work) => _put('work:${work.id}', work.toJson());
 
   Future<Map<String, dynamic>?> _get(String key) async {
     final row = await (_db.select(

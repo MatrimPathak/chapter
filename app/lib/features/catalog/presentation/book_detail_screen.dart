@@ -606,7 +606,10 @@ class _SeriesBookCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final work = entry.work;
-    final owned = work.id == null ? null : ref.watch(libraryEntryProvider(work.id!)).value;
+    // Chapter's id is on the shelf only as an alias when the reader's copy
+    // is saved under an older id: look the copy up under the shelf's id.
+    final shelfId = work.id == null ? null : ref.watch(shelfAliasesProvider)[work.id] ?? work.id;
+    final owned = shelfId == null ? null : ref.watch(libraryEntryProvider(shelfId)).value;
     final label = entry.positionLabel;
     return BookGridCard(
       data: BookCardData(
@@ -617,8 +620,8 @@ class _SeriesBookCard extends ConsumerWidget {
             ? l10n.seriesNovella
             : l10n.seriesBookNumber(label),
         coverUrl: owned?.book.coverUrl ?? work.coverUrl,
-        mark: bookMarkOf(owned?.status),
-        markLabel: owned == null ? null : statusLabel(l10n, owned.status),
+        mark: libraryMarkOf(owned?.status),
+        markLabel: libraryMarkOf(owned?.status) == null ? null : statusLabel(l10n, owned!.status),
       ),
       onTap: current ? null : () => context.push(AppRoutes.book(workKeyOf(work))),
     );

@@ -54,6 +54,9 @@ Future<void> showAddToLibrarySheet(
   bool scanned = false,
 }) async {
   final l10n = AppLocalizations.of(context);
+  // A book Chapter's catalogue lacks is seen, never added (TD-77), whichever
+  // screen asks.
+  if (work.chapter == ChapterMatch.missing) return _snack(context, l10n.notInChapterYet);
   final repo = ref.read(libraryRepositoryProvider);
   // Coming back after a removal: ownership and edition are still on record.
   final previous = await repo.watchEditions(work.id).first;

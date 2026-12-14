@@ -37,12 +37,12 @@ void main() {
   };
 
   test(
-    "a saved copy doesn't keep \"not in Chapter's catalogue\", which the setting decides",
+    "a saved copy keeps \"not in Chapter's catalogue\", so it stays read-only offline",
     () async {
       Future<ChapterMatch?> open() async =>
           (await repo.getWork(WorkById(theDeal.id))).valueOrNull!.chapter;
       for (final (match, saved) in [
-        (ChapterMatch.missing, null),
+        (ChapterMatch.missing, ChapterMatch.missing),
         (ChapterMatch.own, ChapterMatch.own),
       ]) {
         remote.handlers['catalogGetWork'] = (_) => {
