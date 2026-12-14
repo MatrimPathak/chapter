@@ -44,6 +44,8 @@ void main() {
       for (final (match, saved) in [
         (ChapterMatch.missing, ChapterMatch.missing),
         (ChapterMatch.own, ChapterMatch.own),
+        // Saved before the cache kept "missing": not trusted to be Chapter's.
+        (null, ChapterMatch.missing),
       ]) {
         remote.handlers['catalogGetWork'] = (_) => {
           'work': theDeal.copyWith(chapter: match).toJson(),
