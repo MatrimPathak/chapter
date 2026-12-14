@@ -74,13 +74,33 @@ final allNotesProvider = StreamProvider<List<Note>>((ref) {
 /// Statistics over the whole local history, or `null` while it loads. Built in
 /// the widget rather than a derived provider (TD-27), and reused until any of
 /// the underlying lists actually changes.
-StatsEngine? watchStats(WidgetRef ref) {
-  final entries = ref.watch(statsEntriesProvider).value;
-  final throughs = ref.watch(allReadThroughsProvider).value;
-  final sessions = ref.watch(allSessionsProvider).value;
-  final events = ref.watch(allProgressProvider).value;
-  final editions = ref.watch(allEditionsProvider).value;
-  final deleted = ref.watch(deletedSessionIdsProvider).value;
+StatsEngine? watchStats(WidgetRef ref) => _stats(
+  entries: ref.watch(statsEntriesProvider).value,
+  throughs: ref.watch(allReadThroughsProvider).value,
+  sessions: ref.watch(allSessionsProvider).value,
+  events: ref.watch(allProgressProvider).value,
+  editions: ref.watch(allEditionsProvider).value,
+  deleted: ref.watch(deletedSessionIdsProvider).value,
+);
+
+/// [watchStats] from a provider (the home screen widgets' snapshot).
+StatsEngine? watchStatsIn(Ref ref) => _stats(
+  entries: ref.watch(statsEntriesProvider).value,
+  throughs: ref.watch(allReadThroughsProvider).value,
+  sessions: ref.watch(allSessionsProvider).value,
+  events: ref.watch(allProgressProvider).value,
+  editions: ref.watch(allEditionsProvider).value,
+  deleted: ref.watch(deletedSessionIdsProvider).value,
+);
+
+StatsEngine? _stats({
+  required List<LibraryEntry>? entries,
+  required List<ReadThrough>? throughs,
+  required List<ReadingSession>? sessions,
+  required List<ProgressEvent>? events,
+  required List<UserEdition>? editions,
+  required Set<String>? deleted,
+}) {
   if (entries == null ||
       throughs == null ||
       sessions == null ||

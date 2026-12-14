@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/design_system/design_system.dart';
+import '../features/home_widget/application/home_widget_providers.dart';
 import '../features/profile/domain/user_preferences.dart';
 import '../l10n/generated/app_localizations.dart';
 import 'providers.dart';
@@ -28,7 +29,9 @@ class ChapterApp extends ConsumerWidget {
         }
       })
       // Apply telemetry consent whenever it changes.
-      ..listen(telemetryControllerProvider, (_, _) {});
+      ..listen(telemetryControllerProvider, (_, _) {})
+      // Keep the home screen widgets in step (and clear them on sign-out).
+      ..listen(homeWidgetSyncProvider, (_, _) {});
 
     return MaterialApp.router(
       title: 'Chapter',

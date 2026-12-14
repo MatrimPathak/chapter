@@ -15,4 +15,17 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- Home screen widgets. -->
+    <!-- A shelf cover: as wide as its share of the row, as tall as its 2:3 shape needs. -->
+    <style name="WidgetShelfCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:adjustViewBounds">true</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginHorizontal">4dp</item>
+    </style>
+    <!-- The shelf picker: a dialog in the system's light or dark style. -->
+    <style name="WidgetConfigTheme" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowNoTitle">false</item>
+    </style>
 </resources>

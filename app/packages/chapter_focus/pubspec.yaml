@@ -1,0 +1,19 @@
+name: chapter_focus
+description: "Chapter's Do Not Disturb and keep-screen-on channel (chapter/focus), as a plugin so every Flutter engine gets it, including the home screen widgets' background engine (docs/10 §6.2)."
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.38.1'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.chapterreads.chapter
+        pluginClass: FocusModePlugin

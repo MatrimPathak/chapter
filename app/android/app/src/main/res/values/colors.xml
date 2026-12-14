@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launch_background">#FCF9F8</color>
+    <!-- Home screen widgets: ChapterColors.light (docs/10). Cover colours
+         replace these per book in code; WidgetPalette.kt holds the same values. -->
+    <color name="widget_paper">#FCF9F8</color>
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_line">#C2C8C2</color>
+    <color name="widget_ink">#1B1C1C</color>
+    <color name="widget_ink_muted">#424843</color>
+    <color name="widget_accent">#294335</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_muted">#EAE7E7</color>
+    <color name="widget_badge">#D91B1C1C</color>
+    <color name="widget_on_badge">#FCF9F8</color>
 </resources>

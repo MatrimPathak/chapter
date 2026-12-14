@@ -26,6 +26,15 @@ class DriftActiveSessionStore implements ActiveSessionStore {
   }
 
   @override
+  Future<bool> create(ActiveSession session) => _db.transaction(() async {
+    // A transaction on the shared connection: nothing else writes in between,
+    // from this engine or the widgets' (`AppDatabase.forUser`).
+    if (await _db.select(_db.activeSessions).getSingleOrNull() != null) return false;
+    await write(session);
+    return true;
+  });
+
+  @override
   Future<void> write(ActiveSession session) => _db
       .into(_db.activeSessions)
       .insertOnConflictUpdate(

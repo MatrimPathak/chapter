@@ -25,8 +25,16 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   /// Opens (or creates) the database belonging to [uid].
-  factory AppDatabase.forUser(String uid) =>
-      AppDatabase(driftDatabase(name: 'chapter_${safeFileName(uid)}'));
+  ///
+  /// Shared across isolates: the app and the home screen widgets' background
+  /// engine (docs/10 §3.2) use one connection, so their writes are serialized
+  /// and each sees the other's changes.
+  factory AppDatabase.forUser(String uid) => AppDatabase(
+    driftDatabase(
+      name: 'chapter_${safeFileName(uid)}',
+      native: const DriftNativeOptions(shareAcrossIsolates: true),
+    ),
+  );
 
   @override
   int get schemaVersion => 6;
@@ -86,6 +94,11 @@ class AppDatabase extends _$AppDatabase {
   /// Sets a local, unsynced flag. Flags live in `sync_meta`, which is not exported.
   Future<void> setFlag(String key) async {
     await into(syncMeta).insertOnConflictUpdate(SyncMetaCompanion.insert(key: key, value: '1'));
+  }
+
+  /// Clears a local flag set by [setFlag].
+  Future<void> clearFlag(String key) async {
+    await (delete(syncMeta)..where((t) => t.key.equals(key))).go();
   }
 
   static String safeFileName(String uid) => uid.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_');

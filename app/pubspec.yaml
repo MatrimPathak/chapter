@@ -45,6 +45,10 @@ dependencies:
   file_picker: ^13.3.2
   share_plus: ^13.3.1
   path_provider: ^2.1.6
+  home_widget: ^0.10.0
+  # Do Not Disturb channel on every engine, including widget actions' (docs/10 §6.2).
+  chapter_focus:
+    path: packages/chapter_focus
 
 dev_dependencies:
   flutter_test:
