@@ -56,6 +56,7 @@ Future<void> _pump(
   CoverSchemeLoader? coverLoader,
   bool admin = false,
   List<String> shelf = const [],
+  Map<String, String> aliases = const {},
 }) async {
   tester.view.physicalSize = tall ? const Size(1080, 6000) : const Size(1080, 1800);
   addTearDown(tester.view.reset);
@@ -88,6 +89,18 @@ Future<void> _pump(
         libraryEntryProvider(work.id).overrideWith((ref) => Stream.value(null)),
         if (work.id != 'w1') libraryEntryProvider('w1').overrideWith((ref) => Stream.value(null)),
         libraryEntryProvider('w2').overrideWith((ref) => Stream.value(null)),
+        shelfAliasesProvider.overrideWithValue(aliases),
+        for (final id in aliases.values)
+          libraryEntryProvider(id).overrideWith(
+            (ref) => Stream.value(
+              LibraryEntry(
+                workId: id,
+                status: ReadingStatus.wantToRead,
+                book: BookSummary(title: id),
+                addedAt: DateTime(2026),
+              ),
+            ),
+          ),
         for (final id in ['p1', 'p2'])
           if (id != work.id) libraryEntryProvider(id).overrideWith((ref) => Stream.value(null)),
         libraryEntriesProvider.overrideWith(
@@ -262,6 +275,20 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, 1200));
     await tester.pumpAndSettle();
     expect(inBar, findsNothing);
+  });
+
+  testWidgets("a series book the shelf has under an older id shows it's in the library", (
+    tester,
+  ) async {
+    // The series lists Chapter's id; the reader's copy is saved under another.
+    await _pump(tester, shelf: const ['old-w2'], aliases: const {'w2': 'old-w2'});
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('book-series-list')),
+        matching: find.byKey(const ValueKey('book-mark-inLibrary')),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('leaves out the series list for a single book', (tester) async {

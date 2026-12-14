@@ -293,11 +293,21 @@ UserEdition userEditionOf(CatalogEdition e, {bool owned = false}) => UserEdition
   audioDurationSec: e.audioDurationSec,
 );
 
-/// The cover badge for a library status: read or reading only.
+/// The cover badge for a library status: read or reading only. For the
+/// Library tab, where every book is in the library.
 BookMark? bookMarkOf(ReadingStatus? status) => switch (status) {
   ReadingStatus.read => BookMark.read,
   ReadingStatus.reading => BookMark.reading,
   _ => null,
+};
+
+/// The cover badge for a book seen outside the Library tab: read, reading,
+/// or in the library with any other status; `null` when it isn't there.
+BookMark? libraryMarkOf(ReadingStatus? status) => switch (status) {
+  null || ReadingStatus.none => null,
+  ReadingStatus.read => BookMark.read,
+  ReadingStatus.reading => BookMark.reading,
+  ReadingStatus.wantToRead || ReadingStatus.dnf => BookMark.inLibrary,
 };
 
 /// The cover the reader has for each book in their library (the one they
@@ -356,5 +366,5 @@ String? coverOf(WorkSummary work, Map<String, String> covers) =>
 Map<String, (BookMark, String)> watchLibraryMarks(WidgetRef ref, AppLocalizations l10n) =>
     _withChapterIds(ref, {
       for (final e in ref.watch(libraryEntriesProvider).value ?? const <LibraryEntry>[])
-        if (bookMarkOf(e.status) case final mark?) e.workId: (mark, statusLabel(l10n, e.status)),
+        if (libraryMarkOf(e.status) case final mark?) e.workId: (mark, statusLabel(l10n, e.status)),
     });

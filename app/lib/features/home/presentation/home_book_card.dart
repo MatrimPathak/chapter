@@ -13,6 +13,8 @@ class HomeBookCard extends StatelessWidget {
     this.coverUrl,
     this.coverAuthor,
     this.noteIcon,
+    this.mark,
+    this.markLabel,
     this.onTap,
   });
 
@@ -28,6 +30,12 @@ class HomeBookCard extends StatelessWidget {
   /// Why it's here, in the highlight colour.
   final String note;
   final IconData? noteIcon;
+
+  /// Badge on the cover for a book in the library; `null` for none.
+  final BookMark? mark;
+
+  /// Spoken for [mark], e.g. "Want to read".
+  final String? markLabel;
   final VoidCallback? onTap;
 
   @override
@@ -36,12 +44,16 @@ class HomeBookCard extends StatelessWidget {
     return ChapterCard(
       onTap: onTap,
       child: Semantics(
-        label: [title, ?detail, note].join('. '),
+        label: [title, ?detail, ?markLabel, note].join('. '),
         excludeSemantics: true,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            BookCover(title: title, author: coverAuthor, imageUrl: coverUrl, width: 64),
+            MarkedCover(
+              data: BookCardData(title: title, mark: mark),
+              width: 64,
+              cover: BookCover(title: title, author: coverAuthor, imageUrl: coverUrl, width: 64),
+            ),
             const SizedBox(width: ChapterSpacing.lg),
             Expanded(
               child: Column(

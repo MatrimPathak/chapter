@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../../app/router/routes.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/progress_format.dart';
 import '../domain/recommendation.dart';
 import 'home_book_card.dart';
 
@@ -45,6 +47,8 @@ class RecommendationSection extends StatelessWidget {
       coverUrl: book.coverUrl,
       coverAuthor: book.authorNames.firstOrNull,
       note: reason,
+      mark: libraryMarkOf(r.entry.status),
+      markLabel: libraryMarkOf(r.entry.status) == null ? null : statusLabel(l10n, r.entry.status),
       onTap: () => unawaited(context.push(AppRoutes.book('id:${r.entry.workId}'))),
     );
   }

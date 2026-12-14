@@ -1,6 +1,6 @@
 # Chapter — Project Status
 
-_Last updated: 2026-12-13 (books that collect other books, Find Me holding Shatter Me 4.5 and 5.5: COMPLETED WITH WARNINGS, in review, functions deployed; Chapter's catalogue for every reader: COMPLETED WITH WARNINGS, in review; library book shows Buy from a series: fixed, deployed and confirmed on the phone; series order: parts entered as main books, novellas counted in place, in review)_
+_Last updated: 2026-12-14 (Library status on every book, and scans Chapter lacks can't be added: COMPLETED, PR MatrimPathak/chapter#43 open; books that collect other books, Find Me holding Shatter Me 4.5 and 5.5: COMPLETED WITH WARNINGS, in review, functions deployed; Chapter's catalogue for every reader: COMPLETED WITH WARNINGS, in review; library book shows Buy from a series: fixed, deployed and confirmed on the phone; series order: parts entered as main books, novellas counted in place, in review)_
 
 This is Chapter's **central development tracker**. It is governed by the `chapter-phase-guard` skill (`.claude/skills/chapter-phase-guard/SKILL.md`): every phase gets a pre-phase and a post-phase update here, and all changes stay unstaged until you explicitly approve Git publishing. It is mirrored to Chronicle (`DOC-70718024`). The detailed specs live in `docs/` (canonical). There is deliberately no separate `CHAPTER.md`, to avoid duplicate trackers.
 
@@ -170,6 +170,35 @@ Open blockers and spikes: **B3 store accounts, release key and App Check registr
 - **Admin website, local check (2026-12-13):** this branch's site on localhost:5176 against separate emulators (auth 9199, functions 5101, Firestore 8187) with a test admin and seeded Shatter Me books; the owner saw the Contains section on Find Me. Against production, localhost gets no App Check token, so calls are refused ("Sign in again to continue"); not a bug in this change.
 - **Chronicle:** in the active Sprint 22 `SPR-50045930` (only one sprint can be active): epic `EPIC-72861871`, story `US-15635589` (UNDER_REVIEW), bugs `BUG-67657899` (DONE), `BUG-02064467` and `BUG-41790799` (BACKLOG); report doc 55 `DOC-69523625`; doc 07 and doc 15 updated; comment on the epic for what remains.
 - **Next:** with your approval, deploy the functions (`chapterGet`, `chapterUpsertBook`, and the reader's series callable), then in the admin open Find Me, add Shadow Me and Reveal Me under Contains, and check Shatter Me's bar on the phone.
+
+## Library status on every book, and scans Chapter lacks can't be added (pre-phase record)
+
+- **Phase:** Phases 4 and 6 follow-up. **Status: COMPLETED, in review (see the post-phase record)** on `claude/book-library-status-visibility-7b4174` from `main` at `368cba6`. Working tree clean at start; nothing staged. Git publishing authorization: NOT GRANTED.
+- **Request (you, 2026-12-13):** on Home, a book page, a series page or any other screen, a book already in the library doesn't look any different. And a scanned ISBN for a book that isn't in Chapter's catalogue must not be addable to the library.
+- **Findings:** cover badges show only Read and Reading (`bookMarkOf`, `watchLibraryMarks`), so Want to read and Did not finish books look like books the reader doesn't have. Home's Recommended cards have no badge at all. The scan sheet and the book page already hide Add for a book Chapter lacks (`chapter: "missing"`, TD-77), but the device's catalogue cache drops that mark when it saves a book (`_putWork`), so offline, or when the catalogue is busy, the book page served from the cache offers Add. `showAddToLibrarySheet` never checks.
+- **Scope:**
+  1. A third cover badge, In library (a bookmark), for a book on the shelves that isn't Read or Reading (Want to read, Did not finish), on catalogue books everywhere: search, Discover, author, series page (its status pill too), the book page's In this series row, and Home's Recommended cards. The Library tab keeps its Read/Reading badges only (every book there is in the library).
+  2. The cache keeps the not-in-Chapter mark, so a cached copy stays read-only; the server's next answer replaces it when an admin adds the book.
+  3. `showAddToLibrarySheet` refuses a book Chapter lacks ("Not in Chapter's catalogue yet"), whatever screen calls it.
+- **Acceptance criteria:** AC1 a Want to read or DNF book shows an In library badge (with its status spoken) on search, Discover, author, series and book-page series cards; AC2 Home's Recommended cards show the badge; AC3 the Library tab is unchanged; AC4 a scanned book Chapter lacks can't be added from the scan sheet, the book page (online or from the cache) or the add sheet; AC5 `flutter analyze`, `dart format`, targeted tests per change, then the full `flutter test` before commit; AC6 this file and Chronicle updated.
+- **Dependencies:** none (app only; no functions change).
+- **Risks:** a cached "missing" copy stays read-only offline after an admin adds the book, until the app is online again (safe direction).
+
+## Library status on every book, and scans Chapter lacks can't be added (post-phase record)
+
+- **Status: COMPLETED, in review** on `claude/book-library-status-visibility-7b4174` (unstaged; nothing committed). Chronicle: sprint `SPR-50045930` (the active Sprint 22, shared), epic `EPIC-14220753`, stories `US-65007365` (badge) and `US-36407897` (scans), both UNDER_REVIEW; bug `BUG-61351745` (the cache dropped "missing", fixed, UNDER_REVIEW); report doc 56 `DOC-80454037`; doc 07 and doc 15 updated. The doc 03 mirror is refreshed from `main` after the merge.
+- **Implemented:**
+  - **In library badge:** `BookMark.inLibrary` (a bookmark, in the secondary colour) beside Read and Reading. `libraryMarkOf` gives it to Want to read and Did not finish books; `watchLibraryMarks` uses it, so search, Discover, author pages and the series page (cover badge or status pill) show every book in the library. The book page's In this series row uses it too. Home's Recommended cards (all from the library) show it on their cover (`HomeBookCard.mark`, via the now public `MarkedCover`). Continue your series already says In library / Not in your library. The Library tab keeps `bookMarkOf` (Read and Reading only).
+  - **Scans Chapter lacks:** the scan sheet and book page already hid Add online. The device cache now keeps `chapter: "missing"` (`_putWork`), so a cached copy (offline or busy catalogue) stays read-only; `showAddToLibrarySheet` refuses a missing book with "Not in Chapter's catalogue yet", whatever calls it.
+- **Files:** modified — `app/lib/core/design_system/components/book_card.dart`; `app/lib/features/catalog/{data/catalog_repository_impl,presentation/book_detail_screen}.dart`; `app/lib/features/home/presentation/{home_book_card,recommendation_section}.dart`; `app/lib/features/library/presentation/{library_providers,library_sheets}.dart`; tests `catalog/catalog_repository_impl_test` (a saved copy keeps "missing"), `home/home_sections_test` (Recommended badge); `docs/03-data-architecture.md`; this file. Created — `app/test/features/library/library_mark_test.dart` (status → badge, Library tab unchanged, add sheet refuses a missing book). No dependencies changed; no functions change.
+- **Verification:** `flutter analyze` no issues; `dart format` applied; targeted tests: design system, catalog, home, scanner 168 passed (one bogus path `test/features/search` in the command, which doesn't exist); library, discover, wishlist, series progress 191 passed. The badge test already covers every `BookMark` value. Full `flutter test` not run yet (runs before commit).
+- **Phone (your request, 2026-12-13):** prod release APK (`APP_CHECK_DEBUG=true`, Google client id) installed over the app on the Galaxy S23 (RZCWA2CRTSN) with `adb install -r` at 19:03 IST, keeping its data and App Check token; it launches with the debug provider and the log shows no App Check or app errors. Not yet tried by you.
+- **Deviation:** none. Continue your series cards were left as they are (their note already says In library).
+- **Known limitations:** a cached "missing" copy stays read-only offline after an admin adds the book, until the app is online again.
+- **Phone check (you, 2026-12-13): "the in library badge is not there".** Root cause: the book page's In this series row looked the reader's copy up by Chapter's id (`libraryEntryProvider(work.id)`). `watchShelfIds` also holds Chapter's id of a book saved under an older id, so `SeriesEntry.under` kept Chapter's id, and the lookup found nothing: no badge at all there, Read included (since PR #37). The series page showed the new status only as a text pill. **Fix:** the row looks the copy up under the shelf's id (`shelfAliasesProvider`); series page cards also show the badge on the cover (`MarkedCover`). Test: `book_page_sections_test` "a series book the shelf has under an older id" (fails without the fix). Analyze clean; catalog, design system, home and library tests 335 passed. Reinstalled with `adb install -r` at 19:13 IST; on the phone The Assassin's Blade's row shows Reading, the Read ticks and the In library bookmark on Heir of Fire to Kingdom of Ash. Chronicle `BUG-04375364`.
+- **Before commit:** `dart format --set-exit-if-changed` clean, full `flutter test` 1012 passed, 24 skipped (2026-12-14).
+- **Review fix (PR MatrimPathak/chapter#43, Codex, 2026-12-14):** a phone that cached a book Chapter lacks before this change still held it without the mark, so offline it could still offer Add. The server now marks every book `own` or `missing`, so a cached copy with neither is from before: `getWork` serves it as `missing` (read-only) until the server answers again. Test: `catalog_repository_impl_test` (an unmarked saved copy opens read-only). Analyze clean; full `flutter test` 1025 passed, 24 skipped. Chronicle `BUG-98044107`.
+- **Git:** you chose Create PR (2026-12-14): commit, push `claude/book-library-status-visibility-7b4174` and open a PR to `main`. Merge NOT GRANTED.
 
 ## Page goals miss pages read in a second edition (bug fix record)
 
@@ -1129,6 +1158,13 @@ _Started 2026-11-29 on branch `claude/isbn-first` from `main` at `f3761a6`. Stat
 - **B2:** Android SDK licenses are not accepted. Fix with `flutter doctor --android-licenses` (interactive, so you need to run it).
 
 ## E. Development history
+
+### 2026-12-13 — Library status on every book, and scans Chapter lacks can't be added (COMPLETED, in review)
+
+- **Built:** an In library bookmark badge on every book in the library outside the Library tab (search, Discover, author, series, the book page's series row, Home's Recommended); a book Chapter's catalogue lacks can't be added from the scan sheet, the book page (cached copies too) or the add sheet. Details in the post-phase record.
+- **Verification:** analyze and format clean; full `flutter test` 1012 passed, 24 skipped before commit.
+- **Phone:** installed over the app on the Galaxy S23 with `adb install -r` at 19:03 and 19:13 IST (data and token kept); you found the book page's series row showed no badges, fixed (`BUG-04375364`) and confirmed on the phone.
+- **Git:** committed and pushed with a PR to `main` on your approval (Create PR, 2026-12-14). Merge NOT GRANTED. PR MatrimPathak/chapter#43; `main` (#41) merged into the branch on 2026-12-14 to settle a conflict in this file.
 
 ### 2026-12-13 — Books that collect other books: Find Me holds 4.5 and 5.5 (COMPLETED WITH WARNINGS)
 
