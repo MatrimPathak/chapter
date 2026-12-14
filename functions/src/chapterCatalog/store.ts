@@ -75,6 +75,11 @@ export interface ChapterBook
   partOf?: PartLink | null;
   /** [partOf]'s id, for a book's parts. */
   partOfIds?: string[];
+  /**
+   * The books this one collects, by id: Find Me holds Shadow Me and Reveal
+   * Me. A reader with this book has read, or owns, each of them.
+   */
+  contains?: string[];
 }
 
 export interface ChapterAuthor extends Stamped {
@@ -163,6 +168,8 @@ export interface ChapterStore {
     limit: number,
     after?: string,
   ): Promise<ChapterBook[]>;
+  /** Books whose `contains` names any of [ids], at most [limit]. */
+  booksContaining(ids: string[], limit: number): Promise<ChapterBook[]>;
   /** Newest first. */
   listNewest<K extends ChapterKind>(
     kind: K,
@@ -251,6 +258,14 @@ export class MemoryChapterStore implements ChapterStore {
     return [...this.books.values()]
       .filter((b) => b[field]?.includes(id))
       .filter((b) => after === undefined || b.id > after)
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+      .map((b) => structuredClone(b));
+  }
+
+  async booksContaining(ids: string[], limit: number) {
+    return [...this.books.values()]
+      .filter((b) => b.contains?.some((id) => ids.includes(id)))
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .slice(0, limit)
       .map((b) => structuredClone(b));

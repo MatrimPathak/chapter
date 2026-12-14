@@ -272,6 +272,28 @@ describe("ChapterReaderCatalog", () => {
     expect(await pages()).toEqual([350, 350]);
   });
 
+  it("tells readers which books collect a series entry", async () => {
+    const admin = new ChapterCatalogService(store);
+    const shadow = await admin.upsertBook(UID, undefined, {
+      title: "Shadow Me",
+      series: [{ name: "Shatter Me", position: 4.5 }],
+    });
+    const find = await admin.upsertBook(UID, undefined, {
+      title: "Find Me",
+      contains: [shadow.id],
+    });
+    const series = await reader().getSeries(UID, {
+      seriesId: shadow.series[0]!.seriesId!,
+    });
+    expect(
+      series.entries.map((e) => [
+        e.chapterId,
+        e.collectedIn,
+        e.collectedInTitles,
+      ]),
+    ).toEqual([[shadow.id, [find.id], ["Find Me"]]]);
+  });
+
   describe("a book also published in parts", () => {
     const AUTHOR = "George R. R. Martin";
     const [SINGLE, ONE, TWO] = [

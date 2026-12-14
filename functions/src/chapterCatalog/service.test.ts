@@ -152,6 +152,108 @@ describe("ChapterCatalogService", () => {
     });
   });
 
+  describe("a book that collects others", () => {
+    const SERIES = "Shatter Me";
+    let shadow: BookView;
+    let reveal: BookView;
+    let find: BookView;
+    beforeEach(async () => {
+      shadow = await add({
+        title: "Shadow Me",
+        series: [{ name: SERIES, position: 4.5 }],
+      });
+      reveal = await add({
+        title: "Reveal Me",
+        series: [{ name: SERIES, position: 5.5 }],
+      });
+      find = await add({
+        title: "Find Me",
+        series: [{ name: SERIES, position: null }],
+        contains: [shadow.id, reveal.id, shadow.id],
+      });
+    });
+
+    it("keeps each book once and lists them in order", async () => {
+      expect(find.contains).toEqual([shadow.id, reveal.id]);
+      expect(titles(await chapter.listContained(find.id))).toEqual([
+        "Shadow Me",
+        "Reveal Me",
+      ]);
+    });
+
+    it("says on each series entry which books collect it", async () => {
+      const page = await chapter.getSeries(shadow.series[0]!.seriesId!);
+      expect(
+        page.entries.map((e) => [
+          e.book.title,
+          e.collectedIn,
+          e.collectedInTitles,
+        ]),
+      ).toEqual([
+        ["Shadow Me", [find.id], ["Find Me"]],
+        ["Reveal Me", [find.id], ["Find Me"]],
+        ["Find Me", [], []],
+      ]);
+    });
+
+    it("takes books off, and none with null", async () => {
+      const fewer = await chapter.upsertBook(ADMIN, find.id, {
+        contains: [reveal.id],
+      });
+      expect(fewer.contains).toEqual([reveal.id]);
+      const none = await chapter.upsertBook(ADMIN, find.id, { contains: null });
+      expect(none.contains).toEqual([]);
+      expect(await chapter.listContained(find.id)).toEqual([]);
+    });
+
+    it("leaves the books it collects alone when other fields change", async () => {
+      const renamed = await chapter.upsertBook(ADMIN, find.id, {
+        title: "Find Me (collection)",
+      });
+      expect(renamed.contains).toEqual([shadow.id, reveal.id]);
+    });
+
+    it("skips a collected book that was deleted", async () => {
+      await chapter.remove("books", reveal.id);
+      expect(titles(await chapter.listContained(find.id))).toEqual([
+        "Shadow Me",
+      ]);
+    });
+
+    it("refuses what makes no sense", async () => {
+      const other = await add({ title: "Other" });
+      const set = (id: string, contains: string[]) =>
+        chapter.upsertBook(ADMIN, id, { contains });
+      await expect(set(other.id, [other.id])).rejects.toThrow("contain itself");
+      await expect(set(other.id, [MISSING])).rejects.toThrow(
+        "isn't in the catalogue",
+      );
+      await expect(set(other.id, [find.id])).rejects.toThrow(
+        "collects other books itself",
+      );
+      await expect(set(shadow.id, [other.id])).rejects.toThrow(
+        "is collected in “Find Me”",
+      );
+      const many = Array.from(
+        { length: 21 },
+        (_, i) =>
+          `0193a000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`,
+      );
+      await expect(set(other.id, many)).rejects.toThrow("at most 20");
+    });
+
+    it("accepts a list of ids from the callable", () => {
+      const ok = chapterSchemas.UpsertBookInput.safeParse({
+        fields: { contains: [shadow.id] },
+      });
+      expect(ok.success).toBe(true);
+      const bad = chapterSchemas.UpsertBookInput.safeParse({
+        fields: { contains: ["not an id"] },
+      });
+      expect(bad.success).toBe(false);
+    });
+  });
+
   describe("adding a book", () => {
     it("saves every field, its first edition and who added it", async () => {
       const book = await add({

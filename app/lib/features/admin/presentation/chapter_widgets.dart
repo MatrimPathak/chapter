@@ -237,25 +237,36 @@ enum PickerKind { author, series, book }
 
 /// Searches your catalogue's authors or series as you type; the last
 /// option adds a new one with the full form. For a book, those that can
-/// become a part of [partOf]. Returns the record picked.
-Future<PickedRecord?> showRecordPicker(BuildContext context, PickerKind kind, {String? partOf}) {
+/// become a part of [partOf], or, with [collectedBy], any book but that one
+/// and those in [exclude]. Returns the record picked.
+Future<PickedRecord?> showRecordPicker(
+  BuildContext context,
+  PickerKind kind, {
+  String? partOf,
+  String? collectedBy,
+  Set<String> exclude = const {},
+}) {
   final l10n = AppLocalizations.of(context);
   return showChapterSheet<PickedRecord>(
     context: context,
     title: switch (kind) {
       PickerKind.author => l10n.adminChooseAuthor,
       PickerKind.series => l10n.adminChooseSeries,
+      PickerKind.book when collectedBy != null => l10n.adminAddContained,
       PickerKind.book => l10n.adminLinkPart,
     },
-    builder: (_) => _RecordPicker(kind: kind, partOf: partOf),
+    builder: (_) =>
+        _RecordPicker(kind: kind, partOf: partOf, collectedBy: collectedBy, exclude: exclude),
   );
 }
 
 class _RecordPicker extends ConsumerStatefulWidget {
-  const _RecordPicker({required this.kind, this.partOf});
+  const _RecordPicker({required this.kind, this.partOf, this.collectedBy, this.exclude = const {}});
 
   final PickerKind kind;
   final String? partOf;
+  final String? collectedBy;
+  final Set<String> exclude;
 
   @override
   ConsumerState<_RecordPicker> createState() => _RecordPickerState();
@@ -306,7 +317,9 @@ class _RecordPickerState extends ConsumerState<_RecordPicker> {
             .whenData(
               (l) => [
                 for (final b in l)
-                  if (b.id != widget.partOf && b.partOf == null)
+                  if (widget.collectedBy != null
+                      ? b.id != widget.collectedBy && !widget.exclude.contains(b.id)
+                      : b.id != widget.partOf && b.partOf == null)
                     (
                       record: PickedRecord(id: b.id, name: b.title),
                       detail: b.authorLine.isEmpty ? null : b.authorLine,

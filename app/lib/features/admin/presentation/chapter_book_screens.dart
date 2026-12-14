@@ -619,6 +619,9 @@ class _BookFormState extends ConsumerState<_BookForm> {
             const SizedBox(height: ChapterSpacing.xl),
             ChapterSectionHeader(title: l10n.adminParts),
             _Parts(book: book),
+            const SizedBox(height: ChapterSpacing.xl),
+            ChapterSectionHeader(title: l10n.adminContains),
+            _Contains(book: book),
           ],
           FormErrorText(_error),
           const SizedBox(height: ChapterSpacing.xl),
@@ -1220,6 +1223,95 @@ class _Parts extends ConsumerWidget {
               label: Text(l10n.adminLinkPart),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The books a saved [book] collects, like Find Me's two novellas, and a
+/// way to add one.
+class _Contains extends ConsumerWidget {
+  const _Contains({required this.book});
+
+  final ChapterBook book;
+
+  List<String> get _ids => [for (final b in book.contained) b.id];
+
+  Future<void> _save(
+    BuildContext context,
+    WidgetRef ref,
+    List<String> ids,
+    String Function(AppLocalizations) done,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(adminRepositoryProvider).setContained(book.id, ids);
+      if (context.mounted) refreshChapterCatalogue(ref);
+      messenger.showSnackBar(SnackBar(content: Text(done(l10n))));
+    } on Object catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(remoteMessage(l10n, e))));
+    }
+  }
+
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    final picked = await showRecordPicker(
+      context,
+      PickerKind.book,
+      collectedBy: book.id,
+      exclude: _ids.toSet(),
+    );
+    if (picked == null || !context.mounted) return;
+    await _save(context, ref, [..._ids, picked.id], (l10n) => l10n.adminContainedAdded);
+  }
+
+  Future<void> _remove(BuildContext context, WidgetRef ref, ChapterBookSummary b) async {
+    final l10n = AppLocalizations.of(context);
+    final ok = await showChapterConfirmDialog(
+      context: context,
+      title: l10n.adminRemoveContainedTitle(b.title, book.title),
+      body: l10n.adminRemoveContainedBody,
+      confirmLabel: l10n.adminRemoveContained,
+      cancelLabel: MaterialLocalizations.of(context).cancelButtonLabel,
+    );
+    if (!ok || !context.mounted) return;
+    await _save(context, ref, [
+      for (final id in _ids)
+        if (id != b.id) id,
+    ], (l10n) => l10n.adminContainedRemoved);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.adminContainsHint, style: context.textTheme.bodySmall),
+        for (final b in book.contained)
+          ListTile(
+            key: ValueKey('chapter-contained-${b.id}'),
+            contentPadding: EdgeInsets.zero,
+            leading: BookCover(title: b.title, imageUrl: b.coverUrl, width: 40),
+            title: Text(b.title),
+            subtitle: b.authors.isEmpty ? null : Text(b.authors.join(', ')),
+            trailing: IconButton(
+              key: ValueKey('chapter-remove-contained-${b.id}'),
+              tooltip: l10n.adminRemoveContained,
+              icon: const Icon(Icons.remove_circle_outline_rounded),
+              onPressed: () => unawaited(_remove(context, ref, b)),
+            ),
+            onTap: () => unawaited(context.push(AppRoutes.adminChapterBook(b.id))),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('chapter-add-contained'),
+            onPressed: () => unawaited(_add(context, ref)),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(l10n.adminAddContained),
+          ),
         ),
       ],
     );

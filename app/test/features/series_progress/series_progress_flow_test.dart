@@ -36,6 +36,9 @@ void main() {
     int total = 4,
     int seriesFailures = 0,
     Completer<void>? seriesGate,
+    List<SeriesEntry>? entries,
+    Map<String, double?> positions = const {},
+    Map<String, ShelfDetails> shelf = const {},
   }) async {
     tester.view
       ..physicalSize = const Size(1080, 4000)
@@ -61,7 +64,7 @@ void main() {
           title: 'Saga $n',
           seriesId: 's',
           seriesName: 'Saga',
-          seriesPosition: n * 1.0,
+          seriesPosition: positions.containsKey(id) ? positions[id] : n * 1.0,
         ),
         status: status,
       );
@@ -76,10 +79,11 @@ void main() {
       catalog: catalog
         ..seriesFailures = seriesFailures
         ..seriesGate = seriesGate
+        ..shelf = shelf
         ..series = CatalogSeries(
           id: 's',
           name: 'Saga',
-          entries: [for (var i = 1; i <= total; i++) book('b$i', i)],
+          entries: entries ?? [for (var i = 1; i <= total; i++) book('b$i', i)],
           primaryCount: total,
         ),
       clock: clock,
@@ -99,6 +103,36 @@ void main() {
     expect(find.text('Saga'), findsOneWidget);
     expect(find.text('1 of 4 read · 1 more in your library'), findsOneWidget);
     expect(find.text('Next: 2 · Saga 2'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('a book that collects a novella counts it, under the id the shelf has it by', (
+    tester,
+  ) async {
+    await launch(
+      tester,
+      {'b1': ReadingStatus.read, 'b2': ReadingStatus.read, 'hc-find': ReadingStatus.read},
+      entries: [
+        book('b1', 1),
+        book('b2', 2),
+        const SeriesEntry(
+          work: WorkSummary(
+            id: 'n',
+            ref: ProviderRef(provider: CatalogProvider.hardcover, externalId: 'n'),
+            title: 'A Novella',
+          ),
+          position: 2.5,
+          chapterId: 'n',
+          collectedIn: ['find'],
+        ),
+        book('b3', 3),
+      ],
+      positions: {'hc-find': null},
+      shelf: {
+        'hc-find': const ShelfDetails(workId: 'hc-find', chapterId: 'find', title: 'Find Me'),
+      },
+    );
+    expect(find.textContaining('3 of 4 read'), findsOneWidget);
     await unmountApp(tester);
   });
 

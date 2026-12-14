@@ -393,6 +393,13 @@ abstract class SeriesEntry with _$SeriesEntry {
     String? partOf,
     int? partNumber,
 
+    /// The [chapterId]s of books that collect this one: a reader with one of
+    /// them has this book too (Find Me holds Shadow Me and Reveal Me).
+    @Default([]) List<String> collectedIn,
+
+    /// Their titles, in the same order: "In Find Me" on the series page.
+    @Default([]) List<String> collectedInTitles,
+
     /// False when this version of the book can't be had.
     @Default(true) bool hasEditions,
   }) = _SeriesEntry;

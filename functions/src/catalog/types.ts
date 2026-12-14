@@ -307,6 +307,13 @@ export interface CatalogSeries {
     /** On a part: the [chapterId] of the book it's a part of. */
     partOf?: string | null;
     partNumber?: number | null;
+    /**
+     * The [chapterId]s of books that collect this one: a reader with one of
+     * them has this book too (Find Me holds Shadow Me and Reveal Me).
+     */
+    collectedIn?: string[];
+    /** Their titles, in the same order, for "In Find Me". */
+    collectedInTitles?: string[];
     /** False when only its parts, or only the single volume, can be had. */
     hasEditions?: boolean;
   }>;

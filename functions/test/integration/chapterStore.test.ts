@@ -228,4 +228,28 @@ describe("Chapter's own catalogue in Firestore", () => {
     await chapter.remove("authors", book.authors[0]!.id!);
     expect(await chapter.count("authors")).toBe(0);
   });
+  it("finds the books that collect a series' books", async () => {
+    const shadow = await add({
+      title: "Shadow Me",
+      series: [{ name: "Shatter Me", position: 4.5 }],
+    });
+    const reveal = await add({
+      title: "Reveal Me",
+      series: [{ name: "Shatter Me", position: 5.5 }],
+    });
+    const find = await add({
+      title: "Find Me",
+      contains: [shadow.id, reveal.id],
+    });
+    expect(
+      (await store.booksContaining([reveal.id, "missing"], 10)).map(
+        (b) => b.id,
+      ),
+    ).toEqual([find.id]);
+    const page = await chapter.getSeries(shadow.series[0]!.seriesId!);
+    expect(page.entries.map((e) => e.collectedIn)).toEqual([
+      [find.id],
+      [find.id],
+    ]);
+  });
 });
