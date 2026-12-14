@@ -30,7 +30,9 @@ private class ContinueReadingFactory(private val context: Context, private val w
   // Chapter's neutral colours, as the card behind the rows.
   private val palette = WidgetPalette.BASE
 
-  override fun onCreate() {}
+  override fun onCreate() {
+    // Nothing to set up: onDataSetChanged loads the books each time the list redraws.
+  }
 
   // Each row's height (dp), so whole rows fill the widget.
   private var rowHeight = 105f
@@ -48,7 +50,9 @@ private class ContinueReadingFactory(private val context: Context, private val w
     rowHeight = ContinueReadingWidget.rowHeight(h)
   }
 
-  override fun onDestroy() {}
+  override fun onDestroy() {
+    // Nothing to release: the service holds only the loaded list.
+  }
 
   override fun getCount(): Int = books.size
 

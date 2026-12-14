@@ -91,20 +91,7 @@ class HomeCardWidget : HomeWidgetProvider() {
       val views = RemoteViews(context.packageName, R.layout.widget_home_card)
       val book = snapshot?.reading?.firstOrNull()
       if (book == null) {
-        val signedOut = snapshot == null
-        views.setViewVisibility(R.id.card, View.GONE)
-        views.setViewVisibility(R.id.empty, View.VISIBLE)
-        views.setTextViewText(
-            R.id.empty_body,
-            context.getString(if (signedOut) R.string.widget_signed_out_body else R.string.widget_pick_body),
-        )
-        views.setTextViewText(
-            R.id.empty_button_label,
-            context.getString(if (signedOut) R.string.widget_open_chapter else R.string.widget_open_library),
-        )
-        val open = WidgetLinks.open(context, if (signedOut) null else WidgetLinks.library)
-        views.setOnClickPendingIntent(R.id.empty, open)
-        views.setOnClickPendingIntent(R.id.empty_button, open)
+        empty(context, views, signedOut = snapshot == null)
         return views
       }
       views.setViewVisibility(R.id.card, View.VISIBLE)
@@ -118,7 +105,7 @@ class HomeCardWidget : HomeWidgetProvider() {
       val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).takeIf { it > 0 } ?: 400
       // 5x4: Home's 96dp cover, with Also reading under the card. 5x3 has no room for Also
       // reading, so the cover grows to fill the height instead of leaving it empty.
-      val others = snapshot?.reading.orEmpty().drop(1)
+      val others = snapshot.reading.drop(1)
       val alsoRoom = h - featuredHeight(book)
       val alsoShown = others.isNotEmpty() && alsoCoverHeight(alsoRoom) >= MIN_ALSO_COVER_DP
       val aspect = if (book.squareCover) 1f else 1.5f
@@ -172,6 +159,23 @@ class HomeCardWidget : HomeWidgetProvider() {
       return views
     }
 
+    /** No book to show: signed out, or nothing being read. */
+    private fun empty(context: Context, views: RemoteViews, signedOut: Boolean) {
+      views.setViewVisibility(R.id.card, View.GONE)
+      views.setViewVisibility(R.id.empty, View.VISIBLE)
+      views.setTextViewText(
+          R.id.empty_body,
+          context.getString(if (signedOut) R.string.widget_signed_out_body else R.string.widget_pick_body),
+      )
+      views.setTextViewText(
+          R.id.empty_button_label,
+          context.getString(if (signedOut) R.string.widget_open_chapter else R.string.widget_open_library),
+      )
+      val open = WidgetLinks.open(context, if (signedOut) null else WidgetLinks.library)
+      views.setOnClickPendingIntent(R.id.empty, open)
+      views.setOnClickPendingIntent(R.id.empty_button, open)
+    }
+
     /**
      * "Also reading" in the [room] (dp) under the featured card: the other books' covers in
      * rows. Covers are never taller than a 5x4 widget makes them ([MAX_ALSO_COVER_DP]): a
@@ -222,29 +226,41 @@ class HomeCardWidget : HomeWidgetProvider() {
         if (canSize) views.setViewLayoutHeight(rowId, coverH, TypedValue.COMPLEX_UNIT_DIP)
         cells.forEachIndexed { c, viewId ->
           val book = if (c < across) shown.getOrNull(r * across + c) else null
-          if (book == null) {
-            views.setViewVisibility(viewId, View.GONE)
-            return@forEachIndexed
-          }
-          val cover =
-              WidgetDraw.shelfCover(
-                  context,
-                  WidgetShelfBook(
-                      workId = book.workId,
-                      title = book.title,
-                      coverKey = book.coverKey,
-                      monogram = book.monogram,
-                      seriesBadge = book.seriesBadge,
-                  ),
-                  coverW,
-                  shown.size,
-              )
-          if (cover != null) views.setImageViewBitmap(viewId, cover)
-          views.setContentDescription(viewId, book.title)
-          views.setViewVisibility(viewId, View.VISIBLE)
-          views.setOnClickPendingIntent(viewId, WidgetLinks.open(context, WidgetLinks.book(book.workId)))
+          alsoCover(context, views, viewId, book, coverW, shown.size)
         }
       }
+    }
+
+    /** One "Also reading" cover, or the cell hidden with no [book] for it. */
+    private fun alsoCover(
+        context: Context,
+        views: RemoteViews,
+        viewId: Int,
+        book: WidgetBook?,
+        coverW: Float,
+        count: Int,
+    ) {
+      if (book == null) {
+        views.setViewVisibility(viewId, View.GONE)
+        return
+      }
+      val cover =
+          WidgetDraw.shelfCover(
+              context,
+              WidgetShelfBook(
+                  workId = book.workId,
+                  title = book.title,
+                  coverKey = book.coverKey,
+                  monogram = book.monogram,
+                  seriesBadge = book.seriesBadge,
+              ),
+              coverW,
+              count,
+          )
+      if (cover != null) views.setImageViewBitmap(viewId, cover)
+      views.setContentDescription(viewId, book.title)
+      views.setViewVisibility(viewId, View.VISIBLE)
+      views.setOnClickPendingIntent(viewId, WidgetLinks.open(context, WidgetLinks.book(book.workId)))
     }
 
     /** Each edition's own progress, shown when the book is read in more than one (as Home). */

@@ -161,7 +161,7 @@ class ContinueReadingWidget : HomeWidgetProvider() {
     ) {
       views.setViewVisibility(R.id.timer, View.VISIBLE)
       val book = snapshot.reading.firstOrNull { it.workId == session.workId }
-      val title = session.title ?: book?.title ?: ""
+      val title = session.title ?: book?.title.orEmpty()
       val coverKey = session.coverKey ?: book?.coverKey
       val square = if (session.coverKey != null) session.squareCover else book?.squareCover ?: false
       val coverH = (rowDp - 24f).coerceAtLeast(48f)
