@@ -1,7 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <application>
+    <!-- Same values as the app's manifest: no backup of Chapter's data, HTTPS only. -->
+    <application
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
         <!-- Restores Do Not Disturb at the planned end even if the app is dead, and after a
              reboot. Same class name as before the move, so alarms already set still arrive. -->
         <receiver android:exported="false" android:name="com.chapterreads.chapter.FocusRestoreReceiver">

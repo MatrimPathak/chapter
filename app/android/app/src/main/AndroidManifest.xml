@@ -77,10 +77,15 @@
             android:exported="false" />
         <receiver
             android:name=".widget.SessionEndReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".widget.ContinueReadingWidget"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_continue_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -95,7 +100,7 @@
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver
             android:name=".widget.HomeCardWidget"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_home_card_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -106,7 +111,7 @@
         </receiver>
         <receiver
             android:name=".widget.ShelfWidget"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_shelf_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -119,7 +124,7 @@
              redraw when the day changes. -->
         <receiver
             android:name=".widget.GoalWidget"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_goal_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -130,7 +135,7 @@
         </receiver>
         <receiver
             android:name=".widget.GoalsWidget"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_goals_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

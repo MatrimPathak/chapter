@@ -29,6 +29,7 @@ class HomeCardWidget : HomeWidgetProvider() {
       widgetData: SharedPreferences,
   ) {
     val snapshot = WidgetSnapshot.load(widgetData)
+    SessionEndReceiver.schedule(context, snapshot?.session)
     for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, build(context, appWidgetManager, id, snapshot))
   }
 

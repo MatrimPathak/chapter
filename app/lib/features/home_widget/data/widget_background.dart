@@ -77,11 +77,15 @@ Future<void> _run(WidgetAction action) async {
         focusWanted: () => db.hasFlag(lastSessionUsedFocusFlag),
       );
       await service.settled();
-      if (snapshot != null) {
-        snapshot['session'] = session == null
+      // The app may have published a newer snapshot while the action ran:
+      // change only the session in the latest one, so its books, shelves
+      // and goals stay as the app wrote them.
+      final latest = _decode(await HomeWidget.getWidgetData<String>(WidgetStorageKeys.snapshot));
+      if (latest != null) {
+        latest['session'] = session == null
             ? null
-            : await _widgetSession(session, snapshot, clock.now(), library);
-        await store.writeSnapshot(jsonEncode(snapshot));
+            : await _widgetSession(session, latest, clock.now(), library);
+        await store.writeSnapshot(jsonEncode(latest));
       }
     } finally {
       await db.close();
