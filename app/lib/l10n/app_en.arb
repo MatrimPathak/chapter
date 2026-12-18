@@ -1230,6 +1230,8 @@
   "navDiscover": "Discover",
   "scanInLibrary": "In your library · {status}",
   "@scanInLibrary": {"placeholders": {"status": {"type": "String"}}},
+  "scanOtherEditionInLibrary": "Another edition is in your library · {status}",
+  "@scanOtherEditionInLibrary": {"placeholders": {"status": {"type": "String"}}},
   "wishlistTitle": "Wishlist",
   "wishlistAdded": "Added to your wishlist",
   "wishlistBought": "Enjoy it! It's on your shelves now.",

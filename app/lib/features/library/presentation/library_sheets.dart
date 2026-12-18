@@ -80,7 +80,9 @@ Future<void> showAddToLibrarySheet(
     finish = asked;
   }
   if (!context.mounted) return;
-  final edition = userEditionOf(choice.edition, owned: choice.owned);
+  // Filed under the book it joins: a shelf that knows the book by an older
+  // id lists the copy under that id, not the catalogue edition's.
+  final edition = userEditionOf(choice.edition.copyWith(workId: work.id), owned: choice.owned);
   final result = await repo.add(
     workId: work.id,
     book: bookSummaryOf(work, edition: choice.edition),

@@ -10,11 +10,13 @@ import 'package:chapter/features/catalog/domain/catalog_models.dart';
 import 'package:chapter/features/library/data/lww_library_repository.dart';
 import 'package:chapter/features/library/domain/library_models.dart';
 import 'package:chapter/features/library/domain/library_repository.dart';
+import 'package:chapter/features/library/presentation/library_providers.dart';
 import 'package:chapter/features/scanner/presentation/scan_screen.dart';
 import 'package:chapter/l10n/generated/app_localizations.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -26,6 +28,7 @@ Future<FakeCatalogRepository> pumpScanner(
   WidgetTester tester,
   String barcode, {
   LibraryRepository? library,
+  List<Override> overrides = const [],
 }) async {
   final repo = FakeCatalogRepository();
   final router = GoRouter(
@@ -58,6 +61,7 @@ Future<FakeCatalogRepository> pumpScanner(
           ),
           libraryRepositoryProvider.overrideWithValue(library),
         ],
+        ...overrides,
       ],
       child: MaterialApp.router(
         theme: ChapterTheme.light(),
@@ -124,6 +128,209 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     // Lets the library's closed queries finish (the shelf's stream closes a
     // frame later).
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+  });
+
+  testWidgets('another edition of a shelved book can still be added', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(() => tester.runAsync(db.close));
+    const clock = SystemClock();
+    final library = LwwLibraryRepository(
+      store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
+      db: db,
+      clock: clock,
+      ids: const UuidV7Generator(),
+      uid: FakeAuthRepository.testUser.uid,
+      onLocalWrite: () {},
+    );
+    // The reader owns the hardcover; the scan is of the paperback.
+    await tester.runAsync(
+      () => library.add(
+        workId: theDeal.id,
+        book: const BookSummary(title: 'The Deal', authorNames: ['Elle Kennedy']),
+        status: ReadingStatus.reading,
+        edition: UserEdition(
+          editionId: 'isbn-9780000000002',
+          workId: theDeal.id,
+          format: 'hardcover',
+          owned: true,
+          isbn13: '9780000000002',
+        ),
+      ),
+    );
+    await pumpScanner(tester, '9780349440842', library: library);
+    ProviderScope.containerOf(
+      tester.element(find.byType(ScanScreen)),
+    ).listen(currentUserIdProvider, (_, _) {});
+    await tester.pump();
+    await tester.tap(find.text('fake-detect'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('scan-in-library')), findsNothing);
+    expect(find.byKey(const Key('scan-other-edition')), findsOneWidget);
+    expect(find.textContaining('Another edition is in your library'), findsOneWidget);
+    expect(find.byKey(const Key('scan-add')), findsOneWidget);
+    expect(find.byKey(const Key('scan-wishlist')), findsNothing);
+
+    // Adding opens the add sheet for this exact edition.
+    await tester.tap(find.byKey(const Key('scan-add')));
+    // The add sheet reads the library too: real database time again.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Add to library'), findsWidgets);
+    expect(find.textContaining('9780349440842'), findsWidgets);
+    await tester.ensureVisible(find.byKey(const Key('add-confirm')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('add-confirm')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    final copies = (await tester.runAsync(() => library.watchEditions(theDeal.id).first))!;
+    expect(
+      {for (final e in copies) e.isbn13: e.owned},
+      {'9780000000002': true, '9780349440842': true},
+    );
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+  });
+
+  testWidgets('a copy added to a book shelved under an older id is listed with it', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(() => tester.runAsync(db.close));
+    const clock = SystemClock();
+    final library = LwwLibraryRepository(
+      store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
+      db: db,
+      clock: clock,
+      ids: const UuidV7Generator(),
+      uid: FakeAuthRepository.testUser.uid,
+      onLocalWrite: () {},
+    );
+    const oldId = 'ol-the-deal';
+    await tester.runAsync(
+      () => library.add(
+        workId: oldId,
+        book: const BookSummary(title: 'The Deal', authorNames: ['Elle Kennedy']),
+        status: ReadingStatus.reading,
+        edition: const UserEdition(
+          editionId: 'isbn-9780000000002',
+          workId: oldId,
+          format: 'hardcover',
+          owned: true,
+          isbn13: '9780000000002',
+        ),
+      ),
+    );
+    // An earlier add filed this copy under the catalogue's id, out of sight.
+    await tester.runAsync(
+      () => library.setOwned(
+        UserEdition(
+          editionId: 'e1',
+          workId: theDeal.id,
+          format: 'paperback',
+          isbn13: '9780349440842',
+        ),
+        owned: true,
+      ),
+    );
+    await pumpScanner(
+      tester,
+      '9780349440842',
+      library: library,
+      overrides: [
+        shelfAliasesProvider.overrideWithValue({theDeal.id: oldId}),
+      ],
+    );
+    ProviderScope.containerOf(
+      tester.element(find.byType(ScanScreen)),
+    ).listen(currentUserIdProvider, (_, _) {});
+    await tester.pump();
+    await tester.tap(find.text('fake-detect'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scan-other-edition')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('scan-add')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.byKey(const Key('add-confirm')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('add-confirm')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    final copies = (await tester.runAsync(() => library.watchEditions(oldId).first))!;
+    expect(
+      {for (final e in copies) e.isbn13: e.owned},
+      {'9780000000002': true, '9780349440842': true},
+    );
+    expect((await tester.runAsync(() => library.watchEditions(theDeal.id).first))!, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+  });
+
+  testWidgets('scanning the edition already on the shelves says so', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(() => tester.runAsync(db.close));
+    const clock = SystemClock();
+    final library = LwwLibraryRepository(
+      store: LwwStore(db: db, clock: clock, ids: const UuidV7Generator()),
+      db: db,
+      clock: clock,
+      ids: const UuidV7Generator(),
+      uid: FakeAuthRepository.testUser.uid,
+      onLocalWrite: () {},
+    );
+    await tester.runAsync(
+      () => library.add(
+        workId: theDeal.id,
+        book: const BookSummary(title: 'The Deal', authorNames: ['Elle Kennedy']),
+        status: ReadingStatus.reading,
+        edition: UserEdition(
+          editionId: 'e1',
+          workId: theDeal.id,
+          format: 'paperback',
+          owned: true,
+          isbn13: '9780349440842',
+        ),
+      ),
+    );
+    await pumpScanner(tester, '9780349440842', library: library);
+    ProviderScope.containerOf(
+      tester.element(find.byType(ScanScreen)),
+    ).listen(currentUserIdProvider, (_, _) {});
+    await tester.pump();
+    await tester.tap(find.text('fake-detect'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('scan-in-library')), findsOneWidget);
+    expect(find.byKey(const Key('scan-add')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 1));
     }
