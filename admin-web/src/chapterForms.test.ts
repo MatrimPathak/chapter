@@ -13,6 +13,9 @@ import {
   buildFields,
   buildSeries,
   buildSeriesFields,
+  driveFileId,
+  driveFileIds,
+  driveLink,
   editionValues,
   formatDuration,
   isTranslation,
@@ -255,6 +258,73 @@ describe("editions", () => {
     expect(formatDuration(36_300)).toBe("10 h 5 min");
     expect(formatDuration(2700)).toBe("45 min");
     expect(formatDuration(7200)).toBe("2 h");
+  });
+});
+
+describe("Google Drive files", () => {
+  const A = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+  const B = "1ZyXwVuTsRqPoNmLkJiHgFeDcBa543210";
+
+  it("reads the file id from any Drive file link, or the bare id", () => {
+    for (const text of [
+      `https://drive.google.com/file/d/${A}/view?usp=sharing`,
+      `https://drive.google.com/file/d/${A}/view?usp=drive_link`,
+      `https://drive.google.com/file/u/1/d/${A}/view`,
+      `https://drive.google.com/open?id=${A}`,
+      `https://drive.google.com/uc?export=download&id=${A}`,
+      `https://drive.usercontent.google.com/download?id=${A}&export=download`,
+      `  ${A}  `,
+    ])
+      expect(driveFileId(text), text).toBe(A);
+    for (const text of [
+      `https://drive.google.com/drive/folders/${A}`,
+      `https://example.com/file/d/${A}/view`,
+      "https://drive.google.com/file/d/short/view",
+      "not a link",
+      "",
+    ])
+      expect(driveFileId(text), text).toBeNull();
+  });
+
+  it("takes one link per line, in order, once each", () => {
+    expect(
+      driveFileIds(`${driveLink(A)}\n\n  ${B}\r\n${driveLink(A)}\n`),
+    ).toEqual({ ok: true, value: [A, B] });
+    expect(driveFileIds(`${A}\nhttps://example.com/x`)).toEqual({
+      ok: false,
+      error: FORM_MESSAGES.drive(2),
+    });
+  });
+
+  it("open as share links and are sent as ids when changed", () => {
+    const withFiles: ChapterEdition = { ...edition, driveFileIds: [A, B] };
+    const initial = editionValues(withFiles);
+    expect(initial.driveLinks).toBe(`${driveLink(A)}\n${driveLink(B)}`);
+    expect(buildEdition(initial, initial, false)).toEqual({
+      ok: true,
+      fields: {},
+    });
+    expect(
+      buildEdition({ ...initial, driveLinks: driveLink(B) }, initial, false),
+    ).toEqual({ ok: true, fields: { driveFileIds: [B] } });
+    expect(
+      buildEdition({ ...initial, driveLinks: "" }, initial, false),
+    ).toEqual({ ok: true, fields: { driveFileIds: [] } });
+    const fresh = editionValues(null);
+    expect(
+      buildEdition(
+        { ...fresh, format: "audiobook", driveLinks: A },
+        fresh,
+        true,
+      ),
+    ).toEqual({ ok: true, fields: { format: "audiobook", driveFileIds: [A] } });
+    expect(buildEdition({ ...fresh, driveLinks: "nope" }, fresh, true)).toEqual(
+      {
+        ok: false,
+        error: FORM_MESSAGES.drive(1),
+        field: "driveLinks",
+      },
+    );
   });
 });
 

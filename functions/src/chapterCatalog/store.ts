@@ -40,6 +40,12 @@ export interface ChapterEdition extends CatalogEdition {
   description: string | null;
   descriptionRich: RichDocument | null;
   contributors: Contributor[];
+  /**
+   * On an audio edition: the Google Drive file ids of its audio, in playing
+   * order, from "Anyone with the link" share links. Prologue streams them.
+   * Absent on older editions and on every other format.
+   */
+  driveFileIds?: string[];
 }
 
 /**
@@ -80,6 +86,11 @@ export interface ChapterBook
    * Me. A reader with this book has read, or owns, each of them.
    */
   contains?: string[];
+  /**
+   * Every edition's Google Drive file ids, for refusing a file that's
+   * already on another book (TD-80).
+   */
+  driveFileIds?: string[];
 }
 
 export interface ChapterAuthor extends Stamped {
@@ -170,6 +181,8 @@ export interface ChapterStore {
   ): Promise<ChapterBook[]>;
   /** Books whose `contains` names any of [ids], at most [limit]. */
   booksContaining(ids: string[], limit: number): Promise<ChapterBook[]>;
+  /** Books with any of the Google Drive files [ids], at most [limit]. */
+  booksWithDriveFiles(ids: string[], limit: number): Promise<ChapterBook[]>;
   /** Newest first. */
   listNewest<K extends ChapterKind>(
     kind: K,
@@ -266,6 +279,14 @@ export class MemoryChapterStore implements ChapterStore {
   async booksContaining(ids: string[], limit: number) {
     return [...this.books.values()]
       .filter((b) => b.contains?.some((id) => ids.includes(id)))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+      .map((b) => structuredClone(b));
+  }
+
+  async booksWithDriveFiles(ids: string[], limit: number) {
+    return [...this.books.values()]
+      .filter((b) => b.driveFileIds?.some((id) => ids.includes(id)))
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .slice(0, limit)
       .map((b) => structuredClone(b));

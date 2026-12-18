@@ -1,6 +1,7 @@
 import {
   BOOK_FIELDS,
   CONTRIBUTOR_FIELDS,
+  DRIVE_FIELD,
   EDITION_FIELDS,
   FORM_MESSAGES,
   LENGTH_FIELD,
@@ -942,7 +943,7 @@ function editionInputs(
 ) {
   const initial = editionValues(edition);
   const { els, controls } = fieldsFor(
-    [...EDITION_FIELDS, LENGTH_FIELD, ...CONTRIBUTOR_FIELDS],
+    [...EDITION_FIELDS, LENGTH_FIELD, DRIVE_FIELD, ...CONTRIBUTOR_FIELDS],
     initial,
     prefix,
   );
@@ -960,6 +961,7 @@ function editionInputs(
     els.pageCount!.hidden = isAudio();
     els.audioLength!.hidden = !isAudio();
     els.narrators!.hidden = !isAudio();
+    els.driveLinks!.hidden = !isAudio();
     els.asin!.hidden = !hasAsin();
     els.isbn!.hidden = hasAsin();
   };
@@ -1067,6 +1069,7 @@ function editionInputs(
       els.illustrators,
       els.translators,
     ),
+    els.driveLinks,
   ];
 
   const typed = (): Values => ({
@@ -1075,6 +1078,7 @@ function editionInputs(
     asin: hasAsin() ? (controls.asin!.value ?? "") : "",
     audioLength: isAudio() ? (controls.audioLength!.value ?? "") : "",
     narrators: isAudio() ? (controls.narrators!.value ?? "") : "",
+    driveLinks: isAudio() ? (controls.driveLinks!.value ?? "") : "",
     // Hidden: left as it was.
     translators: translated()
       ? (controls.translators!.value ?? "")
@@ -1353,11 +1357,19 @@ function editionLine(e: ChapterEdition): string {
     e.publishedDate,
     e.pageCount && `${e.pageCount} pages`,
     formatDuration(e.audioDurationSec),
+    driveCount(e),
     languageName(e.language),
     ...peopleLines(e),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** "Streams from 1 audio file" / "… 3 audio files", or "" for none. */
+function driveCount(e: ChapterEdition): string {
+  const n = e.driveFileIds?.length ?? 0;
+  if (n === 0) return "";
+  return `Streams from ${n} audio file${n === 1 ? "" : "s"}`;
 }
 
 /** "Narrated by A, B", "Illustrated by C", "Translated by D". */
@@ -1976,6 +1988,9 @@ function editionForm(
     const built = inputs.build(isNew);
     if (!built.ok) return showError(error, built.error, built.control);
     if (!isNew && Object.keys(built.fields).length === 0) {
+      // A link written another way to the same Drive file is no change:
+      // the form shows each file as drive.google.com/file/d/<id>/view.
+      toast("Nothing changed: this edition already has these details");
       cancel();
       return;
     }

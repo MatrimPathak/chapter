@@ -1146,6 +1146,112 @@ describe("ChapterCatalogService", () => {
       expect(paper.editions[1]!.contributors).toEqual([]);
     });
   });
+
+  describe("Google Drive files", () => {
+    const A = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+    const B = "1ZyXwVuTsRqPoNmLkJiHgFeDcBa543210";
+
+    it("are kept on an audio edition, in order, once each", async () => {
+      const book = await add({
+        title: "Dune",
+        edition: { format: "audiobook", driveFileIds: [` ${A} `, B, A, ""] },
+      });
+      expect(book.editions[0]!.driveFileIds).toEqual([A, B]);
+
+      const cleared = await chapter.saveEdition(
+        ADMIN,
+        book.id,
+        book.editions[0]!.id,
+        { driveFileIds: [] },
+      );
+      expect(cleared.editions[0]).not.toHaveProperty("driveFileIds");
+    });
+
+    it("are dropped when the edition isn't audio", async () => {
+      const book = await add({
+        title: "Dune",
+        edition: { format: "audible", driveFileIds: [A] },
+      });
+      const paper = await chapter.saveEdition(
+        ADMIN,
+        book.id,
+        book.editions[0]!.id,
+        { format: "paperback" },
+      );
+      expect(paper.editions[0]).not.toHaveProperty("driveFileIds");
+      const ebook = await chapter.saveEdition(ADMIN, book.id, undefined, {
+        format: "ebook",
+        driveFileIds: [B],
+      });
+      expect(ebook.editions[1]).not.toHaveProperty("driveFileIds");
+    });
+
+    it("refuses what isn't a Drive file id", async () => {
+      await expect(
+        add({
+          title: "Dune",
+          edition: {
+            format: "audiobook",
+            driveFileIds: ["https://drive.google.com/file/d/x/view"],
+          },
+        }),
+      ).rejects.toThrow("Not an audio file link.");
+    });
+
+    it("refuses a file another book already has, naming it", async () => {
+      const sky = await add({
+        title: "House of Sky and Breath",
+        edition: { format: "audible", driveFileIds: [A] },
+      });
+      expect(sky.driveFileIds).toEqual([A]);
+      const flame = await add({
+        title: "House of Flame and Shadow",
+        edition: { format: "audible" },
+      });
+      await expect(
+        chapter.saveEdition(ADMIN, flame.id, flame.editions[0]!.id, {
+          driveFileIds: [B, A],
+        }),
+      ).rejects.toThrow(
+        `“House of Sky and Breath” already has the audio file ${A}.`,
+      );
+      await expect(
+        add({
+          title: "House of Earth and Blood",
+          edition: { format: "audiobook", driveFileIds: [A] },
+        }),
+      ).rejects.toThrow("already has the audio file");
+
+      // Once the first book lets the file go, the other can have it.
+      await chapter.saveEdition(ADMIN, sky.id, sky.editions[0]!.id, {
+        driveFileIds: [],
+      });
+      const saved = await chapter.saveEdition(
+        ADMIN,
+        flame.id,
+        flame.editions[0]!.id,
+        { driveFileIds: [A] },
+      );
+      expect(saved.driveFileIds).toEqual([A]);
+      // Saving a book again keeps its own files.
+      await chapter.saveEdition(ADMIN, flame.id, flame.editions[0]!.id, {
+        driveFileIds: [A, B],
+      });
+    });
+
+    it("refuses one file on two editions of a book", async () => {
+      const book = await add({
+        title: "Dune",
+        edition: { format: "audible", driveFileIds: [A] },
+      });
+      await expect(
+        chapter.saveEdition(ADMIN, book.id, undefined, {
+          format: "audiobook",
+          driveFileIds: [A],
+        }),
+      ).rejects.toThrow("Another edition of this book already has");
+    });
+  });
 });
 
 describe("names and search keys", () => {

@@ -127,6 +127,8 @@ export interface Contributor {
 export interface ChapterEdition extends CatalogEdition {
   /** Amazon's id, on Audible and Kindle editions. */
   asin?: string | null;
+  /** Google Drive file ids of an audio edition's audio, in playing order. */
+  driveFileIds?: string[];
   /** Narrators, illustrators and translators; absent on older editions. */
   contributors?: Contributor[];
   /** This edition's own; null = the book's. */
