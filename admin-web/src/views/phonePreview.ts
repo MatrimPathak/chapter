@@ -187,12 +187,51 @@ export function withPreview(
   main: HTMLElement | HTMLElement[],
   preview: { el: HTMLElement },
 ): HTMLElement {
+  const side = h("aside", { class: "with-preview-side" }, preview.el);
+  fitPhone(side);
   return h(
     "div",
     { class: "with-preview" },
     h("div", { class: "with-preview-main" }, main),
-    h("aside", { class: "with-preview-side" }, preview.el),
+    side,
   );
+}
+
+/** The phone's drawn size with its frame (see .phone), and its captions'. */
+const PHONE_WIDTH = 414;
+const PHONE_HEIGHT = 868;
+const CAPTIONS = 90;
+
+/**
+ * Scales the phone in [side] to fill the room beside the form, kept whole:
+ * the most it can be scaled by width and by height, from half size to
+ * 1.2. Only while the side column is beside the form (it's sticky then);
+ * stacked under it, the stylesheet's sizes stand.
+ */
+export function phoneZoomFor(width: number, height: number): number {
+  const zoom = Math.min(
+    width / (PHONE_WIDTH + 24),
+    (height - CAPTIONS) / PHONE_HEIGHT,
+  );
+  return Math.round(Math.max(0.5, Math.min(1.2, zoom)) * 1000) / 1000;
+}
+
+function fitPhone(side: HTMLElement): void {
+  if (typeof ResizeObserver === "undefined") return;
+  const fit = () => {
+    const style = getComputedStyle(side);
+    if (style.position !== "sticky") {
+      side.style.removeProperty("--phone-zoom");
+      return;
+    }
+    const padding =
+      parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    side.style.setProperty(
+      "--phone-zoom",
+      String(phoneZoomFor(side.clientWidth, side.clientHeight - padding)),
+    );
+  };
+  new ResizeObserver(fit).observe(side);
 }
 
 // ─── The page ───

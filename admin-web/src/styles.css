@@ -1051,13 +1051,14 @@ textarea:focus {
 
 /* ── Part 4: editor, pills, picker, dialogs, covers, phone preview ── */
 
-/* The book pages use the width: form on the left, phone on the right. */
+/* The book pages use the whole width: the form on the left, at a width
+   that reads well, and the phone centred in the rest of the screen. */
 .content:has(.with-preview) {
-  max-width: 1480px;
+  max-width: none;
 }
 .with-preview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1100px) minmax(340px, 1fr);
   gap: 2.5rem;
   align-items: start;
 }
@@ -1073,9 +1074,18 @@ textarea:focus {
 .with-preview-main .book-form {
   max-width: none;
 }
+/* As tall as the window and kept in view, with the phone in its middle;
+   phonePreview.ts scales the phone to the room it has (--phone-zoom). */
 .with-preview-side {
   position: sticky;
-  top: 1.5rem;
+  top: 0;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  margin-top: -2rem;
+  padding: 1.5rem 0;
+  display: grid;
+  place-items: center;
 }
 @media (max-width: 1180px) {
   .with-preview {
@@ -1083,6 +1093,9 @@ textarea:focus {
   }
   .with-preview-side {
     position: static;
+    height: auto;
+    margin-top: 0;
+    padding: 0;
     justify-self: center;
   }
 }
@@ -1452,16 +1465,16 @@ textarea:focus {
   box-shadow:
     0 0 0 2px #3a3b3b,
     0 24px 60px rgb(0 0 0 / 25%);
-  zoom: 0.8;
+  zoom: var(--phone-zoom, 0.8);
 }
 @media (max-height: 880px) {
   .phone {
-    zoom: 0.72;
+    zoom: var(--phone-zoom, 0.72);
   }
 }
 @media (max-height: 780px) {
   .phone {
-    zoom: 0.62;
+    zoom: var(--phone-zoom, 0.62);
   }
 }
 .phone-notch {

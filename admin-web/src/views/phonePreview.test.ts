@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { coloursFrom, dominant, formatDate } from "./phonePreview";
+import {
+  coloursFrom,
+  dominant,
+  formatDate,
+  phoneZoomFor,
+} from "./phonePreview";
 
 describe("phone preview", () => {
+  it("scales the phone to the room beside the form, kept whole", () => {
+    // A tall window: the width sets the size.
+    expect(phoneZoomFor(438, 2000)).toBe(1);
+    // A short one: the height does.
+    expect(phoneZoomFor(900, 90 + 868 * 0.75)).toBe(0.75);
+    // Never past 1.2, nor under half size.
+    expect(phoneZoomFor(4000, 4000)).toBe(1.2);
+    expect(phoneZoomFor(100, 100)).toBe(0.5);
+  });
+
   it("writes dates as the app does", () => {
     expect(formatDate("2016-03-12")).toBe("12 Mar 2016");
     expect(formatDate("2016-03")).toBe("Mar 2016");

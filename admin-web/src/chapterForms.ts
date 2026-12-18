@@ -51,8 +51,8 @@ export const FORM_MESSAGES = {
   audio: "Write the length like 10 h 5 min or 10:05.",
   translatedTitle: "An edition in another language needs its own title.",
   drive: (line: number) =>
-    `Line ${line} isn't a Google Drive file link. Use the file's "Anyone with the link" share link.`,
-  driveTooMany: "An edition can have at most 300 Drive files.",
+    `Line ${line} isn't an audio file link. Use the file's "Anyone with the link" share link.`,
+  driveTooMany: "An edition can have at most 300 audio files.",
 } as const;
 
 // ─── Field lists ───
@@ -234,9 +234,9 @@ export const LENGTH_FIELD: FieldSpec = {
  */
 export const DRIVE_FIELD: FieldSpec = {
   key: "driveLinks",
-  label: "Google Drive files",
+  label: "Audio files",
   kind: "longtext",
-  hint: 'One "Anyone with the link" share link per line, in playing order. Prologue streams these.',
+  hint: 'One "Anyone with the link" share link per line, in playing order. Prologue streams these. Each file can be on one book only, and a saved link is shown in a standard form.',
 };
 
 /** People besides the author, per edition; each list becomes `contributors`. */

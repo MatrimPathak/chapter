@@ -131,6 +131,23 @@ export class FirestoreChapterStore implements ChapterStore {
     return [...found.values()].slice(0, limit);
   }
 
+  async booksWithDriveFiles(
+    ids: string[],
+    limit: number,
+  ): Promise<ChapterBook[]> {
+    const found = new Map<string, ChapterBook>();
+    // `array-contains-any` takes at most 30 values.
+    for (let i = 0; i < ids.length && found.size < limit; i += 30) {
+      const snap = await this.db // NOSONAR: groups in turn, few per edition
+        .collection(C.books)
+        .where("driveFileIds", "array-contains-any", ids.slice(i, i + 30))
+        .limit(limit)
+        .get();
+      for (const d of snap.docs) found.set(d.id, d.data() as ChapterBook);
+    }
+    return [...found.values()].slice(0, limit);
+  }
+
   async listNewest<K extends ChapterKind>(
     kind: K,
     limit: number,

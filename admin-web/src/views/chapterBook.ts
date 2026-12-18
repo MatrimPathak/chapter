@@ -1365,11 +1365,11 @@ function editionLine(e: ChapterEdition): string {
     .join(" · ");
 }
 
-/** "Streams from 1 Drive file" / "… 3 Drive files", or "" for none. */
+/** "Streams from 1 audio file" / "… 3 audio files", or "" for none. */
 function driveCount(e: ChapterEdition): string {
   const n = e.driveFileIds?.length ?? 0;
   if (n === 0) return "";
-  return `Streams from ${n} Drive file${n === 1 ? "" : "s"}`;
+  return `Streams from ${n} audio file${n === 1 ? "" : "s"}`;
 }
 
 /** "Narrated by A, B", "Illustrated by C", "Translated by D". */
@@ -1988,6 +1988,9 @@ function editionForm(
     const built = inputs.build(isNew);
     if (!built.ok) return showError(error, built.error, built.control);
     if (!isNew && Object.keys(built.fields).length === 0) {
+      // A link written another way to the same Drive file is no change:
+      // the form shows each file as drive.google.com/file/d/<id>/view.
+      toast("Nothing changed: this edition already has these details");
       cancel();
       return;
     }

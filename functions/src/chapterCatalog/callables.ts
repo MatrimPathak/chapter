@@ -70,7 +70,7 @@ const EditionFields = z.object({
   coverUrl: httpsUrl,
   /** Google Drive file ids, in playing order; [] removes them. */
   driveFileIds: z
-    .array(z.string().regex(DRIVE_FILE_ID, "Not a Google Drive file id."))
+    .array(z.string().regex(DRIVE_FILE_ID, "Not an audio file link."))
     .max(MAX_DRIVE_FILES)
     .optional(),
   contributors: z.array(Contributor).max(30).optional(),

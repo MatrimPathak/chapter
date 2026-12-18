@@ -1195,7 +1195,61 @@ describe("ChapterCatalogService", () => {
             driveFileIds: ["https://drive.google.com/file/d/x/view"],
           },
         }),
-      ).rejects.toThrow("Not a Google Drive file id.");
+      ).rejects.toThrow("Not an audio file link.");
+    });
+
+    it("refuses a file another book already has, naming it", async () => {
+      const sky = await add({
+        title: "House of Sky and Breath",
+        edition: { format: "audible", driveFileIds: [A] },
+      });
+      expect(sky.driveFileIds).toEqual([A]);
+      const flame = await add({
+        title: "House of Flame and Shadow",
+        edition: { format: "audible" },
+      });
+      await expect(
+        chapter.saveEdition(ADMIN, flame.id, flame.editions[0]!.id, {
+          driveFileIds: [B, A],
+        }),
+      ).rejects.toThrow(
+        `“House of Sky and Breath” already has the audio file ${A}.`,
+      );
+      await expect(
+        add({
+          title: "House of Earth and Blood",
+          edition: { format: "audiobook", driveFileIds: [A] },
+        }),
+      ).rejects.toThrow("already has the audio file");
+
+      // Once the first book lets the file go, the other can have it.
+      await chapter.saveEdition(ADMIN, sky.id, sky.editions[0]!.id, {
+        driveFileIds: [],
+      });
+      const saved = await chapter.saveEdition(
+        ADMIN,
+        flame.id,
+        flame.editions[0]!.id,
+        { driveFileIds: [A] },
+      );
+      expect(saved.driveFileIds).toEqual([A]);
+      // Saving a book again keeps its own files.
+      await chapter.saveEdition(ADMIN, flame.id, flame.editions[0]!.id, {
+        driveFileIds: [A, B],
+      });
+    });
+
+    it("refuses one file on two editions of a book", async () => {
+      const book = await add({
+        title: "Dune",
+        edition: { format: "audible", driveFileIds: [A] },
+      });
+      await expect(
+        chapter.saveEdition(ADMIN, book.id, undefined, {
+          format: "audiobook",
+          driveFileIds: [A],
+        }),
+      ).rejects.toThrow("Another edition of this book already has");
     });
   });
 });
