@@ -653,7 +653,12 @@ class LwwLibraryRepository implements LibraryRepository {
   Future<void> setOwned(UserEdition edition, {required bool owned}) async {
     final path = '$editionsPath/${edition.editionId}';
     final existing = UserEdition.fromFields(edition.editionId, (await _store.read(path)).fields);
-    await _store.write(path, {if (existing == null) ..._editionFields(edition), 'owned': owned});
+    await _store.write(path, {
+      if (existing == null) ..._editionFields(edition),
+      // A copy filed under another id for the same book moves to this one.
+      if (existing != null && existing.workId != edition.workId) 'workId': edition.workId,
+      'owned': owned,
+    });
     _onLocalWrite();
   }
 

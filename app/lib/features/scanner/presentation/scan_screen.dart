@@ -13,6 +13,8 @@ import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/book_detail_screen.dart'
     show NotInChapterNotice, OtherVersionNotice;
 import '../../catalog/presentation/catalog_error.dart';
+import '../../library/domain/isbn_editions.dart';
+import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_sheets.dart';
 import '../../library/presentation/progress_format.dart';
@@ -258,6 +260,21 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // Chapter's id for a book the shelves have under another.
     final shelfId = ref.read(shelfAliasesProvider)[work.id] ?? work.id;
     final entry = await repo?.watchEntry(shelfId).first;
+    // On the shelves in another edition (a paperback, when this is the
+    // hardcover): this copy can still be added. A book with no edition on
+    // record can't be told apart, so it counts as this one.
+    final copies = entry == null ? const <UserEdition>[] : await repo!.watchEditions(shelfId).first;
+    final scanned13 = Isbn.normalize(isbn) ?? isbn;
+    final hasThisCopy =
+        entry != null &&
+        (copies.isEmpty ||
+            copies.any(
+              (e) =>
+                  e.isbn13 == scanned13 ||
+                  e.editionId == lookup.editionId ||
+                  e.editionId == isbnEditionId(scanned13),
+            ));
+    final canAdd = !hasThisCopy && !readOnly;
     final wished = (await repo?.watchWishlist().first)?.any((e) => e.workId == shelfId) ?? false;
     // The same story, as one volume or in parts: adding this one is fine, but
     // worth knowing first.
@@ -318,15 +335,17 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: ChapterPill(
-                key: const Key('scan-in-library'),
-                label: l10n.scanInLibrary(statusLabel(l10n, entry.status)),
+                key: Key(hasThisCopy ? 'scan-in-library' : 'scan-other-edition'),
+                label: hasThisCopy
+                    ? l10n.scanInLibrary(statusLabel(l10n, entry.status))
+                    : l10n.scanOtherEditionInLibrary(statusLabel(l10n, entry.status)),
                 icon: Icons.check_circle_outline_rounded,
                 tone: ChapterPillTone.highlight,
               ),
             ),
           ],
           const SizedBox(height: ChapterSpacing.xl),
-          if (entry == null && !readOnly) ...[
+          if (canAdd) ...[
             ChapterButton(
               key: const Key('scan-add'),
               label: l10n.scanAddToLibrary,
@@ -334,26 +353,26 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
               icon: const Icon(Icons.add),
               onPressed: () => Navigator.of(sheetContext).pop(_FoundAction.add),
             ),
-            const SizedBox(height: ChapterSpacing.sm),
-            ChapterButton(
-              key: const Key('scan-wishlist'),
-              label: wished ? l10n.wishlistLabel : l10n.wishlistAdd,
-              expand: true,
-              variant: ChapterButtonVariant.secondary,
-              icon: Icon(wished ? Icons.shopping_bag_rounded : Icons.shopping_bag_outlined),
-              onPressed: wished
-                  ? null
-                  : () => Navigator.of(sheetContext).pop(_FoundAction.wishlist),
-            ),
+            if (entry == null) ...[
+              const SizedBox(height: ChapterSpacing.sm),
+              ChapterButton(
+                key: const Key('scan-wishlist'),
+                label: wished ? l10n.wishlistLabel : l10n.wishlistAdd,
+                expand: true,
+                variant: ChapterButtonVariant.secondary,
+                icon: Icon(wished ? Icons.shopping_bag_rounded : Icons.shopping_bag_outlined),
+                onPressed: wished
+                    ? null
+                    : () => Navigator.of(sheetContext).pop(_FoundAction.wishlist),
+              ),
+            ],
             const SizedBox(height: ChapterSpacing.sm),
           ],
           ChapterButton(
             key: const Key('scan-view'),
             label: l10n.scanViewBook,
             expand: true,
-            variant: entry == null && !readOnly
-                ? ChapterButtonVariant.text
-                : ChapterButtonVariant.primary,
+            variant: canAdd ? ChapterButtonVariant.text : ChapterButtonVariant.primary,
             onPressed: () => Navigator.of(sheetContext).pop(_FoundAction.view),
           ),
           const SizedBox(height: ChapterSpacing.sm),
@@ -379,10 +398,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
     if (action == _FoundAction.add) {
       // A scanned copy is usually one the user holds: default to owned.
+      // Another copy of a shelved book joins its entry, under the id the
+      // shelves know it by.
       await showAddToLibrarySheet(
         context,
         ref,
-        work,
+        entry == null ? work : work.copyWith(id: shelfId),
         scanned: true,
         isbn: isbn,
         editionId: lookup.editionId,
