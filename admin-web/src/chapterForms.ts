@@ -50,6 +50,9 @@ export const FORM_MESSAGES = {
   seriesName: "Choose a series for that number, or empty the number.",
   audio: "Write the length like 10 h 5 min or 10:05.",
   translatedTitle: "An edition in another language needs its own title.",
+  drive: (line: number) =>
+    `Line ${line} isn't a Google Drive file link. Use the file's "Anyone with the link" share link.`,
+  driveTooMany: "An edition can have at most 300 Drive files.",
 } as const;
 
 // ─── Field lists ───
@@ -225,6 +228,17 @@ export const LENGTH_FIELD: FieldSpec = {
   hint: "Like 10 h 5 min or 10:05",
 };
 
+/**
+ * Audio editions: Google Drive share links to the audio, one per line, in
+ * playing order; sent as `driveFileIds`. Prologue streams them.
+ */
+export const DRIVE_FIELD: FieldSpec = {
+  key: "driveLinks",
+  label: "Google Drive files",
+  kind: "longtext",
+  hint: 'One "Anyone with the link" share link per line, in playing order. Prologue streams these.',
+};
+
 /** People besides the author, per edition; each list becomes `contributors`. */
 export const CONTRIBUTOR_FIELDS: (FieldSpec & { role: ContributorRole })[] = [
   {
@@ -326,6 +340,7 @@ export function editionValues(e: ChapterEdition | null): Values {
     language: s(e?.language),
     coverUrl: s(e?.coverUrl),
     audioLength: formatDuration(e?.audioDurationSec),
+    driveLinks: (e?.driveFileIds ?? []).map(driveLink).join("\n"),
     ...Object.fromEntries(
       CONTRIBUTOR_FIELDS.map((f) => [
         f.key,
@@ -566,6 +581,13 @@ export function buildEdition(
   const was = before.ok ? before.value : null;
   if (isNew ? audio.value !== null : audio.value !== was)
     base.fields.audioDurationSec = audio.value;
+  const drive = driveFileIds(values.driveLinks ?? "");
+  if (!drive.ok)
+    return { ok: false, error: drive.error, field: DRIVE_FIELD.key };
+  const driveBefore = driveFileIds(initial.driveLinks ?? "");
+  const driveWas = driveBefore.ok ? driveBefore.value : [];
+  if (isNew ? drive.value.length > 0 : !sameList(drive.value, driveWas))
+    base.fields.driveFileIds = drive.value;
   const people = (v: Values): Contributor[] =>
     CONTRIBUTOR_FIELDS.flatMap((f) =>
       list(v[f.key] ?? "").map((name) => ({ name, role: f.role })),
@@ -618,6 +640,57 @@ export function buildSeriesFields(
     r.fields.isCompleted = completedFrom(r.fields.isCompleted);
   }
   return r;
+}
+
+/** A Drive file id: letters, digits, `-` and `_` (as the server checks). */
+const DRIVE_ID = /^[A-Za-z0-9_-]{25,100}$/;
+
+/**
+ * The file id in a Google Drive link: a share link
+ * (drive.google.com/file/d/<id>/view), an `open?id=` or `uc?id=` link, a
+ * drive.usercontent.google.com download link, or the bare id. Null when it
+ * is none of those (a folder link included).
+ */
+export function driveFileId(text: string): string | null {
+  const t = text.trim();
+  if (DRIVE_ID.test(t)) return t;
+  let url: URL;
+  try {
+    url = new URL(t);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  if (host !== "drive.google.com" && host !== "drive.usercontent.google.com")
+    return null;
+  const id =
+    /\/file\/(?:u\/\d+\/)?d\/([^/]+)/.exec(url.pathname)?.[1] ??
+    url.searchParams.get("id");
+  return id && DRIVE_ID.test(id) ? id : null;
+}
+
+/** The share link Drive gives for file [id]. */
+export function driveLink(id: string): string {
+  return `https://drive.google.com/file/d/${id}/view`;
+}
+
+/**
+ * The Drive file ids in [text], one link per line (blank lines skipped,
+ * repeats once), or the first line that isn't a Drive file link.
+ */
+export function driveFileIds(
+  text: string,
+): { ok: true; value: string[] } | { ok: false; error: string } {
+  const ids: string[] = [];
+  const lines = text.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    if (!line.trim()) continue;
+    const id = driveFileId(line);
+    if (!id) return { ok: false, error: FORM_MESSAGES.drive(i + 1) };
+    if (!ids.includes(id)) ids.push(id);
+  }
+  if (ids.length > 300) return { ok: false, error: FORM_MESSAGES.driveTooMany };
+  return { ok: true, value: ids };
 }
 
 /** "10 h 5 min", "45 min", or "" for an audiobook length in seconds. */

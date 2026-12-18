@@ -16,6 +16,7 @@ import {
   getDoc,
   serverTimestamp,
   setDoc,
+  updateDoc,
   deleteDoc,
   collection,
   addDoc,
@@ -912,6 +913,28 @@ describe("catalog", () => {
     await assertFails(getDoc(doc(db, "ops_rateLimits/alice")));
   });
 
+  it("Chapter's book records: readable when signed in, never writable (TD-79)", async () => {
+    const reader = env.authenticatedContext("alice").firestore();
+    const admin = env.authenticatedContext("boss", { admin: true }).firestore();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "chapter_works/w1"), { title: "Dune" });
+    });
+    await assertSucceeds(getDoc(doc(reader, "chapter_works/w1")));
+    await assertSucceeds(getDocs(collection(reader, "chapter_works")));
+    for (const db of [reader, admin]) {
+      await assertFails(
+        setDoc(doc(db, "chapter_works/w2"), { title: "Forged" }),
+      );
+      await assertFails(
+        updateDoc(doc(db, "chapter_works/w1"), { title: "Forged" }),
+      );
+      await assertFails(deleteDoc(doc(db, "chapter_works/w1")));
+    }
+    const anon = env.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(anon, "chapter_works/w1")));
+    await assertFails(getDocs(collection(anon, "chapter_works")));
+  });
+
   it("admin data is closed to clients, admins included", async () => {
     const reader = env.authenticatedContext("alice").firestore();
     const admin = env.authenticatedContext("boss", { admin: true }).firestore();
@@ -920,7 +943,6 @@ describe("catalog", () => {
         "catalog_reports/r1",
         "catalog_overrides/w1",
         "ops_stats/2026-12-04",
-        "chapter_works/w1",
         "chapter_authors/a1",
         "chapter_series/s1",
         "chapter_isbn/9780306406157",

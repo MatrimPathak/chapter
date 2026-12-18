@@ -14,6 +14,7 @@ import {
   type EditionFormat,
 } from "../catalog/types";
 import { isAudio, normalizeAsin, usesAsin } from "./asin";
+import { DRIVE_FILE_ID, MAX_DRIVE_FILES } from "./drive";
 import { richValues, type RichDocument } from "./rich";
 import {
   ChapterIsbnTaken,
@@ -73,6 +74,8 @@ export interface EditionInput {
   audioDurationSec?: number | null;
   language?: string | null;
   coverUrl?: string | null;
+  /** Audio editions only; [] removes them. Dropped from other formats. */
+  driveFileIds?: string[];
   contributors?: Contributor[];
   /** This edition's own, which a translation needs; else empty = the book's. */
   title?: string | null;
@@ -1152,8 +1155,34 @@ function applyEditionFields(edition: ChapterEdition, input: EditionInput) {
   if (isAudio(edition.format)) edition.pageCount = null;
   if (input.audioDurationSec !== undefined)
     edition.audioDurationSec = input.audioDurationSec;
+  if (input.driveFileIds !== undefined)
+    edition.driveFileIds = cleanDriveFileIds(input.driveFileIds);
+  // Only audio is streamed; none kept is none stored.
+  if (!isAudio(edition.format) || edition.driveFileIds?.length === 0)
+    delete edition.driveFileIds;
   if (input.contributors !== undefined)
     edition.contributors = cleanContributors(input.contributors);
+}
+
+/**
+ * [ids] without blanks or repeats, in their order; refused when one isn't a
+ * Drive file id.
+ */
+export function cleanDriveFileIds(ids: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of ids) {
+    const id = raw.trim();
+    if (!id) continue;
+    if (!DRIVE_FILE_ID.test(id))
+      throw new AdminError("invalid-argument", "Not a Google Drive file id.");
+    if (!out.includes(id)) out.push(id);
+  }
+  if (out.length > MAX_DRIVE_FILES)
+    throw new AdminError(
+      "invalid-argument",
+      `An edition can have at most ${MAX_DRIVE_FILES} Drive files.`,
+    );
+  return out;
 }
 
 /** The book's title is in another language than a translation's. */

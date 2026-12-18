@@ -40,6 +40,12 @@ export interface ChapterEdition extends CatalogEdition {
   description: string | null;
   descriptionRich: RichDocument | null;
   contributors: Contributor[];
+  /**
+   * On an audio edition: the Google Drive file ids of its audio, in playing
+   * order, from "Anyone with the link" share links. Prologue streams them.
+   * Absent on older editions and on every other format.
+   */
+  driveFileIds?: string[];
 }
 
 /**
