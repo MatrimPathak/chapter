@@ -19,6 +19,7 @@ import type {
   ChapterBookSummary,
   ChapterSeries,
   ChapterSeriesPage,
+  EditionSummary,
   RichDocument,
 } from "../types";
 import type { ViewContext } from "./context";
@@ -44,6 +45,7 @@ import {
   type SeriesPreviewEntry,
 } from "./peoplePreview";
 import { withPreview } from "./phonePreview";
+import { editionChips } from "./editionChips";
 
 // ─── Lists ───
 
@@ -278,6 +280,7 @@ export function seriesView(ctx: ViewContext, id: string): HTMLElement {
                       : (e.positionLabel ?? formatSeriesNumber(e.position)),
                     e.isPrimary,
                     e.collectedInTitles,
+                    e.editions,
                   ),
                 ),
               ),
@@ -509,6 +512,7 @@ function seriesEntries(page: ChapterSeriesPage): SeriesPreviewEntry[] {
     partNumber: e.book.partNumber ?? null,
     isPrimary: e.isPrimary,
     collectedIn: e.collectedInTitles ?? [],
+    editions: e.editions ?? [],
   });
   const ids = new Set(page.entries.map((e) => e.book.id));
   const shown = new Set(shownEntries(page.entries));
@@ -533,6 +537,7 @@ function bookRow(
   number?: string,
   isPrimary?: boolean,
   collectedIn?: string[],
+  editions?: EditionSummary[],
 ): HTMLElement {
   const position =
     b.seriesPosition == null ? "" : ` #${formatSeriesNumber(b.seriesPosition)}`;
@@ -564,6 +569,7 @@ function bookRow(
         : isPrimary === false && h("span", { class: "tag tag-quiet" }, "Extra"),
       inLine(collectedIn) &&
         h("span", { class: "tag tag-quiet" }, inLine(collectedIn)),
+      editions && editionChips(editions),
     ),
     h(
       "div",

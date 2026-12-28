@@ -11,10 +11,12 @@ import '../../../core/design_system/design_system.dart';
 import '../../../core/error/failure.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/progress_format.dart';
 import '../../series_progress/domain/series_progress.dart';
 import '../../series_progress/presentation/series_progress_section.dart';
 import '../domain/catalog_models.dart';
 import '../domain/series_titles.dart';
+import 'book_detail_screen.dart' show formatPublishedDate;
 import 'catalog_detail_providers.dart';
 import 'catalog_error.dart';
 import 'cover_palette.dart';
@@ -621,6 +623,19 @@ class _SeriesBookCard extends StatelessWidget {
                     key: ValueKey('series-collected-${work.id}'),
                     style: muted,
                   ),
+                if (entry.editions.isNotEmpty) ...[
+                  const SizedBox(height: ChapterSpacing.xs),
+                  Semantics(
+                    label: l10n.seriesEditions,
+                    container: true,
+                    child: Wrap(
+                      key: ValueKey('series-editions-${work.id}'),
+                      spacing: ChapterSpacing.xs,
+                      runSpacing: ChapterSpacing.xs,
+                      children: [for (final e in entry.editions) _EditionChip(edition: e)],
+                    ),
+                  ),
+                ],
                 if (_nonEmpty(work.description) case final blurb?) ...[
                   const SizedBox(height: ChapterSpacing.xs),
                   Text(
@@ -653,6 +668,82 @@ class _SeriesBookCard extends StatelessWidget {
           Icon(Icons.chevron_right, color: colors.inkMuted),
         ],
       ),
+    );
+  }
+}
+
+/// An edition of a series' book as a pill; tapping it shows its cover,
+/// title, ISBN or ASIN and format.
+class _EditionChip extends StatelessWidget {
+  const _EditionChip({required this.edition});
+
+  final SeriesEdition edition;
+
+  @override
+  Widget build(BuildContext context) {
+    final year = edition.publishedDate != null && edition.publishedDate!.length >= 4
+        ? edition.publishedDate!.substring(0, 4)
+        : null;
+    final label = [editionFormatName(edition.format), ?year].join(' · ');
+    return Semantics(
+      button: true,
+      child: InkWell(
+        key: ValueKey('series-edition-${edition.id}'),
+        borderRadius: BorderRadius.circular(ChapterRadius.pill),
+        onTap: () => unawaited(
+          showChapterSheet<void>(
+            context: context,
+            builder: (_) => SeriesEditionDetails(edition: edition),
+          ),
+        ),
+        child: ChapterPill(label: label),
+      ),
+    );
+  }
+}
+
+/// An edition's cover, title, format, ISBN or ASIN and date.
+class SeriesEditionDetails extends StatelessWidget {
+  const SeriesEditionDetails({required this.edition, super.key});
+
+  final SeriesEdition edition;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.chapterColors;
+    final muted = context.textTheme.bodyMedium?.copyWith(color: colors.inkMuted);
+    final isbn = edition.isbn13 ?? edition.isbn10;
+    final published = formatPublishedDate(
+      edition.publishedDate,
+      Localizations.localeOf(context).toLanguageTag(),
+    );
+    return Row(
+      key: const ValueKey('series-edition-details'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        BookCover(
+          title: edition.title,
+          imageUrl: edition.coverUrl,
+          width: 72,
+          // Audiobook art is square: not cropped to a book's shape.
+          square: isAudioFormat(edition.format),
+        ),
+        const SizedBox(width: ChapterSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(edition.title, style: context.textTheme.titleMedium),
+              Text(editionFormatName(edition.format), style: muted),
+              const SizedBox(height: ChapterSpacing.xs),
+              if (isbn != null) SelectableText(l10n.seriesEditionIsbn(isbn)),
+              if (edition.asin case final asin?) SelectableText(l10n.seriesEditionAsin(asin)),
+              if (published != null) Text(published, style: muted),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

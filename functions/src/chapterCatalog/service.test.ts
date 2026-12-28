@@ -96,6 +96,14 @@ describe("ChapterCatalogService", () => {
       });
       expect(linked.editions[0]!.isbn13).toBe(ISBN);
       const page = await chapter.getSeries(id);
+      expect(page.entries[1]!.editions).toEqual([
+        expect.objectContaining({
+          format: linked.editions[0]!.format,
+          title: "Steel and Snow",
+          isbn13: ISBN,
+          asin: null,
+        }),
+      ]);
       expect(page.primaryCount).toBe(1);
       expect(page.entries.map((e) => e.positionLabel)).toEqual([
         "3",

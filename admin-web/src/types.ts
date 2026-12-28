@@ -215,6 +215,19 @@ export interface ChapterAuthorPage {
   books: ChapterBookSummary[];
 }
 
+/** An edition in a list: what its chip and hover card show. */
+export interface EditionSummary {
+  id: string;
+  format: string;
+  title: string;
+  isbn13: string | null;
+  isbn10: string | null;
+  asin: string | null;
+  coverUrl: string | null;
+  publishedDate: string | null;
+  language: string | null;
+}
+
 export interface ChapterSeriesPage {
   series: ChapterSeries;
   entries: {
@@ -224,6 +237,8 @@ export interface ChapterSeriesPage {
     isPrimary: boolean;
     /** The titles of the books that collect this one (Find Me). */
     collectedInTitles?: string[];
+    /** Its editions, in the book's order. */
+    editions?: EditionSummary[];
   }[];
   primaryCount: number;
   author: string | null;

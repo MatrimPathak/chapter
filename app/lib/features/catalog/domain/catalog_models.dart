@@ -307,6 +307,13 @@ abstract class CatalogWork with _$CatalogWork {
     /// parts, in order, this one included.
     BookVersion? single,
     @Default([]) List<BookVersion> parts,
+
+    /// On a book that collects others: the books it holds, in order (Bound
+    /// and Unbound holds Bound and Unbound).
+    @Default([]) List<BookVersion> contained,
+
+    /// The books that collect this one.
+    @Default([]) List<BookVersion> collectedIn,
   }) = _CatalogWork;
 
   const CatalogWork._();
@@ -378,6 +385,26 @@ abstract class CatalogAuthor with _$CatalogAuthor {
   factory CatalogAuthor.fromJson(Map<String, dynamic> json) => _$CatalogAuthorFromJson(json);
 }
 
+/// An edition of a series' book: what its chip and details show.
+@freezed
+abstract class SeriesEdition with _$SeriesEdition {
+  const factory SeriesEdition({
+    required String id,
+    required String format,
+
+    /// Its own title, else the book's.
+    required String title,
+    String? isbn13,
+    String? isbn10,
+    String? asin,
+    String? coverUrl,
+    String? publishedDate,
+    String? language,
+  }) = _SeriesEdition;
+
+  factory SeriesEdition.fromJson(Map<String, dynamic> json) => _$SeriesEditionFromJson(json);
+}
+
 @freezed
 abstract class SeriesEntry with _$SeriesEntry {
   const factory SeriesEntry({
@@ -402,6 +429,9 @@ abstract class SeriesEntry with _$SeriesEntry {
 
     /// False when this version of the book can't be had.
     @Default(true) bool hasEditions,
+
+    /// Its editions, from Chapter's own series: the chips under it.
+    @Default([]) List<SeriesEdition> editions,
   }) = _SeriesEntry;
 
   factory SeriesEntry.fromJson(Map<String, dynamic> json) => _$SeriesEntryFromJson(json);

@@ -175,6 +175,22 @@ export interface SeriesEntry {
   collectedIn: string[];
   /** Their titles, in the same order: what "In Find Me" names. */
   collectedInTitles: string[];
+  /** Its editions, in the book's order: the chips under it. */
+  editions: EditionSummary[];
+}
+
+/** An edition in a list: what its chip and hover card show. */
+export interface EditionSummary {
+  id: string;
+  format: ChapterEdition["format"];
+  /** Its own title, else the book's. */
+  title: string;
+  isbn13: string | null;
+  isbn10: string | null;
+  asin: string | null;
+  coverUrl: string | null;
+  publishedDate: string | null;
+  language: string | null;
 }
 
 export interface SeriesPage {
@@ -612,6 +628,7 @@ export class ChapterCatalogService {
           isPrimary: link.isPrimary,
           collectedIn: [] as string[],
           collectedInTitles: [] as string[],
+          editions: editionsOf(book),
         };
       })
       .sort(
@@ -1274,6 +1291,21 @@ function summaryOf(book: ChapterBook, link?: CatalogSeriesRef): BookSummary {
     partNumber: book.partOf?.number ?? null,
     editionCount: book.editions.length,
   };
+}
+
+function editionsOf(book: ChapterBook): EditionSummary[] {
+  const bookTitle = textOf(book, shownTranslation(book)).title;
+  return book.editions.map((e) => ({
+    id: e.id,
+    format: e.format,
+    title: e.title?.trim() || bookTitle,
+    isbn13: e.isbn13,
+    isbn10: e.isbn10,
+    asin: e.asin ?? null,
+    coverUrl: e.coverUrl ?? book.coverUrl ?? null,
+    publishedDate: e.publishedDate,
+    language: e.language,
+  }));
 }
 
 /** Lower-case words without accents or punctuation. */

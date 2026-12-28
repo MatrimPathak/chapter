@@ -1,6 +1,7 @@
 import { h } from "../dom";
 import { isEmptyDoc, plainText } from "../rich";
-import type { RichDocument } from "../types";
+import type { EditionSummary, RichDocument } from "../types";
+import { editionChips } from "./editionChips";
 import {
   ICONS,
   type Part,
@@ -57,6 +58,8 @@ export interface SeriesPreviewEntry extends PreviewBook {
   both?: boolean;
   /** The titles of the books that hold this one, for "In Find Me". */
   collectedIn?: string[];
+  /** Its editions: chips under it, as in the app. */
+  editions?: EditionSummary[];
 }
 
 /** The book's pages, else its parts' when all are known. */
@@ -373,6 +376,7 @@ function seriesBook(e: SeriesPreviewEntry, year: number): HTMLElement {
       facts.length > 0 && h("span", { class: "pp-small" }, facts.join(" · ")),
       inLine(e.collectedIn) &&
         h("span", { class: "pp-small" }, inLine(e.collectedIn)),
+      editionChips(e.editions ?? [], "phone"),
       coming &&
         h(
           "div",
