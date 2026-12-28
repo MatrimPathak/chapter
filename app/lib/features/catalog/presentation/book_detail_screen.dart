@@ -406,6 +406,20 @@ class _WorkView extends ConsumerWidget {
             children: [for (final g in work.genres) Chip(label: Text(g))],
           ),
         ],
+        if (work.contained.isNotEmpty)
+          _LinkedBooks(
+            key: const Key('book-contained'),
+            heading: l10n.bookInThisBook,
+            books: work.contained,
+            labelOf: (i) => l10n.bookOneOf(i + 1, work.contained.length),
+          ),
+        if (work.collectedIn.isNotEmpty)
+          _LinkedBooks(
+            key: const Key('book-collected-in'),
+            heading: l10n.bookAlsoIn,
+            books: work.collectedIn,
+            labelOf: (_) => l10n.bookCollection,
+          ),
         if (series?.seriesId != null)
           _SeriesBooks(seriesId: series!.seriesId!, workIds: {work.id, ?work.chapterId}),
         if (author?.id != null) _AboutAuthor(authorId: author!.id!),
@@ -672,6 +686,72 @@ class _OtherVersionsLink extends StatelessWidget {
         );
         if (picked != null && context.mounted) open(picked);
       },
+    );
+  }
+}
+
+/// A row of books linked to this one, like the series row: the books a
+/// collection holds (Bound and Unbound holds Bound and Unbound), or the
+/// collections holding this book. Each shows the reader's own copy and its
+/// library state, and opens its page.
+class _LinkedBooks extends ConsumerWidget {
+  const _LinkedBooks({
+    super.key,
+    required this.heading,
+    required this.books,
+    required this.labelOf,
+  });
+
+  final String heading;
+  final List<BookVersion> books;
+
+  /// The line under the title of the book at index i.
+  final String Function(int i) labelOf;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Heading(heading),
+        SizedBox(
+          height: bookRowHeight(context),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: books.length,
+            separatorBuilder: (_, _) => const SizedBox(width: ChapterSpacing.lg),
+            itemBuilder: (context, i) => _LinkedBookCard(book: books[i], label: labelOf(i)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LinkedBookCard extends ConsumerWidget {
+  const _LinkedBookCard({required this.book, required this.label});
+
+  final BookVersion book;
+  final String label;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    // The shelf may know the book by an older id than Chapter's.
+    final aliases = ref.watch(shelfAliasesProvider);
+    final shelfId = aliases[book.chapterId] ?? aliases[book.workId] ?? book.workId;
+    final owned = ref.watch(libraryEntryProvider(shelfId)).value;
+    final mark = libraryMarkOf(owned?.status);
+    return BookGridCard(
+      key: ValueKey('book-linked-${book.chapterId}'),
+      data: BookCardData(
+        title: book.title,
+        author: label,
+        coverUrl: owned?.book.coverUrl ?? book.coverUrl,
+        mark: mark,
+        markLabel: mark == null ? null : statusLabel(l10n, owned!.status),
+      ),
+      onTap: () => context.push(AppRoutes.book('id:${book.workId}')),
     );
   }
 }

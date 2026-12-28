@@ -473,4 +473,39 @@ void main() {
       expect(find.text('BOOK id:w1'), findsOneWidget);
     });
   });
+
+  group('a book that collects others', () {
+    const bound = BookVersion(workId: 'b1', chapterId: 'b1', title: 'Bound');
+    const unbound = BookVersion(workId: 'b2', chapterId: 'b2', title: 'Unbound');
+    const both = BookVersion(workId: 'bu', chapterId: 'bu', title: 'Bound and Unbound');
+
+    testWidgets('a collection shows the books it holds as cards and opens one', (tester) async {
+      await _pump(tester, work: _work.copyWith(contained: [bound, unbound]));
+      expect(find.byKey(const Key('book-collected-in')), findsNothing);
+      expect(find.text('In this book'), findsOneWidget);
+      expect(find.text('1 of 2'), findsWidgets);
+      expect(find.text('2 of 2'), findsWidgets);
+      await tester.ensureVisible(find.byKey(const Key('book-linked-b2')));
+      await tester.tap(find.byKey(const Key('book-linked-b2')));
+      await tester.pumpAndSettle();
+      expect(find.text('BOOK id:b2'), findsOneWidget);
+    });
+
+    testWidgets('a book in a collection shows it as a card and opens it', (tester) async {
+      await _pump(tester, work: _work.copyWith(collectedIn: [both]));
+      expect(find.byKey(const Key('book-contained')), findsNothing);
+      expect(find.text('Also in'), findsOneWidget);
+      expect(find.text('Collection'), findsWidgets);
+      await tester.ensureVisible(find.byKey(const Key('book-linked-bu')));
+      await tester.tap(find.byKey(const Key('book-linked-bu')));
+      await tester.pumpAndSettle();
+      expect(find.text('BOOK id:bu'), findsOneWidget);
+    });
+
+    testWidgets('a book on its own says neither', (tester) async {
+      await _pump(tester);
+      expect(find.byKey(const Key('book-contained')), findsNothing);
+      expect(find.byKey(const Key('book-collected-in')), findsNothing);
+    });
+  });
 }

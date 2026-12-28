@@ -294,6 +294,52 @@ describe("ChapterReaderCatalog", () => {
     ).toEqual([[shadow.id, [find.id], ["Find Me"]]]);
   });
 
+  describe("a book that collects others", () => {
+    it("lists what a collection holds, and where a book is held", async () => {
+      const admin = new ChapterCatalogService(store);
+      const book = (title: string, isbn: string) =>
+        admin.upsertBook(UID, undefined, {
+          title,
+          authors: ["Ali Hazelwood"],
+          editions: [{ isbn }],
+        });
+      const bound = await book("Bound", "9780593550403");
+      const unbound = await book("Unbound", "9780593550410");
+      const both = await admin.upsertBook(UID, undefined, {
+        title: "Bound and Unbound",
+        authors: ["Ali Hazelwood"],
+        contains: [bound.id, unbound.id],
+      });
+
+      const { work: collection } = await reader().getWork(UID, {
+        workId: both.id,
+        chapter: true,
+      });
+      expect(collection.contained!.map((b) => [b.title, b.chapterId])).toEqual([
+        ["Bound", bound.id],
+        ["Unbound", unbound.id],
+      ]);
+      expect(collection.collectedIn).toBeUndefined();
+      expect(collection.parts).toBeUndefined();
+
+      const { work: part } = await reader().getWork(UID, {
+        workId: unbound.id,
+        chapter: true,
+      });
+      expect(part.collectedIn!.map((b) => b.title)).toEqual([
+        "Bound and Unbound",
+      ]);
+      expect(part.contained).toBeUndefined();
+
+      const { work: alone } = await reader().getWork(UID, {
+        workId: deal.id,
+        chapter: true,
+      });
+      expect(alone.contained).toBeUndefined();
+      expect(alone.collectedIn).toBeUndefined();
+    });
+  });
+
   describe("a book also published in parts", () => {
     const AUTHOR = "George R. R. Martin";
     const [SINGLE, ONE, TWO] = [

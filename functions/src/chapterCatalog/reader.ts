@@ -136,6 +136,9 @@ type Index = {
  * Discover's lists. A book found there that Chapter lacks opens read-only,
  * marked `chapter: "missing"`.
  */
+/** The most collections a book page lists a book in. */
+const MAX_COLLECTIONS = 20;
+
 export class ChapterReaderCatalog implements ReaderCatalog {
   private readonly pages: ChapterCatalogService;
   private cached: { index: Promise<Index>; at: number } | null = null;
@@ -477,18 +480,29 @@ export class ChapterReaderCatalog implements ReaderCatalog {
 
   /**
    * [found], with the single volume and parts when [chapterId] is published
-   * both ways.
+   * both ways, the books it collects when it is a collection (Bound and
+   * Unbound holds Bound and Unbound), and the collections it is in.
    */
   private async withVersions(
     found: WorkResult,
     chapterId: string,
   ): Promise<WorkResult> {
     const own = await this.store.get("books", chapterId);
-    const wholeId = own?.partOf?.bookId ?? chapterId;
-    const parts = await this.pages.partsOf(wholeId);
     const work = { ...found.work, chapterId };
-    if (!own || parts.length === 0) return { ...found, work };
-    const whole = own.partOf ? await this.store.get("books", wholeId) : own;
+    if (!own) return { ...found, work };
+    const wholeId = own.partOf?.bookId ?? chapterId;
+    const [parts, held, holders] = await Promise.all([
+      this.pages.partsOf(wholeId),
+      Promise.all(
+        (own.contains ?? []).map((id) => this.store.get("books", id)),
+      ),
+      this.store.booksContaining([own.id], MAX_COLLECTIONS),
+    ]);
+    const contained = held.filter((b): b is ChapterBook => !!b);
+    const collections = holders.filter((b) => b.id !== own.id);
+    if (parts.length === 0 && !contained.length && !collections.length) {
+      return { ...found, work };
+    }
     const index = await this.index();
     const version = async (b: ChapterBook): Promise<BookVersion> => {
       const { title, coverUrl, partNumber } = workOf(b);
@@ -503,12 +517,26 @@ export class ChapterReaderCatalog implements ReaderCatalog {
         hasEditions: b.editions.length > 0,
       };
     };
+    const whole =
+      parts.length === 0
+        ? null
+        : own.partOf
+          ? await this.store.get("books", wholeId)
+          : own;
     return {
       ...found,
       work: {
         ...work,
         ...(whole && { single: await version(whole) }),
-        parts: await Promise.all(parts.map(version)),
+        ...(parts.length > 0 && {
+          parts: await Promise.all(parts.map(version)),
+        }),
+        ...(contained.length > 0 && {
+          contained: await Promise.all(contained.map(version)),
+        }),
+        ...(collections.length > 0 && {
+          collectedIn: await Promise.all(collections.map(version)),
+        }),
       },
     };
   }

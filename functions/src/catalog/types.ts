@@ -234,6 +234,13 @@ export interface CatalogWork {
   single?: BookVersion;
   parts?: BookVersion[];
   /**
+   * On a collection of Chapter's catalogue: the books it holds, in order
+   * (Bound and Unbound holds Bound and Unbound). Never saved.
+   */
+  contained?: BookVersion[];
+  /** The collections of Chapter's catalogue holding this book. Never saved. */
+  collectedIn?: BookVersion[];
+  /**
    * The title in the original language ([language]), on Chapter's books with
    * a translation. Never saved.
    */
@@ -316,6 +323,18 @@ export interface CatalogSeries {
     collectedInTitles?: string[];
     /** False when only its parts, or only the single volume, can be had. */
     hasEditions?: boolean;
+    /** Its editions, from Chapter's own series only: the chips under it. */
+    editions?: Array<{
+      id: string;
+      format: EditionFormat;
+      title: string;
+      isbn13: string | null;
+      isbn10: string | null;
+      asin: string | null;
+      coverUrl: string | null;
+      publishedDate: string | null;
+      language: string | null;
+    }>;
   }>;
   primaryCount: number;
   /** Every book is out, as far as the provider knows; null when unknown. */
